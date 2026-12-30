@@ -114,7 +114,7 @@ pub(super) fn switch_state() -> u64 {
 }
 
 pub fn pt_reservoirs_enabled() -> bool {
-    switch_state() & 1 != 0
+    switch_state() & 1 != 0 || switches::light() == 2
 }
 
 #[derive(Debug)]

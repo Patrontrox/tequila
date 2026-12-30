@@ -2060,6 +2060,8 @@
         "setting.reflex_within.label": "影格內 Reflex",
         "setting.glass_guard.about": "移除一種可能使 RTX 50 顯示卡停止回應的碎玻璃效果。擋風玻璃外觀可能不同。",
         "setting.glass_guard.label": "RTX 50 碎玻璃",
+        "setting.traced_light.about": "usual：使用遊戲儲存的光照。real：讀取真實表面和燈光。max：還利用先前的影格，最多多佔 0.5 GB 顯示記憶體。",
+        "setting.traced_light.label": "路徑追蹤 Full 的光照",
         "setting.rr_water.about": "告訴光線重建水面的位置，使反射更清晰。僅在啟用光線重建時有效。",
         "setting.rr_water.label": "光線重建中的水面",
         "setting.leaf_shadows.about": "太陽的光線追蹤樹葉陰影與 PS5 Pro 相同。",

@@ -233,6 +233,9 @@ pub enum Ours {
     ReflexWithin,
     /// An RTX 50 goes without the pass of breaking glass that can stop it (`render::theirs`).
     GlassGuard,
+    /// What path tracing (Full) lights a room with: 0 the engine's probes, 1 rays that meet the real surfaces and lamps, 2 that and what the pictures before found
+    /// (`render::pt`).
+    TracedLight,
     /// The sun's shadows of leaves as on the PS5 Pro (`render::renewed::leaves`).
     LeafShadows,
     /// Our programs for facades and layered surfaces in the place of the pack's (`render::pack`).
@@ -412,7 +415,7 @@ impl Ours {
             Ours::SteadyLeaves | Ours::LeafShadows | Ours::EngineFunctions | Ours::FineHair | Ours::DetailedLog => "off",
             Ours::MemoryGuard | Ours::RrWater | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms => "on",
             Ours::TickPacing => "try",
-            Ours::TexturePacing => "usual",
+            Ours::TexturePacing | Ours::TracedLight => "usual",
             Ours::PadFirstPerson | Ours::AntiLag2 => "off",
             Ours::Adapter => "Windows' choice",
             Ours::DarkTitle => "auto",
@@ -2443,6 +2446,15 @@ pub const SETTINGS: &[Setting] = &[
         Ours::GlassGuard,
         SWITCH,
         When::Start("the pipelines are made before play"),
+        None,
+    ),
+    ours(
+        "traced_light",
+        "Light in Path Tracing Full",
+        "usual: rays end at the game's stored light. real: they read the real surface and its lamps. max: earlier frames help too, with up to 0.5 GB more.",
+        Ours::TracedLight,
+        &[c("usual", 0.0), c("real", 1.0), c("max", 2.0)],
+        When::Now,
         None,
     ),
     ours(

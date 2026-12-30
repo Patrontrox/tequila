@@ -174,6 +174,7 @@ export const nativeOnlyFields: string[] = [
   'leaf_shadows',
   'fine_hair',
   'facade_programs',
+  'traced_light',
   'rr_water',
   'glass_guard',
   'tick_pacing',
@@ -1064,6 +1065,7 @@ export const testPictureFields: string[] = [
   'leaf_shadows',
   'fine_hair',
   'facade_programs',
+  'traced_light',
   'rr_water',
   'glass_guard',
 ]

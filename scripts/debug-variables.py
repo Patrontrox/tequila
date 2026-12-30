@@ -29,7 +29,12 @@ def sources(folder):
         folders[:] = sorted(f for f in folders if f not in SKIP)
         for name in sorted(files):
             if name.endswith('.rs') and 'test' not in name:
-                yield read(at, name)
+                text = read(at, name)
+                yield text
+                # (Files of the classic version that the native one takes by their path.)
+                if folder.startswith('native'):
+                    for path in re.findall(r'^#\[path = "((?:\.\./)+crates/[^"]+)"\]', text, flags=re.M):
+                        yield read(at, path)
 
 
 def without_tests(text):

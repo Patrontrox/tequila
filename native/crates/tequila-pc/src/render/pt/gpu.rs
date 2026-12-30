@@ -834,6 +834,7 @@ fn prepare(
     exp: Option<scene::LiveExposure>,
     mut live: sun::Inputs,
     split: bool,
+    real: bool,
 ) -> Result<Prepared, String> {
     use scene::{PT_SLOT_KIND_RAW_BUFFER as RAW, PT_SLOT_KIND_TEX2D as TEX, PT_SLOT_KIND_TYPED_UINT as UINT};
     let device = &r.device;
@@ -846,7 +847,7 @@ fn prepare(
     let mut work = None;
     let indirect = frame.lane == Lane::Indirect && frame.standalone.is_none() && frame.eye.is_some();
     let probe = indirect && super::hit_probe_enabled();
-    let real = indirect && frame.params.bounces() && super::real_bounce_enabled();
+    let real = indirect && frame.params.bounces() && real;
     let shader = match frame.lane {
         Lane::Sun => 0,
         Lane::Guide => 2,
@@ -1201,9 +1202,22 @@ pub(super) fn record(
         let prepared = if half || previous.is_some() {
             None
         } else {
-            Some(prepare(
-                pool, r, &frame, &mut slot, first, scene, s, view, hit, exp, live, false,
-            )?)
+            let mut with = |real| {
+                prepare(
+                    pool, r, &frame, &mut slot, first, scene, s, view, hit, exp, live, false, real,
+                )
+            };
+            let real = super::real_bounce_enabled();
+            Some(match with(real) {
+                Err(why) if real && frame.lane == Lane::Indirect => {
+                    // The title's probes give better light than none of ours would.
+                    less_light(&why);
+                    let prepared = with(false)?;
+                    pool.history[view] = Default::default();
+                    prepared
+                }
+                prepared => prepared?,
+            })
         };
         let target = slot.target(device, &reads, out)?;
         write_views(device, reads, (&target, frame.lane.format()), |n| {
@@ -1257,6 +1271,15 @@ pub(super) fn record(
         tracing::warn!(why,lane=?frame.lane,"Native PT could not record pass");
         Refusal::Dispatch
     })
+}
+
+/// A picture that was to have its light from the real surfaces goes without: the log says why, and how often as that doubles.
+fn less_light(why: &str) {
+    static TIMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let times = TIMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    if times == 1 || times >= 64 && times.is_power_of_two() {
+        tracing::warn!(why, times, "Native PT: no light from the real surfaces in this picture, using the title's probes");
+    }
 }
 
 struct Split {
@@ -1321,6 +1344,7 @@ pub(super) fn probe(
         Some(input.exposure),
         live,
         true,
+        super::real_bounce_enabled(),
     )
     .map_err(|why| {
         pool.history[view] = Default::default();
