@@ -1,0 +1,86 @@
+name: Set up a Windows build
+description: Version, compiler, caches and the environment that all three builds of release.yml share
+inputs:
+  tag:
+    description: The release's tag
+    required: true
+  cache:
+    description: Name of the build, for its caches
+    required: true
+  workspace:
+    description: The Cargo workspace, as rust-cache wants it
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Set the version
+      shell: bash
+      env:
+        RELEASE_TAG: ${{ inputs.tag }}
+      run: python scripts/set-version.py "$RELEASE_TAG"
+
+    # The virus scanner reads every file a build writes. (The machine is thrown away afterwards; where it refuses, the build is only slower.)
+    - name: Leave the build folders to the compiler
+      shell: pwsh
+      run: |
+        try {
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:SCCACHE_DIR, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup" -ErrorAction Stop
+          Add-MpPreference -ExclusionProcess rustc.exe, cargo.exe, link.exe, cl.exe, sccache.exe -ErrorAction Stop
+        } catch { Write-Host "Defender: $_" }
+        exit 0
+
+    - name: Install Rust toolchain
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: x86_64-pc-windows-msvc
+
+    - name: Compiler and flags
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $dxc = Get-ChildItem -Path (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin\*\x64\dxc.exe') |
+          Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1 -ExpandProperty FullName
+        if (-not $dxc) { throw 'DXC could not be found.' }
+
+        # (scripts/build-release.ps1 says why: no folder of whoever builds in the programs)
+        $repo = $env:GITHUB_WORKSPACE
+        $user = $env:USERPROFILE
+        $flags = @("--remap-path-prefix=$user=~", "--remap-path-prefix=$repo=tequila",
+          "--remap-path-prefix=$user\.rustup=rustup", "--remap-path-prefix=$user\.cargo=cargo")
+        $lines = @("CARGO_NET_RETRY=5")
+        if ('${{ inputs.cache }}' -ne 'launcher') {
+          $flags = @('-C', 'target-cpu=x86-64-v3') + $flags
+          $lines += "DXC=$dxc", 'CC_SHELL_ESCAPED_FLAGS=1', "CFLAGS='/d1trimfile:$repo\'",
+            "CARGO_PROFILE_RELEASE_LTO=$env:LTO", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=$(if ($env:LTO -eq 'fat') { 1 } else { 16 })"
+        }
+        $lines += "CARGO_ENCODED_RUSTFLAGS=$($flags -join [string][char]0x1F)"
+        $lines >> $env:GITHUB_ENV
+
+    - name: Rust cache
+      uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: ${{ inputs.workspace }}
+        shared-key: ${{ inputs.cache }}-${{ env.LTO }}
+
+    - name: Restore what was compiled before
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ env.SCCACHE_DIR }}
+        key: sccache-${{ inputs.cache }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: sccache-${{ inputs.cache }}-
+
+    - name: Install sccache
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $name = "sccache-$env:SCCACHE_VERSION-x86_64-pc-windows-msvc"
+        $dir = Join-Path $env:RUNNER_TEMP 'sccache-bin'
+        gh release download $env:SCCACHE_VERSION -R mozilla/sccache -p "$name.zip" -p "$name.zip.sha256" -D $dir
+        if ($LASTEXITCODE -ne 0) { throw 'sccache could not be downloaded.' }
+        $want = ((Get-Content -Raw "$dir\$name.zip.sha256").Trim() -split '\s+')[0]
+        if ((Get-FileHash "$dir\$name.zip" -Algorithm SHA256).Hash -ne $want) { throw 'sccache is not the file its release says.' }
+        Expand-Archive "$dir\$name.zip" -DestinationPath $dir
+        "$dir\$name" >> $env:GITHUB_PATH
+        "RUSTC_WRAPPER=$dir\$name\sccache.exe" >> $env:GITHUB_ENV
