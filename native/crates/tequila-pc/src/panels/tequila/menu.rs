@@ -194,7 +194,7 @@ pub(super) fn page_of_key(key: &str) -> Option<usize> {
         | "panel_side" | "perf_alerts" | "hud_placement" | "hud_scale" | "screen_overlay" => INTERFACE_PAGE,
 
         // 12. Tests
-        "steady_leaves" | "tick_pacing" | "texture_pacing" | "memory_guard" | "rr_water"
+        "steady_leaves" | "tick_pacing" | "texture_pacing" | "memory_guard" | "rr_water" | "reflex_within" | "glass_guard"
         | "leaf_shadows" | "facade_programs" | "engine_functions" | "fine_hair" | "detailed_log" => TESTS_PAGE,
 
         _ => return None,

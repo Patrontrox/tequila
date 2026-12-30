@@ -229,6 +229,10 @@ pub enum Ours {
     MemoryGuard,
     /// Ray Reconstruction gets the water's surface (`render::rr_reflections`).
     RrWater,
+    /// Reflex counts what overlaps within a frame (`render::reflex`).
+    ReflexWithin,
+    /// An RTX 50 goes without the pass of breaking glass that can stop it (`render::theirs`).
+    GlassGuard,
     /// The sun's shadows of leaves as on the PS5 Pro (`render::renewed::leaves`).
     LeafShadows,
     /// Our programs for facades and layered surfaces in the place of the pack's (`render::pack`).
@@ -406,7 +410,7 @@ impl Ours {
         match self {
             Self::DolbyVision | Self::SteadyLight => "off",
             Ours::SteadyLeaves | Ours::LeafShadows | Ours::EngineFunctions | Ours::FineHair | Ours::DetailedLog => "off",
-            Ours::MemoryGuard | Ours::RrWater | Ours::FacadePrograms => "on",
+            Ours::MemoryGuard | Ours::RrWater | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms => "on",
             Ours::TickPacing => "try",
             Ours::TexturePacing => "usual",
             Ours::PadFirstPerson | Ours::AntiLag2 => "off",
@@ -2421,6 +2425,24 @@ pub const SETTINGS: &[Setting] = &[
         Ours::RrWater,
         SWITCH,
         When::Now,
+        None,
+    ),
+    ours(
+        "reflex_within",
+        "Reflex within a frame",
+        "Reflex also counts the pieces a frame is sent in, so that the card has work between them. Only with NVIDIA Reflex.",
+        Ours::ReflexWithin,
+        SWITCH,
+        When::Now,
+        None,
+    ),
+    ours(
+        "glass_guard",
+        "Broken glass on RTX 50",
+        "Leaves out an effect of breaking glass that can stop RTX 50 cards. Windscreens may look different. Off: as in the game.",
+        Ours::GlassGuard,
+        SWITCH,
+        When::Start("the pipelines are made before play"),
         None,
     ),
     ours(

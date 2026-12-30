@@ -2137,6 +2137,9 @@ impl Recipe {
     /// The pipeline, and whether the driver had made it before and only had to be given that back.
     fn make(&self, shared: &Shared, hit: &mut Hit) -> Result<(ID3D12PipelineState, bool), String> {
         let device = &shared.device;
+        if let Pixel::Of(p) = &self.programs.pixel && super::theirs::stops_the_card(p.hash) {
+            return Err(format!("{}: it can stop an RTX 50, so it is left out (glass_guard)", self.programs));
+        }
         let broken = shared.broken.get();
         let mut left_out = None;
         let made = self.with_code(device, &shared.pack, shared.compiled.as_ref(), |first, pixel, name, trims| {

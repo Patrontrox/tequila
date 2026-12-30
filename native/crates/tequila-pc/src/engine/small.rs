@@ -81,6 +81,29 @@ mod probes {
     pub(super) const GETS: [u8; 7] = [0x41, 0xBF, 32, 0, 0, 0, 0x90];
 }
 
+/// When a graphics option changes in play the engine makes the cache of the light that bounces about again and asks for it to be cleared, with a
+/// number (+0x6b4ded8) that every frame's preparation writes anew before anybody reads it: the light kept colours that were never there. It asks as if
+/// a loading screen had just gone now (+0x6b4ded9), which the preparation does look at. (Found by PengVIn; by way of WingVIn and Suspect Native 3.2.2,
+/// GPL-3.0-or-later.)
+mod light_cache {
+    pub(super) const ASKS: usize = 0x0570_97D1;
+    // mov byte [rip + ..], 1
+    pub(super) const HAS: [u8; 7] = [0xC6, 0x05, 0x00, 0x47, 0x44, 0x01, 0x01];
+    pub(super) const GETS: [u8; 7] = [0xC6, 0x05, 0x01, 0x47, 0x44, 0x01, 0x01];
+}
+
+/// # Safety
+/// See [`super::install`].
+unsafe fn light(base: usize) -> Result<(), String> {
+    use light_cache::*;
+    if !super::image::matches(base, ASKS, &HAS) {
+        tracing::warn!("the engine: other code at title+{ASKS:#x}, the light's cache is cleared as before");
+        return Ok(());
+    }
+    // SAFETY: by contract.
+    unsafe { super::change(base, ASKS, &HAS, &GETS, "how the light's cache is cleared") }
+}
+
 /// # Safety
 /// See [`super::install`].
 pub(super) unsafe fn install(base: usize, hooks: &'static Hooks) -> Result<(), String> {
@@ -98,6 +121,7 @@ pub(super) unsafe fn install(base: usize, hooks: &'static Hooks) -> Result<(), S
             super::change(base, turn.rva, turn.old, turn.new, "the camera's turn")?;
         }
         reflections(base)?;
+        light(base)?;
         super::change(base, probes::LIMIT_READ, &probes::HAS, &probes::GETS, "how far apart the light's probes are")?;
     }
     if !crate::settings::screen_effect_kept(ScreenEffect::AimVignette) {
@@ -220,5 +244,22 @@ mod tests {
         image[row(3, 0x90)] ^= 1;
         // SAFETY: as above.
         assert!(unsafe { reflections(base) }.is_err());
+    }
+
+    #[test]
+    fn the_light_is_cleared_when_an_option_changes() {
+        let mut image = vec![0u8; light_cache::ASKS + 0x40];
+        let base = image.as_mut_ptr() as usize;
+        image[light_cache::ASKS..][..7].copy_from_slice(&light_cache::HAS);
+        // SAFETY: this test's own memory.
+        unsafe { light(base) }.unwrap();
+        // The byte after the one that is lost: 7 bytes of instruction, and how far from its end.
+        let written = |code: &[u8]| light_cache::ASKS + 7 + u32::from_le_bytes(code[2..6].try_into().unwrap()) as usize;
+        assert_eq!((written(&light_cache::HAS), written(&image[light_cache::ASKS..][..7])), (0x06B4_DED8, 0x06B4_DED9));
+        // What somebody else put there stays, and the game starts.
+        let changed = image.clone();
+        // SAFETY: as above.
+        unsafe { light(base) }.unwrap();
+        assert!(image == changed);
     }
 }

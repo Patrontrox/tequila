@@ -107,6 +107,8 @@ const PAUSED: u8 = 16;
 /// It goes through Streamline, and that makes pictures between the engine's.
 const STREAMLINE: u8 = 32;
 const GENERATES: u8 = 64;
+/// The driver holds the ticks and counts what overlaps within a frame ([`counts_within`]).
+const WITHIN: u8 = 128;
 /// The driver has not been told anything yet.
 const NOTHING: u8 = u8::MAX;
 
@@ -407,7 +409,17 @@ fn meant() -> (u8, u32) {
         (true, false) => STREAMLINE,
         (true, true) => STREAMLINE | GENERATES,
     };
-    (mode | who | through | if LIFT.load(Relaxed) { LIFTED } else { 0 }, least)
+    let within = if mode != OFF && who == 0 && counts_within() { WITHIN } else { 0 };
+    (mode | who | through | within | if LIFT.load(Relaxed) { LIFTED } else { 0 }, least)
+}
+
+/// The engine sends a frame in some ten submissions while it still records it. A sleep that counts the frames alone lets the tick begin so late in crowded
+/// places that the card runs dry between two of them. NVAPI's sleep mode has a flag for it. The switch is `reflex_within`.
+/// `LARP_REFLEX_WITHIN=0`: NVIDIA's sleep counts whole frames alone.
+/// (From Mandy, `5955bd4a6`, GPL-3.0-or-later.)
+fn counts_within() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    crate::settings::trials::on(larp_game::settings::Ours::ReflexWithin, || *ON.get_or_init(|| super::dlss_inputs::says("LARP_REFLEX_WITHIN")))
 }
 
 /// What the setting says: 0 off, 1 on, 2 on with the card at its highest clock; none: on. Any thread, any time: the engine's next thread that comes by
@@ -455,10 +467,16 @@ fn told() -> Option<To> {
 }
 
 /// The driver's mode as it is from here on.
-fn tell(api: &Api, low_latency: bool, boost: bool, least_us: u32) -> Result<(), i32> {
-    let mut mode = SleepMode { version: version::<SleepMode>(), low_latency: low_latency.into(), boost: boost.into(), least_us, markers: 1, least_queue_time: 0, rest: [0; 30] };
+fn tell(api: &Api, low_latency: bool, boost: bool, least_us: u32, markers: bool, within: bool) -> Result<(), i32> {
+    let mut mode = SleepMode { version: version::<SleepMode>(), low_latency: low_latency.into(), boost: boost.into(), least_us, markers: markers.into(), least_queue_time: (low_latency && within).into(), rest: [0; 30] };
     // SAFETY: the renderer's device, and a structure of the version it names.
-    let answer = unsafe { (api.set_sleep_mode)(api.device as *mut c_void, &mut mode) };
+    let mut answer = unsafe { (api.set_sleep_mode)(api.device as *mut c_void, &mut mode) };
+    if answer != 0 && mode.least_queue_time != 0 {
+        // (A driver that does not know the flag gets the mode without.)
+        mode.least_queue_time = 0;
+        // SAFETY: as above.
+        answer = unsafe { (api.set_sleep_mode)(api.device as *mut c_void, &mut mode) };
+    }
     if answer == 0 { Ok(()) } else { Err(answer) }
 }
 
@@ -491,13 +509,20 @@ fn give() {
         let taken = super::streamline::reflex_mode_with_limit(mode, least, wanted & GENERATES != 0);
         if taken && behind {
             let changed = match API.get_or_init(load) {
-                Ok(api) => tell(api, false, boost || lifted, 0).inspect_err(|answer| tracing::warn!("Reflex: the driver refuses what it hears behind Streamline: {answer}")).is_ok(),
+                Ok(api) => tell(api, false, boost || lifted, 0, true, false).inspect_err(|answer| tracing::warn!("Reflex: the driver refuses what it hears behind Streamline: {answer}")).is_ok(),
                 Err(_) => false,
             };
             if !changed && wanted & GENERATES != 0 && holder() == Holder::Auto {
                 tracing::warn!("Reflex: cannot turn off the driver's hold behind Streamline, leaving 2x pacing to the driver");
                 FG_REFUSED.store(true, Relaxed);
                 wanted &= !OWN;
+            }
+        }
+        if taken && !behind && mode != 0 && wanted & WITHIN != 0 && let Ok(api) = API.get_or_init(load) {
+            // (Streamline has no word for it: what it just gave the driver is given once more, with it. If that is refused Streamline's stays.)
+            let (least, markers) = super::streamline::reflex_told(least, wanted & GENERATES != 0);
+            if let Err(answer) = tell(api, true, boost || lifted, least, markers, true) {
+                tracing::info!("Reflex: the driver does not count within a frame behind Streamline: {answer}");
             }
         }
         if !taken {
@@ -515,7 +540,7 @@ fn give() {
                 }
                 false
             }
-            Some(Ok(api)) => tell(api, on && wanted & OWN == 0 && !paused, boost || lifted, least).inspect_err(|answer| tracing::warn!("Reflex: the driver refuses the low latency mode: {answer}")).is_ok(),
+            Some(Ok(api)) => tell(api, on && wanted & OWN == 0 && !paused, boost || lifted, least, true, wanted & WITHIN != 0).inspect_err(|answer| tracing::warn!("Reflex: the driver refuses the low latency mode: {answer}")).is_ok(),
         }
     };
     if taken {
@@ -524,6 +549,7 @@ fn give() {
             (_, true, _) => "; we hold the ticks",
             (.., true) => "; nobody holds the ticks, the processor is the limit (LARP_REFLEX_CPU_SLEEP)",
             _ if holder() == Holder::Nobody => "; nobody holds the ticks (LARP_SL_REFLEX_SLEEP)",
+            _ if wanted & WITHIN != 0 => "; the driver holds the ticks and counts within a frame",
             _ => "; the driver holds the ticks",
         };
         let through = match wanted & (STREAMLINE | GENERATES) {
