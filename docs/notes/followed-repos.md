@@ -10,4 +10,4 @@ or first of all.
 | `3DpCode/tequila` (r3d) | light, ray-traced shadows of the sun and lamps | `20bdc408` |
 | `git.gtahub.st/system/EngineHook-archive` | an archive: order of the engine's lists, shader tunings | `dfd0ad8`, its last state |
 | `NVIDIA-RTX/RTXNTC` | neural texture compression | v0.10.1 beta: DirectX 12 needs a preview driver |
-| MochaMishu's LarpSandwich Native, PengVIn, WingVIn, Suspect, Darner, LMB, VK, vilocity, vcrr | graphics and frame rate | see `ATTRIBUTION.md` |
+| Mandy, MochaMishu's LarpSandwich Native, PengVIn, WingVIn, Suspect, Darner, LMB, VK, vilocity, vcrr | graphics and frame rate | see `ATTRIBUTION.md` |
