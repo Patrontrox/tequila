@@ -39,6 +39,9 @@ mod generated;
 use generated::{Engines, Generated};
 #[path = "screen_over.rs"]
 mod over;
+#[path = "screen_queued.rs"]
+mod queued;
+use queued::Queued;
 #[path = "screen_streamline.rs"]
 mod through;
 use through::{Record, Through, Turn};
@@ -165,6 +168,8 @@ struct State {
     /// waiting ([`generated`]). Taken only by who has the lock of all this; let go without it.
     turn: Arc<Mutex<()>>,
     generated: Generated,
+    /// The pictures the card has, where a present waits for them.
+    queued: Queued,
     /// How large the window is inside.
     inside: Option<[u32; 2]>,
     warp: warp::Warp,
@@ -205,6 +210,7 @@ impl Screen {
             chain: None,
             turn: Arc::default(),
             generated: Generated::default(),
+            queued: Queued::default(),
             inside: None,
             warp: warp::Warp::default(),
             lost: false,
@@ -261,10 +267,11 @@ impl Screen {
             format!("{}x{} of format {}{}{white}", c.size[0], c.size[1], c.format.0, if c.tears && refresh::interval() == 0 { ", not held by the screen's refresh" } else { "" })
         });
         format!(
-            "screen: {} frames shown, {} with something laid over the picture ({chain}); {:.1} ms in that; {} lists; not shown: {:?}{}",
+            "screen: {} frames shown, {} with something laid over the picture ({chain}); {:.1} ms in that{}; {} lists; not shown: {:?}{}",
             s.shown,
             s.covered,
             s.microseconds as f64 / 1000.0,
+            s.queued.line(),
             s.air.all.len() + s.air.beside.len(),
             s.whys,
             Some(hdr::status()).filter(|t| !t.is_empty()).map(|t| format!("; HDR: {t}")).unwrap_or_default()
@@ -692,10 +699,15 @@ impl State {
         };
         tickhold::presented(marked, number);
         let makes = told.as_ref().is_some_and(Turn::makes);
-        let out = Out { loose: dlss && chain.streamline.is_some() && through::unsynced(), ..chain.out() };
-        tickhold::synced_to(if makes || chain.intel.is_some() || out.loose { None } else { refresh::waited(chain.window) });
-        let began = Instant::now();
         let paced = self.generated.on() || chain.intel.is_some() || makes;
+        let most = queued::asked().filter(|_| marked == 0 && !paced && chain.streamline.is_none());
+        let out = Out { loose: dlss && chain.streamline.is_some() && through::unsynced(), most, ..chain.out() };
+        tickhold::synced_to(if makes || chain.intel.is_some() || out.loose { None } else { refresh::waited(chain.window) });
+        match most {
+            Some(most) => self.queued.waits(&self.air, most, self.air.last[whose as usize], whose),
+            None => self.queued.rests(),
+        }
+        let began = Instant::now();
         let (done, mut more) = match &mut chain.intel {
             Some(intel) => intel.proxy.presenting(|| out.present(paced, false)),
             None => (out.present(paced, false), 0),
@@ -1426,7 +1438,7 @@ impl Chain {
     fn out(&self) -> Out {
         static INTELS: OnceLock<bool> = OnceLock::new();
         let tears = self.tears && (self.intel.is_none() || *INTELS.get_or_init(|| on("LARP_XESS_ALLOW_TEARING")));
-        Out { swap: self.swap.clone(), window: self.window, size: self.size, tears, loose: false }
+        Out { swap: self.swap.clone(), window: self.window, size: self.size, tears, loose: false, most: None }
     }
 }
 
@@ -1438,6 +1450,8 @@ struct Out {
     tears: bool,
     /// It waits for no refresh although V-Sync is asked for, and tears no picture ([`through::unsynced`]).
     loose: bool,
+    /// So many pictures may wait for the screen with V-Sync, if somebody says so ([`queued`]).
+    most: Option<u32>,
 }
 
 impl Out {
@@ -1458,7 +1472,7 @@ impl Out {
         super::antilag::present(generated);
         // SAFETY: the window's own buffers, which nothing draws into now but what was sent.
         unsafe { self.swap.Present(interval * held, how) }.ok().map_err(err("a present"))?;
-        vblanks::drain_window(&self.swap, held);
+        vblanks::drain_window(&self.swap, held, self.most.filter(|_| alone));
         Ok(())
     }
 }
