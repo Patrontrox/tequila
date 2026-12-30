@@ -1001,6 +1001,13 @@ even if the saved choice is Off. That choice takes effect again when generation 
 long each time. On a loading screen or in the front end that says nothing of the world, so there it ends as the world comes and makes no later one longer
 (`LARP_TICK_HOLD_LOADING=0`: it does not; after COROQ 1.5.1).
 
+`holdtrial.rs`: where DLSS itself makes two pictures or more to a frame (3x to 6x on an RTX 50) nobody has measured whether that hold or the driver's sleep does
+better, and the ticks were always the driver's. Now both take turns in play, 200 frames each and in pairs, so that a scene that slowly changes speaks for nobody. After
+three to eight comparisons of four turns (one to three minutes at 35 frames a second) the hold keeps the ticks if the engine's frames came at least 2 % faster with it, by more than chance, and were not done
+over 8 % later after their tick. Otherwise, and where presents stand or the rate halves, they stay the driver's. The log has the answer (`Reflex with 3 pictures to a
+frame: ...`), which is looked at again after 20,000 frames, then twice as many. Menus, loading screens, a frame limit that holds, V-Sync and an unlocker's
+pictures are left out. It has been tried by its tests only, not yet in the game. `LARP_PC_REFLEX_MFG`: `driver` as before, `hold` without the trial.
+
 When another application holds the old window buffers during a queue or frame generation change, `screen.rs` retires them after the queues settle.
 A resize gives overlays a chance to release their references. If DXGI still cannot attach a new chain to the window, `screen_over.rs` presents the
 ordinary chain through DirectComposition with tearing disabled. The log records the failed attachment and the fallback.
@@ -1354,6 +1361,7 @@ Milliseconds for the draws of a frame by day, without their pixels (RTX 4080), a
 | `LARP_REFLEX_FRAME_LIMIT=1` | NVIDIA's driver holds the frame limit as well, if nothing is generated; `LARP_SL_REFLEX_LIMIT=base`, `=output` or microseconds: with generated pictures too |
 | `LARP_SHARPEN_RCAS_TILE=1` | the sharpener for pictures of light reads each pixel once for a group; the same picture |
 | `LARP_NR_ENCODE_ONE_TAP=0` | the picture the neural model sees is the mean of four samples at its own size too, where they are all one pixel |
+| `LARP_PC_REFLEX_MFG=driver`, `=hold` | with 3x to 6x of DLSS's own the driver's sleep holds the ticks, or our own hold; without it both are tried in play and the better one stays (`holdtrial.rs`) |
 | `LARP_PC_HOT_FUNCTIONS=1` | off by itself. Two small functions of the engine are ours: a hash table emptied (`buckets`) and a finished job taken off the counts of those that wait for it (`release`). One of the names: that one alone (`engine/hot_functions.rs`) |
 | `LARP_PC_JOB_LOOK=0` | the engine's workers sleep at once when there is no work; so it is by itself while a mod is loaded |
 | `LARP_PC_RENDER_TIMES_NAMED=<n>` | how many kinds of work it names (36, and 14 kinds of draws) |

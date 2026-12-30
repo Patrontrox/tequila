@@ -59,10 +59,11 @@
 //! not ([`useful`]), each time for longer ([`PAUSES`]).
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering::Relaxed};
 use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use super::holdtrial::Trial;
 use windows::Win32::Graphics::Direct3D12::{D3D12_FENCE_FLAG_NONE, ID3D12CommandQueue, ID3D12Device, ID3D12Fence};
 use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
 
@@ -286,6 +287,10 @@ struct Hold {
     /// frame times say.
     strays: Vec<(i64, i64)>,
     lend: Lend,
+    /// Whose the ticks are with two generated pictures or more to a frame.
+    trial: Trial,
+    /// The frames now are the trial's: nothing but the holder of the ticks tells them apart.
+    tries: bool,
     hitches: Hitches,
 }
 
@@ -432,8 +437,9 @@ impl Hold {
     fn forget(&mut self) {
         let Self { margin, ready, keep, by_frame, steady, counts, free, room, turned, .. } = *self;
         let Self { useful, looks, long, pause, pauses, kept, each, lend, .. } = *self;
-        let strays = std::mem::take(&mut self.strays);
+        let (strays, trial) = (std::mem::take(&mut self.strays), std::mem::take(&mut self.trial));
         *self = Self {
+            trial,
             margin,
             ready,
             keep,
@@ -652,6 +658,7 @@ impl Hold {
         // The engine and the cap can round the same interval to adjacent microseconds.
         if self.each != each || self.interval != 0 && interval != 0 && self.interval.abs_diff(interval) > 1 {
             self.forget();
+            self.trial.begin(each);
         }
         self.interval = interval;
         self.generated(each);
@@ -779,6 +786,9 @@ impl Hold {
                 tracing::info!("{line}");
             }
             self.lend.done(dry);
+            if frames == 1 && self.tries && let Some(line) = self.trial.frame(took, way.done - way.began) {
+                tracing::info!("{line}");
+            }
             keep(&mut self.periods, took / frames, PERIODS);
             keep(&mut self.works, (took - dry).max(0) / frames, PERIODS);
             // Its lists stood behind the present before it, and its
@@ -996,6 +1006,20 @@ pub(super) fn useful() -> bool {
     }
 }
 
+/// The ticks are to be tried both ways ([`Trial`]), and what it says of the next: bit 0, the hold has it; bit 1, it is still found out.
+static TRIED: AtomicBool = AtomicBool::new(false);
+static TRIAL: AtomicU8 = AtomicU8::new(0);
+
+/// Whether the hold has the ticks with two generated pictures or more to a frame, where nothing else says whose they are (`open`). While it is found
+/// out they are not lent to the driver as well ([`Lend`]), which has every other turn already.
+pub(super) fn tried(open: bool) -> bool {
+    TRIED.store(open, Relaxed);
+    open && match TRIAL.load(Relaxed) {
+        1 => useful(),
+        said => said & 1 != 0,
+    }
+}
+
 /// The refresh of the screen the title is on, with V-Sync on.
 pub(super) fn synced_to(refresh: Option<Duration>) {
     REFRESH_US.store(refresh.map_or(0, |r| r.as_micros().try_into().unwrap_or(0)), Relaxed);
@@ -1032,10 +1056,17 @@ pub(super) fn tick(frame: u64, keep: bool, slept: u64) -> u64 {
         state.generated(each);
     }
     let focused = window_focused();
+    state.tries = TRIED.load(Relaxed) && focused && world && super::frames::in_world_now();
+    if !state.tries && state.trial.runs() {
+        state.trial.disturbed();
+    }
     let at = if keep {
         // (With XeMFG the driver would not do better, but far worse: `reflex::xemfg`.)
         if focused && state.stuck() && !super::reflex::xemfg() {
             give_up();
+            if world && state.tries && let Some(line) = state.trial.fails("presents stand however late the ticks begin") {
+                tracing::info!("{line}");
+            }
         }
         state.plan(frame, before)
     } else {
@@ -1054,9 +1085,14 @@ pub(super) fn tick(frame: u64, keep: bool, slept: u64) -> u64 {
     USEFUL.store(state.useful(look), Relaxed);
     LENDS.store(state.lend.tick(look), Relaxed);
     state.began(frame, now, held);
-    if each == 1 && focused && world && state.halved(held) {
-        super::reflex::halved();
+    if each != 0 && focused && world && state.halved(held) {
+        if each == 1 {
+            super::reflex::halved();
+        } else if state.tries && let Some(line) = state.trial.fails("held ticks left the title at half its frame rate") {
+            tracing::info!("{line}");
+        }
     }
+    TRIAL.store(u8::from(state.trial.holds()) | u8::from(state.trial.runs()) << 1, Relaxed);
     if let Some(way) = state.ways.back_mut().filter(|way| way.frame == frame) {
         way.slept = slept as i64;
     }
