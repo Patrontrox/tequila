@@ -700,7 +700,7 @@ impl State {
         tickhold::presented(marked, number);
         let makes = told.as_ref().is_some_and(Turn::makes);
         let paced = self.generated.on() || chain.intel.is_some() || makes;
-        let most = queued::asked().filter(|_| marked == 0 && !paced && chain.streamline.is_none());
+        let most = queued::asked().filter(|_| marked == 0 && !paced && chain.streamline.is_none() && !super::antilag::active());
         let out = Out { loose: dlss && chain.streamline.is_some() && through::unsynced(), most, ..chain.out() };
         tickhold::synced_to(if makes || chain.intel.is_some() || out.loose { None } else { refresh::waited(chain.window) });
         match most {
