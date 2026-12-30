@@ -4,6 +4,7 @@
 //! the user's cache directory (outside the repository).
 
 mod agility;
+mod buffer_deadline;
 mod census;
 mod copyback;
 mod csm_tuning;
@@ -16,6 +17,7 @@ mod jobpool;
 mod mips;
 mod mods;
 mod native;
+mod patch_pair;
 mod pieces;
 mod poolfix;
 mod poolfull;
