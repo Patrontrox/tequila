@@ -15,9 +15,9 @@
 //! kept in `bcpack-tables.bin` beside this file.
 //!
 //! The lanes are decoded 64 blocks at a time, the blocks made from those
-//! records before the next ones: one lane step at a time, or with AVX2 all
-//! 16 lanes' steps of a round at once. The tests compare both paths
-//! with the original scalar decoder in reference.rs.
+//! records before the next ones: one lane step at a time, or with AVX2 or
+//! AVX-512 all 16 lanes' steps of a round at once ([`Path`]). The tests
+//! compare every path with the original scalar decoder in reference.rs.
 
 use super::TABLES_SIZE;
 #[cfg(test)]
@@ -25,8 +25,14 @@ use super::{BUILTIN, old_bc7_reading};
 #[path = "avx2.rs"]
 mod avx2;
 #[cfg(target_arch = "x86_64")]
+#[path = "avx512.rs"]
+mod avx512;
+#[cfg(target_arch = "x86_64")]
 #[path = "bc7_fast.rs"]
 mod bc7_fast;
+#[cfg(target_arch = "x86_64")]
+#[path = "make_fast.rs"]
+mod make_fast;
 #[cfg(test)]
 #[path = "reference.rs"]
 mod reference;
@@ -79,6 +85,10 @@ struct Bc7Ix {
 pub struct Tables {
     #[cfg(target_arch = "x86_64")]
     packed_bc7: std::sync::OnceLock<(Vec<bc7_fast::Control>, Vec<bc7_fast::History>)>,
+    #[cfg(target_arch = "x86_64")]
+    packed_bc6: std::sync::OnceLock<Vec<make_fast::Wide>>,
+    #[cfg(target_arch = "x86_64")]
+    packed_plain: std::sync::OnceLock<Box<make_fast::PlainTables>>,
     /// Each bucket's first slot; 65536 past the model's last, and one more
     /// 65536 at the end so a bucket always has a next start.
     start: [[u32; BUCKETS + 1]; MODELS],
@@ -280,6 +290,10 @@ impl Tables {
         Ok(Tables {
             #[cfg(target_arch = "x86_64")]
             packed_bc7: std::sync::OnceLock::new(),
+            #[cfg(target_arch = "x86_64")]
+            packed_bc6: std::sync::OnceLock::new(),
+            #[cfg(target_arch = "x86_64")]
+            packed_plain: std::sync::OnceLock::new(),
             start,
             bucket,
             slots,
@@ -310,21 +324,63 @@ pub(super) fn packed_available() -> bool {
     }
 }
 
+/// Whether [`decode`] beats fast-bcpack in every format here, not only in BC7
+/// (`parity::compare_decoders` measures it).
+pub(super) fn fastest_for_all() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        Path::best() == Path::Avx512
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        false
+    }
+}
+
+/// [`decode_with`] on the fastest path, for the tests.
+#[cfg(test)]
+pub fn decode(bc: u8, src: &[u8], dst: &mut [u8], tables: &Tables) -> Result<(), Error> {
+    decode_with(bc, src, dst, tables, Path::best())
+}
+
+/// How the lanes are stepped: one at a time, or all 16 at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Path {
+    Scalar,
+    Avx2,
+    #[cfg(target_arch = "x86_64")]
+    Avx512,
+}
+
+impl Path {
+    /// The fastest this processor runs.
+    pub(super) fn best() -> Self {
+        static BEST: std::sync::OnceLock<Path> = std::sync::OnceLock::new();
+        *BEST.get_or_init(|| {
+            #[cfg(target_arch = "x86_64")]
+            if avx2::usable() && avx512::usable() {
+                return Path::Avx512;
+            }
+            if avx2::usable() {
+                Path::Avx2
+            } else {
+                Path::Scalar
+            }
+        })
+    }
+}
+
 /// Unpacks `src` (BC number `bc`, 1 and 3-7) into `dst`, whose length gives
 /// the block count. The stream carries no size: bytes after the last one the
 /// lanes need are ignored, a stream that runs out is an error. After an
-/// error `dst` holds some of the blocks.
-pub fn decode(bc: u8, src: &[u8], dst: &mut [u8], tables: &Tables) -> Result<(), Error> {
-    decode_with(bc, src, dst, tables, avx2::usable())
-}
-
-/// [`decode`], with the lanes stepped 16 at a time (AVX2) or one at a time.
-fn decode_with(
+/// error `dst` holds some of the blocks. The lanes are
+/// stepped as `path` says (one this processor runs).
+pub(super) fn decode_with(
     bc: u8,
     src: &[u8],
     dst: &mut [u8],
     tables: &Tables,
-    vector: bool,
+    path: Path,
 ) -> Result<(), Error> {
     let block = match bc {
         1 | 4 => 8,
@@ -336,10 +392,22 @@ fn decode_with(
     }
     let t = tables;
     let (widths, per) = layout(bc);
-    let lanes = Lanes::new(widths, per, src, vector);
+    let lanes = Lanes::new(widths, per, src, path);
     #[cfg(target_arch = "x86_64")]
-    if bc == 7 && vector && bc7_fast::usable() {
-        return blocks(t, lanes, dst, block, packed_bc7(t));
+    if path != Path::Scalar {
+        let plain = || {
+            t.packed_plain
+                .get_or_init(|| Box::new(make_fast::PlainTables::new(t)))
+        };
+        match bc {
+            1 => return blocks(t, lanes, dst, block, make_fast::plain::<1>(t, plain())),
+            3 => return blocks(t, lanes, dst, block, make_fast::plain::<3>(t, plain())),
+            4 => return blocks(t, lanes, dst, block, make_fast::plain::<4>(t, plain())),
+            5 => return blocks(t, lanes, dst, block, make_fast::plain::<5>(t, plain())),
+            6 => return blocks(t, lanes, dst, block, packed_bc6(t)),
+            7 if bc7_fast::usable() => return blocks(t, lanes, dst, block, packed_bc7(t)),
+            _ => {}
+        }
     }
     match bc {
         1 => blocks(
@@ -422,19 +490,23 @@ fn packed_bc7(t: &Tables) -> impl FnMut(usize, &[u8], &mut [u8]) -> Result<(), E
                 .collect(),
         )
     });
-    let mut history = [bc7_fast::History::default(); HISTORY];
-    move |i, record, block| {
+    let mut window = make_fast::Window::new(dictionary);
+    move |_, record, block| {
         // SAFETY: this path is selected only when BMI2 is available (`bc7_fast::usable()`).
-        unsafe {
-            bc7_fast::decode_block(
-                i,
-                record.try_into().unwrap(),
-                block,
-                controls,
-                dictionary,
-                &mut history,
-            )
-        }
+        unsafe { bc7_fast::decode_block(record.try_into().unwrap(), block, controls, &mut window) }
+    }
+}
+
+/// The fast path of BC6H, for a processor with AVX2.
+#[cfg(target_arch = "x86_64")]
+fn packed_bc6(t: &Tables) -> impl FnMut(usize, &[u8], &mut [u8]) -> Result<(), Error> + '_ {
+    let dictionary = t
+        .packed_bc6
+        .get_or_init(|| t.bc6.iter().map(make_fast::Wide::new).collect());
+    let mut window = make_fast::Window::new(dictionary);
+    move |_, record, block| {
+        // SAFETY: only taken on a vector path, which AVX2 is part of.
+        unsafe { make_fast::bc6(record.try_into().unwrap(), block, &mut window) }
     }
 }
 
@@ -491,7 +563,11 @@ struct Lanes<'a> {
     per: usize,
     /// One bit per lane.
     live: u32,
+    /// The AVX2 path steps the lanes.
     vector: bool,
+    /// The AVX-512 path does, with these models of the lanes.
+    #[cfg(target_arch = "x86_64")]
+    wide: Option<Box<avx512::Models>>,
     /// rANS state; payload bytes left; the byte taken for the next step (if
     /// `latched`); the symbol decoded and not yet delivered (if `holding`);
     /// each lane's symbol of the current position (if `done`).
@@ -527,7 +603,7 @@ struct Lanes<'a> {
 }
 
 impl<'a> Lanes<'a> {
-    fn new(widths: &[u8], per: usize, src: &'a [u8], vector: bool) -> Self {
+    fn new(widths: &[u8], per: usize, src: &'a [u8], path: Path) -> Self {
         let n = widths.len();
         let mut width = [0; 16];
         width[..n].copy_from_slice(widths);
@@ -539,7 +615,9 @@ impl<'a> Lanes<'a> {
             n,
             per,
             live,
-            vector,
+            vector: path == Path::Avx2,
+            #[cfg(target_arch = "x86_64")]
+            wide: (path == Path::Avx512).then(|| Box::new(avx512::Models::EMPTY)),
             x: [0; 16],
             left: [0; 16],
             latch: [0; 16],
@@ -569,6 +647,21 @@ impl<'a> Lanes<'a> {
     /// goes on.
     fn run(&mut self, t: &Tables, records: &mut [u8], count: usize) -> Result<(), Error> {
         assert!(records.len() >= count * self.n * self.per + RECORD_SLACK);
+        #[cfg(target_arch = "x86_64")]
+        if let Some(mut models) = self.wide.take() {
+            // This path takes a chunk at a time, for its fixed buffer.
+            let (stride, last) = (self.n * self.per, self.final_chunk);
+            for first in (0..count).step_by(CHUNK) {
+                let part = (count - first).min(CHUNK);
+                self.final_chunk = last && first + part == count;
+                let records = &mut records[first * stride..];
+                // SAFETY: only a processor that runs the path takes it.
+                unsafe { avx512::run(self, &mut models, t, records, part)? };
+            }
+            self.final_chunk = last;
+            self.wide = Some(models);
+            return Ok(());
+        }
         if self.vector {
             // SAFETY: `vector` is only set where `avx2::usable` said so.
             unsafe { avx2::run(self, t, records, count) }
@@ -708,12 +801,14 @@ impl<'a> Lanes<'a> {
                 // The top two bits shrink the alphabet; width >= 3.
                 let model = (self.width[j] - (b >> 6)) * 16 + (b & 15);
                 self.model[j] = model;
-                for (b, bounds) in self.bounds.iter_mut().enumerate() {
-                    // Starts are 1 to 65536.
-                    bounds[j] = (t.start[usize::from(model)][b + 1] - 1) as u16 ^ 0x8000;
-                }
-                for (b, freqs) in self.freqs.iter_mut().enumerate() {
-                    freqs[j] = t.slots[usize::from(model)][b].freq as u16;
+                if self.vector {
+                    for (b, bounds) in self.bounds.iter_mut().enumerate() {
+                        // Starts are 1 to 65536.
+                        bounds[j] = (t.start[usize::from(model)][b + 1] - 1) as u16 ^ 0x8000;
+                    }
+                    for (b, freqs) in self.freqs.iter_mut().enumerate() {
+                        freqs[j] = t.slots[usize::from(model)][b].freq as u16;
+                    }
                 }
                 self.reset = if b & 0x10 != 0 {
                     self.reset | bit
@@ -775,11 +870,11 @@ fn lanes(
     per: usize,
     src: &[u8],
     records: &mut [u8],
-    vector: bool,
+    path: Path,
 ) -> Result<(), Error> {
     let mut padded = vec![0; records.len() + RECORD_SLACK];
     let count = records.len() / (widths.len() * per);
-    Lanes::new(widths, per, src, vector).run(t, &mut padded, count)?;
+    Lanes::new(widths, per, src, path).run(t, &mut padded, count)?;
     records.copy_from_slice(&padded[..records.len()]);
     Ok(())
 }
@@ -1626,7 +1721,7 @@ mod tests {
         };
         reference::lanes(&t, widths, per, records.len(), fetch, &mut check).unwrap();
         assert_eq!(check, records.concat());
-        for vector in paths() {
+        for path in paths() {
             let mut again = vec![0; check.len()];
             lanes(
                 &Tables::parse(&tables()).unwrap(),
@@ -1634,21 +1729,25 @@ mod tests {
                 per,
                 &out,
                 &mut again,
-                vector,
+                path,
             )
             .unwrap();
-            assert!(again == check, "vector {vector}");
+            assert!(again == check, "{path:?}");
         }
         out
     }
 
-    /// The lane paths this processor runs: one at a time, and 16 at a time.
-    fn paths() -> Vec<bool> {
+    /// The lane paths this processor runs.
+    fn paths() -> Vec<Path> {
+        let mut paths = vec![Path::Scalar];
         if avx2::usable() {
-            vec![false, true]
-        } else {
-            vec![false]
+            paths.push(Path::Avx2);
         }
+        #[cfg(target_arch = "x86_64")]
+        if avx2::usable() && avx512::usable() {
+            paths.push(Path::Avx512);
+        }
+        paths
     }
 
     const BC4_LANES: [u8; 12] = [7, 7, 7, 7, 5, 5, 5, 5, 5, 5, 5, 5];
@@ -1693,9 +1792,9 @@ mod tests {
             })
             .collect();
         let src = stream(&BC4_LANES, 1, &records);
-        for vector in paths() {
+        for path in paths() {
             let mut got = vec![0u8; records.len() * 12];
-            lanes(&t, &BC4_LANES, 1, &src, &mut got, vector).unwrap();
+            lanes(&t, &BC4_LANES, 1, &src, &mut got, path).unwrap();
             assert_eq!(got, records.concat());
         }
     }
@@ -1858,12 +1957,19 @@ mod tests {
                     // SAFETY: the processor has AVX2 where it is asked to.
                     let vector = (avx2::usable() && high == 0xffff)
                         .then(|| unsafe { avx2::rans_all(&t, model, &x) });
+                    // SAFETY: as above, AVX-512.
+                    #[cfg(target_arch = "x86_64")]
+                    let wide = avx512::usable().then(|| unsafe { avx512::rans_all(&t, model, &x) });
                     for (k, &x) in x.iter().enumerate() {
                         let (sym, next) = reference_decode(&t, model, x);
                         let want = (u32::from(sym), next);
                         assert_eq!(rans(&t, model, x), want, "model {model} x {x:#x}");
                         if let Some(vector) = &vector {
                             assert_eq!(vector[k], want, "model {model} x {x:#x}, 16 at a time");
+                        }
+                        #[cfg(target_arch = "x86_64")]
+                        if let Some(wide) = &wide {
+                            assert_eq!(wide[k], want, "model {model} x {x:#x}, AVX-512");
                         }
                     }
                 }
@@ -1912,13 +2018,13 @@ mod tests {
             for blocks in [1, 2, 17, 300, 1000] {
                 let records = random_records(widths, per, blocks, false);
                 let src = stream(widths, per, &records);
-                for vector in paths() {
+                for path in paths() {
                     let mut got = vec![0u8; records.concat().len()];
-                    lanes(&t, widths, per, &src, &mut got, vector).unwrap();
+                    lanes(&t, widths, per, &src, &mut got, path).unwrap();
                     assert_eq!(
                         got,
                         records.concat(),
-                        "{widths:?} x{per}, {blocks} blocks, vector {vector}"
+                        "{widths:?} x{per}, {blocks} blocks, {path:?}"
                     );
                 }
             }
@@ -2006,22 +2112,24 @@ mod tests {
                 r
             })
             .collect();
+        let control = |r: &Vec<u8>| t.ctrl7[usize::from(r[31]) << 5 | usize::from(r[30])];
+        // A decode stops at the first control word that is none.
+        let (records, refused): (Vec<_>, Vec<_>) =
+            records.into_iter().partition(|r| control(r) != 0);
+        assert!(records.len() > 4 * HISTORY && !refused.is_empty());
         let mut history = vec![(Bc7Ep::default(), Bc7Ix::default()); HISTORY];
         let mut slow = bc7(&t, &mut history);
         let mut fast = packed_bc7(&t);
         let (mut a, mut b) = ([0u8; 16], [0u8; 16]);
         for (i, record) in records.iter().enumerate() {
-            let slow_result = slow(i, record, &mut a);
-            let fast_result = fast(i, record, &mut b);
-            match (slow_result, fast_result) {
-                (Ok(()), Ok(())) => assert_eq!(a, b, "block {i}"),
-                (Err(slow_error), Err(fast_error)) => {
-                    assert_eq!(slow_error, fast_error, "block {i}: both refused")
-                }
-                (slow_result, fast_result) => {
-                    panic!("block {i}: slow {slow_result:?}, fast {fast_result:?}")
-                }
-            }
+            slow(i, record, &mut a).unwrap();
+            fast(i, record, &mut b).unwrap();
+            assert_eq!(a, b, "block {i}");
+        }
+        for record in &refused {
+            let slow = slow(records.len(), record, &mut a).unwrap_err();
+            let fast = fast(records.len(), record, &mut b).unwrap_err();
+            assert_eq!(slow, fast);
         }
     }
 
@@ -2044,16 +2152,16 @@ mod tests {
         src: &[u8],
         len: usize,
         t: &Tables,
-        vector: bool,
+        path: Path,
     ) -> Result<Vec<u8>, &'static str> {
         let mut out = vec![0u8; len];
-        decode_with(bc, src, &mut out, t, vector)
+        decode_with(bc, src, &mut out, t, path)
             .map(|()| out)
             .map_err(|e| e.0)
     }
 
     /// On noise, with the shipped tables and ours, and on valid streams of
-    /// every format, both lane paths give the first decoder's bytes, or its
+    /// every format, every lane path give the first decoder's bytes, or its
     /// error.
     #[test]
     fn decodes_as_the_first_decoder_did() {
@@ -2075,11 +2183,11 @@ mod tests {
                 for bc in [1, 3, 4, 5, 6, 7] {
                     let len = 16 * (1 + random() as usize % if round % 3 == 0 { 4 } else { 200 });
                     let first = first_decoder(bc, &src, len, &old);
-                    for vector in paths() {
+                    for lanes in paths() {
                         assert_eq!(
-                            this_decoder(bc, &src, len, &t, vector),
+                            this_decoder(bc, &src, len, &t, lanes),
                             first,
-                            "round {round} BC{bc} vector {vector}"
+                            "round {round} BC{bc} {lanes:?}"
                         );
                     }
                     if first.is_ok() { ok += 1 } else { failed += 1 }
@@ -2105,11 +2213,11 @@ mod tests {
                 }
                 let src = stream(widths, per, &records);
                 let first = first_decoder(bc, &src, blocks * block, &old);
-                for vector in paths() {
+                for lanes in paths() {
                     assert_eq!(
-                        this_decoder(bc, &src, blocks * block, &t, vector),
+                        this_decoder(bc, &src, blocks * block, &t, lanes),
                         first,
-                        "BC{bc}, {blocks} blocks, vector {vector}"
+                        "BC{bc}, {blocks} blocks, {lanes:?}"
                     );
                 }
                 if first.is_ok() { ok += 1 } else { failed += 1 }
@@ -2121,7 +2229,7 @@ mod tests {
     /// Real streams of the title's: `LARP_BCPACK_SAMPLES` names a folder
     /// of request sources, `<name>_<destination size>.bc<n>` (game data, so
     /// never in the repository). Each decodes to the bytes the first decoder
-    /// makes, on both lane paths; then each is timed on one thread:
+    /// makes, on every lane path; then each is timed on one thread:
     /// `cargo test --release -p larp-formats real_samples -- --ignored --nocapture`.
     #[test]
     #[ignore = "needs samples of the title's BCPack streams"]
@@ -2149,10 +2257,10 @@ mod tests {
             };
             let src = std::fs::read(&path).unwrap();
             let first = first_decoder(bc, &src, len, &old);
-            for vector in paths() {
+            for lanes in paths() {
                 assert!(
-                    this_decoder(bc, &src, len, &t, vector) == first,
-                    "{} vector {vector}",
+                    this_decoder(bc, &src, len, &t, lanes) == first,
+                    "{} {lanes:?}",
                     path.display()
                 );
             }
@@ -2174,10 +2282,11 @@ mod tests {
             let src: usize = samples.iter().map(|s| s.0.len()).sum();
             let out: usize = samples.iter().map(|s| s.1).sum();
             let mut outs: Vec<Vec<u8>> = samples.iter().map(|s| vec![0u8; s.1]).collect();
-            let mut best = [0f64; 4];
+            let mut best = [0f64; 2];
+            let mut by_path = vec![0f64; paths().len()];
             let (widths, per) = layout(bc);
             let lanes_only = |src: &[u8], out: &mut [u8]| {
-                let mut lanes = Lanes::new(widths, per, src, avx2::usable());
+                let mut lanes = Lanes::new(widths, per, src, Path::best());
                 let mut records = [0u8; CHUNK * 32 + RECORD_SLACK];
                 let block = if matches!(bc, 1 | 4) { 8 } else { 16 };
                 for (i, chunk) in out.chunks(CHUNK * block).enumerate() {
@@ -2191,28 +2300,27 @@ mod tests {
                     samples,
                     &mut outs,
                 ));
-                for vector in paths() {
+                for (path, best) in paths().into_iter().zip(&mut by_path) {
                     let rate = pass(
-                        &|s, o| decode_with(bc, s, o, &t, vector).unwrap(),
+                        &|s, o| decode_with(bc, s, o, &t, path).unwrap(),
                         samples,
                         &mut outs,
                     );
-                    best[1 + usize::from(vector)] = best[1 + usize::from(vector)].max(rate);
+                    *best = best.max(rate);
                 }
-                best[3] = best[3].max(pass(&lanes_only, samples, &mut outs));
+                best[1] = best[1].max(pass(&lanes_only, samples, &mut outs));
             }
             println!(
-                "BC{bc}: {} streams, {:.1} MB in, {:.1} MB out; MB out/s: first decoder {:.1}, lanes one at a time {:.1} (x{:.2}), 16 at a time {:.1} (x{:.2}); the lanes alone {:.1}",
+                "BC{bc}: {} streams, {:.1} MB in, {:.1} MB out; MB out/s: first decoder {:.1}, the lanes alone {:.1}",
                 samples.len(),
                 src as f64 / 1e6,
                 out as f64 / 1e6,
                 best[0],
                 best[1],
-                best[1] / best[0],
-                best[2],
-                best[2] / best[0],
-                best[3],
             );
+            for (path, rate) in paths().iter().zip(&by_path) {
+                println!("  {path:?} {rate:.1} (x{:.2})", rate / best[0]);
+            }
         }
     }
 }

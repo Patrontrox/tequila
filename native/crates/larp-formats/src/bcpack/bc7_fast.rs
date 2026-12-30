@@ -5,8 +5,8 @@
 use std::arch::x86_64::*;
 
 use super::{
-    ANCHOR2, ANCHOR3A, ANCHOR3B, BC7_INDEX, Bc7Ep, Bc7Ix, Bits, Error, HISTORY, bc7_precision,
-    pbits, pick, references,
+    ANCHOR2, ANCHOR3A, ANCHOR3B, BC7_INDEX, Bc7Ep, Bc7Ix, Bits, Error, bc7_precision,
+    make_fast::Window, pbits, references,
 };
 
 // Indices in the history are left-aligned in 4-bit fields, one per pixel.
@@ -164,16 +164,18 @@ const INDEX_RESIDUAL: [[[u8; 256]; 2]; 3] = {
     table
 };
 
-fn indices(s: &[u8; 32], set: usize, bits: u8, base: u64, live: u64) -> u64 {
+#[inline]
+pub(super) fn indices(s: &[u8; 32], set: usize, bits: u8, base: u64, live: u64) -> u64 {
     let order = if set == 0 {
         [22, 23, 24, 25, 26, 27, 28, 29]
     } else {
         [12, 13, 14, 15, 16, 17, 20, 21]
     };
     let t = &INDEX_RESIDUAL[usize::from(bits - 2)];
-    let residual = u64::from_le_bytes(std::array::from_fn(|p| {
-        t[usize::from(p < 6)][usize::from(s[order[p]])]
-    }));
+    // Spelled out: array::map and from_fn stay calls in some builds.
+    let a = |p: usize| t[1][usize::from(s[order[p]])];
+    let b = |p: usize| t[0][usize::from(s[order[p]])];
+    let residual = u64::from_le_bytes([a(0), a(1), a(2), a(3), a(4), a(5), b(6), b(7)]);
     // Each carry from the low three bits stays within its original field.
     let sum = ((base & !INDEX_HIGH) + (residual & !INDEX_HIGH)) ^ ((base ^ residual) & INDEX_HIGH);
     sum & live
@@ -188,20 +190,17 @@ fn row_bits(row: [u16; 8]) -> __m128i {
 // The caller checks BMI2 at runtime. SSE2 is baseline for x86_64.
 #[target_feature(enable = "bmi2,sse2")]
 pub(super) fn decode_block(
-    i: usize,
     s: &[u8; 32],
     block: &mut [u8],
     controls: &[Control],
-    dictionary: &[History],
-    history: &mut [History; HISTORY],
+    window: &mut Window<History>,
 ) -> Result<(), Error> {
-    let zero = History::default();
     let (ep_ref, ix_ref) = references(s, true);
     let control = &controls[usize::from(s[31] & 15) << 5 | usize::from(s[30] & 31)];
     if control.ctrl == 0 {
         return Err(Error("unused BC7 control code"));
     }
-    let base = &pick(i, ep_ref, history, dictionary, &zero).ep;
+    let base = &window.get(ep_ref).ep;
     let common = control.subsets.min(usize::from((base.ctrl & 0xff) >> 6));
     let three = control.subsets == 3;
     let mut ep = Bc7Ep {
@@ -241,16 +240,17 @@ pub(super) fn decode_block(
         let raw = [s[20], s[21], s[10], s[11], s[18], s[19], 0, 0];
         ep.rows[2] = reconstruct_row(raw, base.rows[if common == 3 { 2 } else { 0 }], scale, mask);
     }
-    let rx = &pick(i, ix_ref, history, dictionary, &zero).ix;
-    let ix = std::array::from_fn(|set| {
+    let rx = &window.get(ix_ref).ix;
+    let index = |set: usize| {
         let bits = control.index_bits[set];
         if bits != 0 {
             indices(s, set, bits, rx[set], control.index_live[set])
         } else {
             0
         }
-    });
-    history[i % HISTORY] = History { ep, ix };
+    };
+    let ix = [index(0), index(1)];
+    window.push(History { ep, ix });
     block.copy_from_slice(&pack(control, &ep, ix));
     Ok(())
 }

@@ -253,7 +253,7 @@ mod x86 {
     #[cfg(test)]
     #[target_feature(enable = "avx2")]
     pub(in crate::bcpack) unsafe fn rans_all(t: &Tables, model: u8, x: &[u32]) -> Vec<(u32, u32)> {
-        let mut l = Lanes::new(&[3; 16], 1, &[], true);
+        let mut l = Lanes::new(&[3; 16], 1, &[], super::super::Path::Avx2);
         for j in 0..16 {
             // A header that keeps the full alphabet, of a lane whose width is the model's group.
             l.width[j] = model / 16;

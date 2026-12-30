@@ -436,32 +436,78 @@ fn streaming_decoder_matches_frozen_output_and_rejection_writes() {
 #[test]
 #[ignore = "release benchmark"]
 fn compare_decoders() {
+    use stream::Path;
     let pair = Pair::new(false);
     let stream = stream::Tables::parse_with(BUILTIN, false).unwrap();
+    let mut paths = vec![Path::Avx2];
+    if Path::best() != Path::Avx2 {
+        paths.push(Path::best());
+    }
     for mode in MODES {
         let bc = mode.codec() / 4;
         let blocks = 65536;
         let (src, _) = encode::synthetic(mode, 12345, blocks, 1024, &pair.fast.base);
-        let mut dst = vec![0; blocks * mode.block_bytes()];
-        let mut base = dst.clone();
+        let mut base = vec![0; blocks * mode.block_bytes()];
         fast_bcpack::decode(bc, &src, &mut base, &pair.fast.base).unwrap();
-        assert!(decode_stream(bc, &src, &mut dst, &stream));
-        assert_eq!(base, dst);
-        let mut best = [std::time::Duration::MAX; 2];
-        for _ in 0..5 {
+        let mut dst = base.clone();
+        // The best of many short runs in turn: the machine may be busy.
+        let mut best = vec![std::time::Duration::MAX; 1 + paths.len()];
+        for _ in 0..60 {
             for (i, time) in best.iter_mut().enumerate() {
                 let start = std::time::Instant::now();
-                for _ in 0..10 {
-                    if i == 0 {
-                        fast_bcpack::decode(bc, &src, &mut dst, &pair.fast.base).unwrap();
-                    } else {
-                        assert!(decode_stream(bc, &src, &mut dst, &stream));
-                    }
-                    std::hint::black_box(&dst);
+                match i {
+                    0 => fast_bcpack::decode(bc, &src, &mut dst, &pair.fast.base).unwrap(),
+                    i => assert!(decode_stream(bc, &src, &mut dst, &stream, paths[i - 1])),
                 }
                 *time = (*time).min(start.elapsed());
+                assert_eq!(base, dst);
             }
         }
-        eprintln!("BC{bc} fast-bcpack {:?}, streaming {:?}", best[0], best[1]);
+        let rate = |t: std::time::Duration| base.len() as f64 / t.as_secs_f64() / 1e6;
+        eprint!("BC{bc} MB/s: fast-bcpack {:.0}", rate(best[0]));
+        for (path, &time) in paths.iter().zip(&best[1..]) {
+            eprint!(
+                ", {path:?} {:.0} (x{:.2})",
+                rate(time),
+                rate(time) / rate(best[0])
+            );
+        }
+        eprintln!();
+    }
+}
+
+/// Core cycles per block through the public decoder, on a machine whose clock
+/// may drift: each pass is scaled by a chain of multiplications (3 cycles
+/// each) timed right before and after it. The median of the passes.
+#[test]
+#[ignore = "release benchmark"]
+fn cycles_per_block() {
+    fn cycle() -> f64 {
+        let start = std::time::Instant::now();
+        let mut x = std::hint::black_box(3u64);
+        for _ in 0..20_000 {
+            x = std::hint::black_box(x.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        }
+        std::hint::black_box(x);
+        start.elapsed().as_secs_f64()
+    }
+    let tables = Tables::builtin().unwrap();
+    for mode in MODES {
+        let bc = mode.codec() / 4;
+        let blocks = 16384;
+        let (src, _) = encode::synthetic(mode, 12345, blocks, 1024, &tables.base);
+        let mut dst = vec![0; blocks * mode.block_bytes()];
+        let mut passes: Vec<f64> = (0..301)
+            .map(|_| {
+                let before = cycle();
+                let start = std::time::Instant::now();
+                decode(bc, &src, &mut dst, &tables).unwrap();
+                let took = start.elapsed().as_secs_f64();
+                std::hint::black_box(&dst);
+                took / (before + cycle()) / blocks as f64
+            })
+            .collect();
+        passes.sort_by(f64::total_cmp);
+        eprintln!("BC{bc} {:.6}", passes[passes.len() / 2] * 1e6);
     }
 }
