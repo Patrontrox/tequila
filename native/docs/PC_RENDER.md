@@ -1970,7 +1970,8 @@ next start. Nothing else of Ultra comes with it and no program changes. With Max
 Max Ray Tracing (`beer_rr`, or `LARP_RR_RAW_TITLE=beer`, which goes before it; off by default) counts from the next start, for the engine is changed for it
 before it runs (`raw_title.rs`: seven places, all or none). It needs DLSS, Ray Reconstruction and forms 80 and 82 of the pack; what is missing is in the log,
 and everything is as without it then. While Ray Reconstruction works, reflections are traced for every pixel that is drawn and reach it as they came
-(`raw.rs`); the quality of reflections stays at Ultra, and another upscaler has to wait for the next start. `LARP_RAW_SHADOWS=sun` or `1` does the same for
+(`raw.rs`); what a ray finds on the screen itself has its light from the last frames' drawn pictures, mixed without their jitter
+(`raw_seen.rs`); the quality of reflections stays at Ultra, and another upscaler has to wait for the next start. `LARP_RAW_SHADOWS=sun` or `1` does the same for
 shadows (`raw_shadows.rs`, form 81), from picture to picture. The programs of both are compiled before play. Nobody has yet seen the game run with either.
 
 ## Not done yet

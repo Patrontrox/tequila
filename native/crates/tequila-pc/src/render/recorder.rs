@@ -46,6 +46,7 @@ use super::plan::{Plan, Run, Source, StagePlan, WordsAt};
 use super::programs::{Program, Programs};
 use super::rays::Rays;
 use super::raw;
+use super::raw_seen;
 use super::raw_shadows::{self, Does};
 use super::pack;
 use super::rr;
@@ -1165,6 +1166,8 @@ pub(crate) struct Recorder {
     /// Scratch for patchable overlap copies. Empty on ordinary lists.
     word_copies: Vec<(u32, u32)>,
     run_copies: Vec<(u32, overlap::Instead)>,
+    /// What the dispatch being recorded is shown in the place of a texture of the engine's.
+    seen: Option<raw_seen::Instead>,
     stamps: u64,
     /// What a table names is asked of memory ahead ([`super::gbuffer_fast`]).
     gbuffer_fast: bool,
@@ -1379,6 +1382,7 @@ impl Recorder {
             word_scratch: Vec::new(),
             word_copies: Vec::new(),
             run_copies: Vec::new(),
+            seen: None,
             stamps: 0,
             gbuffer_fast: super::gbuffer_fast::on(),
             fixed: Fixed::default(),
@@ -2376,6 +2380,10 @@ impl Recorder {
                 self.put(at::DRAW_BITS, ctx!(self, at::DRAW_BITS, u64) | engine::SHARED);
             }
             self.note_tables(1, bits);
+            self.seen = None;
+            if pipe == Pipe::Compute && raw::goes() && super::raw_screen::used() && !self.mirrors_seen(pipe) {
+                return;
+            }
             self.prepare_work(pipe, bits | before);
             self.put(at::WORKED, 1u8);
             self.barriers();
@@ -2540,6 +2548,38 @@ impl Recorder {
                 self.follow_raw(pipe, indirect);
             }
             self.smooth(pipe);
+        }
+    }
+
+    /// In front of the dispatch that lights what rays met: what it is shown of the last picture ([`raw_seen`]). `false`: there is no list any more.
+    ///
+    /// # Safety
+    /// As [`Self::dispatch`], in front of it.
+    unsafe fn mirrors_seen(&mut self, pipe: Pipe) -> bool {
+        // SAFETY: the caller's, all the way down.
+        unsafe {
+            let program: usize = ctx!(self, at::PROGRAM);
+            if program == 0 || get::<u64>(program + 0x50) & 0x300_0000_0000_0000 == 0x200_0000_0000_0000 {
+                return true;
+            }
+            let object = get::<usize>(program + 0x120);
+            if object == 0 || self.program_of(object).is_none() || self.hashes()[0] != Some(raw_seen::LIT) {
+                return true;
+            }
+            let Some(roots) = pipe.roots(self.ctx) else { return true };
+            for i in 0..roots.tables.len() {
+                self.table(pipe, 1, i, &roots);
+            }
+            let there = self.seen_steady(pipe);
+            if !self.begin() {
+                return false;
+            }
+            if let Some((textures, picture)) = there {
+                let slot = self.ring_slots(1);
+                self.r.views.picture(slot, &picture);
+                self.seen = Some(raw_seen::Instead { textures, slot });
+            }
+            true
         }
     }
 
@@ -4099,7 +4139,7 @@ impl Recorder {
             }
             for (run, unordered) in stage.srvs.iter().map(|r| (r, false)).chain(stage.uavs.iter().map(|r| (r, true))) {
                 // Watched lists, half-format views and missing entries retain the full path.
-                if r.fast_lookup && !has_touch && let (1, [(0, v)]) = (run.count, &run.views[..])
+                if r.fast_lookup && !has_touch && self.seen.is_none() && let (1, [(0, v)]) = (run.count, &run.views[..])
                     && stage.halves.binary_search(&(v.slot, v.entry)).is_err()
                     && let Some(i) = slots.table_at(v.slot)
                     && let Some((handle, shift)) = self.single_view(n, i, v.entry, v.shift_index < 16)
@@ -4260,7 +4300,9 @@ impl Recorder {
                     Some(i) => {
                         let mut slot = self.slot_of(n, i, v.entry);
                         self.bring(slot);
-                        if program.is_some() {
+                        if !unordered && let Some(seen) = self.seen_instead(self.seen, slot) {
+                            slot = seen;
+                        } else if program.is_some() {
                             let record = self.slot_record(n, i, v.entry);
                             slot = self.sees(slot, record, unordered, 0);
                         }
@@ -4272,7 +4314,7 @@ impl Recorder {
             let live_copies = program.is_some() && !unordered && !self.known.1.is_empty() && overlap::live();
             // Patchable overlap copies must retain their original allocation and miss boundaries.
             let ready_only = r.ready_runs && !live_copies && program != Some(overlap::MEASURES);
-            let key = (!ready_only || all_ready(run, slots.roots, &self.tables[n]))
+            let key = (self.seen.is_none() && (!ready_only || all_ready(run, slots.roots, &self.tables[n])))
                 .then(|| RunKey::new(run, slots.roots, &self.tables[n], r.run_mask, program, live_copies));
             if let Some(known) = key.as_ref().and_then(|k| self.runs.get(k)).copied() {
                 self.tally.runs_kept += 1;
@@ -4303,7 +4345,9 @@ impl Recorder {
                         slot = twin;
                     }
                 }
-                if program.is_some() {
+                if !unordered && let Some(seen) = self.seen_instead(self.seen, slot) {
+                    slot = seen;
+                } else if program.is_some() {
                     let record = self.slot_record(n, i, v.entry);
                     slot = self.sees(slot, record, unordered, *place);
                 }

@@ -57,6 +57,11 @@ fn chosen() -> u8 {
     crate::settings::trials::said(Ours::MirrorScreen).unwrap_or_else(|| *SAID.get_or_init(|| from_word(std::env::var("LARP_MIRROR_SCREEN").ok().as_deref())))
 }
 
+/// Whether anything of the picture is used in reflections, so that a steady one of it is worth making ([`super::raw_seen`]).
+pub(super) fn used() -> bool {
+    TRUST.load(Relaxed) != 0 && chosen() != OFF
+}
+
 fn fnv(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3))
 }

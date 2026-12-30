@@ -10,6 +10,7 @@
 //! * behind the engine's pass that lays the reflections of solid things over those before, a program of ours writes this frame's rays in the place of
 //!   its result, weighed as its own passes would have on average (`shaders/raw_energy.hlsl`); behind those of water and glass, plainly
 //!   (`shaders/raw_layers.hlsl`);
+//! * what it finds on the screen itself has its light from a picture that does not shake ([`super::raw_seen`]);
 //! * how far each ray went is copied where it is traced, and is what Ray Reconstruction is told of that (`shaders/raw_distance.hlsl`).
 //!
 //! In between (a menu, Ray Reconstruction switched off) the engine's programs run as they are. If something is missing the title stays as it is,
@@ -450,6 +451,7 @@ static FRAMES: Mutex<Frames> = Mutex::new(Frames { pending: None, words: None, t
 /// The last resize may also have been the last use of this path.
 pub(crate) fn prune() {
     held(&FRAMES).prune();
+    super::raw_seen::prune();
 }
 
 const WORDS: DXGI_FORMAT = DXGI_FORMAT_R32_UINT;
@@ -538,7 +540,7 @@ fn make_passes(device: &ID3D12Device) -> Result<(), String> {
             distance: Pass::shared(device, include_bytes!("../../shaders/raw_distance.dxil"), 18, 4, 1)?,
         });
     }
-    Ok(())
+    super::raw_seen::make_passes(device)
 }
 
 /// Does something with textures that are at home, and are written by programs meanwhile.
@@ -781,7 +783,7 @@ impl Recorder {
     ///
     /// # Safety
     /// As [`Self::says`].
-    unsafe fn shown(&mut self, pipe: Pipe, place: Place, what: &str) -> Result<Shown, String> {
+    pub(super) unsafe fn shown(&mut self, pipe: Pipe, place: Place, what: &str) -> Result<Shown, String> {
         // SAFETY: the caller's.
         unsafe { self.shown_if_present(pipe, place, what) }?.ok_or_else(|| format!("{what} is not there"))
     }
@@ -893,7 +895,7 @@ impl Recorder {
     ///
     /// # Safety
     /// As [`Self::says`].
-    unsafe fn constants_shown(&mut self, pipe: Pipe, (slot, entry): Place, bytes: u32, what: &str) -> Result<u64, String> {
+    pub(super) unsafe fn constants_shown(&mut self, pipe: Pipe, (slot, entry): Place, bytes: u32, what: &str) -> Result<u64, String> {
         // SAFETY: the caller's, both times.
         let Some((address, size)) = (unsafe { self.bytes_at(pipe, slot, entry) }) else {
             let says = unsafe { self.says(pipe, slot, entry) };
@@ -922,6 +924,7 @@ impl Recorder {
                     return;
                 }
                 (Some(CULL), ..) => self.keep_words(),
+                (Some(super::raw_seen::HALVES), ..) => return self.seen_from(pipe),
                 (Some(RESOLVE), ..) => self.raw_solid(pipe, counted),
                 (Some(c), ..) if LAYERS.contains(&c) => self.raw_layer(pipe, counted),
                 (Some(BEHIND), ..) => self.keep_trace(pipe, TRACE),

@@ -1392,6 +1392,13 @@ impl Views {
         self.texture(slot, copy, Some(&words), false);
         Some(words)
     }
+    /// Shows all of a flat texture of ours in a slot of the ring, to be read.
+    pub(super) fn picture(&self, slot: u32, picture: &ID3D12Resource) {
+        // SAFETY: a plain query.
+        let format = unsafe { picture.GetDesc() }.Format.0 as u32;
+        self.turn(slot, None);
+        self.texture(slot, picture, Some(&[format, D3D12_SRV_DIMENSION_TEXTURE2D.0 as u32, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, 0, 0, 1, 0, 0, 0, 0]), false);
+    }
     /// Shows what lies behind an atlas of the lamps' shadows ([`Textures::lamp_history`]) in a slot of the ring, to be read and written.
     pub(super) fn lamp_history(&self, slot: u32, history: &ID3D12Resource) {
         self.turn(slot, None);
