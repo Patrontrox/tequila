@@ -74,6 +74,8 @@ const SR_CAP2: usize = 0x06B4_DF1C;
 const SR_DENOISE: usize = 0x06B4_DF28;
 const SR_MIN_BLEND: usize = 0x06B4_DF40;
 const SR_RAMP: usize = 0x06B4_DF48;
+/// How many pictures behind a cut of their history reflections take to light by the screen what it shows (a float).
+const SR_TRUST: usize = 0x06B4_E004;
 const SR_TRACE4: usize = 0x06B4_E010;
 const SR_SPATIAL: usize = 0x06B4_E030;
 // RT global illumination.
@@ -433,10 +435,34 @@ unsafe fn half_grid_traced(base: usize) -> bool {
     }
 }
 
+/// `LARP_MIRROR_SCREEN=0`: the raw reflections are lit by what the rays find alone.
+fn mirrors_screen() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !matches!(std::env::var("LARP_MIRROR_SCREEN").as_deref().map(str::trim), Ok("0" | "off")))
+}
+
+/// What the screen shows is mirrored with its real light, for the share `min(pictures since a cut, trust) / trust` of the rays. Beer RR cuts the
+/// history in every picture, so that was none of them; at -1 it is all. (From Mandy b363f5526 by OreoFR, GPL-3.0-or-later.)
+///
+/// # Safety
+/// `base` is the mapped title image, armed for Beer RR.
+unsafe fn trust_the_screen(base: usize) {
+    // SAFETY: the caller's.
+    unsafe {
+        let now = read::<f32>(base, SR_TRUST);
+        if mirrors_screen() && (1.0..=64.0).contains(&now) {
+            write(base, SR_TRUST, -1.0f32);
+            tracing::info!(was = now, "Beer RR: what the screen shows is mirrored with its real light");
+        }
+    }
+}
+
 unsafe fn sync_upscale(base: usize) {
     // Beer RR: the title's upscale store is patched off; its reflections stay full resolution.
     if crate::rrtitle::armed() {
         larp_gpu::set_full_res_reflections(true);
+        // SAFETY: a float of the title's data in its mapped image.
+        unsafe { trust_the_screen(base) };
         return;
     }
     if UPSCALE_OK.load(Relaxed) {

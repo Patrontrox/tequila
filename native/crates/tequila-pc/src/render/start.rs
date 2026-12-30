@@ -244,7 +244,7 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
         }
     }
     let programs = Programs::new(pipelines, Box::new(device::described), wait).with_wait_budget(wait_budget).noted_in(drawn);
-    let seconds = if raw::armed() { raw::forms() } else { Vec::new() };
+    let seconds = if raw::armed() { raw::forms_in(&pack) } else { Vec::new() };
     let programs = programs.with_seconds(&[seconds, raw_shadows::wanted(), super::recorder::prove::asked(&pack)].concat());
     super::clock::start(&device);
     super::work::start(&device);

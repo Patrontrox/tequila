@@ -137,6 +137,7 @@ pub(crate) mod refresh;
 pub(crate) mod programs;
 pub(crate) mod raw;
 mod raw_shadows;
+mod raw_screen;
 mod raw_title;
 pub(crate) mod rays;
 mod rays_warm;
