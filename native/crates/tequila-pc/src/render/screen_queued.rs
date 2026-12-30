@@ -5,7 +5,7 @@
 //! soon as Windows let it. With `LARP_PRESENTS_AHEAD=<1 to 3>` a present waits until the card has no more than so many of our pictures, its own
 //! counted (for less latency without Reflex; 2 where 1 costs frames). With V-Sync no more than so many wait for the screen either ([`vblanks`]).
 //!
-//! The rule is that of Tequila's `crates/larp-gpu/src/host.rs` (`pace_presents`). Not with Reflex, nor with generated pictures or a window that is
+//! The rule is that of Tequila's `crates/larp-gpu/src/host.rs` (`pace_presents`). Not with Reflex or Anti-Lag 2, nor with generated pictures or a window that is
 //! Streamline's or Intel's: those have a pace of their own. A wait ends after [`LONGEST`] whatever the card does, and after [`ENOUGH`] such waits in a
 //! row there are none any more: then what the card waits for comes from behind the present, and holding that back helps nobody.
 use std::collections::VecDeque;

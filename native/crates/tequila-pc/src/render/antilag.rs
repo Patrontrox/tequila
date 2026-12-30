@@ -129,8 +129,8 @@ pub(super) fn input() { if let Some(d) = current() { d.input(); } }
 
 pub(super) fn rendered() { if let Some(d) = current() { d.rendered(); } }
 
-#[cfg(test)]
-fn active() -> bool {
+/// Whether it has the pace.
+pub(super) fn active() -> bool {
     current().is_some_and(|driver| driver.active.load(Ordering::Acquire))
 }
 
