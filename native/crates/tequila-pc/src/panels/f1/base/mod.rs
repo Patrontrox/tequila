@@ -40,7 +40,7 @@ pub(crate) mod gpu {
     use std::sync::atomic::Ordering::*;
 
     pub(crate) fn build_name() -> &'static str {
-        option_env!("TEQUILA_BUILD_ID").unwrap_or("dev")
+        crate::build_name::id()
     }
 
     /// The card traces no rays for this program, whatever the row says.

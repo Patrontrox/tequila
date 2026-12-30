@@ -21,7 +21,7 @@ use crate::{achievements, advice, engine, impulse, mods, panels, player, render,
 /// `large`: the bytes in large pages that our allocator has.
 pub fn begin(large: Option<usize>) -> usize {
     larp_core::logging::init();
-    tracing::info!("the game's PC version, build {}", option_env!("TEQUILA_BUILD_ID").unwrap_or("dev"));
+    tracing::info!("the game's PC version, build {}", crate::build_name::id());
     if let Some(bytes) = large {
         tracing::info!("our own allocator has {} MiB in large pages ({})", bytes >> 20, larp_core::large_pages::ENV);
     }

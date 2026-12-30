@@ -2512,7 +2512,7 @@ fn paint_game_footer(canvas: &mut Canvas, _model: &MenuModel, layout: &MenuLayou
     let cy = foot.center_y();
 
     // Subtle monochrome build tag on bottom-left.
-    let sig = draw_text!("TEQUILA v{}  ·  GAME STYLE", env!("CARGO_PKG_VERSION"));
+    let sig = draw_text!("TEQUILA v{}  ·  GAME STYLE", crate::version::version());
     let (_, sh) = Canvas::measure_text(FontStyle::Numeric, 10.5 * s, &sig);
     canvas.draw_text(foot.x + 22.0 * s, cy - sh * 0.5, FontStyle::Numeric, 10.5 * s, rgba(GAME_SUBTLE, 240), TextAlign::Left, &sig);
 
@@ -3039,7 +3039,7 @@ fn paint_footer(
     let cap_h = 22.0 * s;
 
     // Right-aligned Tequila version & theme tag.
-    let sig = draw_text!("TEQUILA v{} · {theme_name}", env!("CARGO_PKG_VERSION"));
+    let sig = draw_text!("TEQUILA v{} · {theme_name}", crate::version::version());
     let (sig_w, sig_h) = Canvas::measure_text(FontStyle::Numeric, 11.0 * s, &sig);
     let sig_x = foot.right() - 22.0 * s;
     canvas.draw_text(
