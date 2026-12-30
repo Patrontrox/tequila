@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Lights reach every part of the picture they should at DLSS Quality (classic and native):** the grid that says which lamps light which 32x32 tile was half a tile off toward the right edge where the picture's size is no multiple of 32, as 1706x960 is, and could leave a lamp out: dark triangles on glass. Not compared in the game yet. (From **Darner**, by **TrustNo1**.)
+- **No black squares where no light probe faces a pixel (classic and native):** panes behind slats lost their light in squares of 8 pixels. They take the light of the nearest probes now. Not compared in the game yet. (From **Darner**, by **TrustNo1**.)
 - **Shader compatibility:** nothing has to be installed again. The native version makes its `render.pack` anew once at the next start, and Classic prepares its shaders once more (#459, #465). Each takes a few minutes.
 
 ### Ray Tracing
