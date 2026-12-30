@@ -546,6 +546,9 @@ pub fn run(
     // SAFETY: the mapped title image; no title thread runs yet.
     unsafe { crate::water_step::install(&hash, image.base()) };
     crate::hooks::mip_counts(&hash, image.base());
+    // Saves wait as long for memory at 240 fps as at 30 (`LARP_BUFFER_DEADLINE`).
+    // SAFETY: the mapped title image; no title thread runs yet.
+    unsafe { crate::buffer_deadline::install(&hash, image.base()) }.map_err(anyhow::Error::msg)?;
     #[cfg(feature = "diagnostics")]
     crate::hooks::speech(&hash, image.base());
     crate::hooks::video_planes(&hash, image.base());
