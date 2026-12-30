@@ -2073,7 +2073,7 @@
         "setting.fine_hair.label": "Cienkie włosy",
         "setting.detailed_log.about": "Dziennik mówi, co zajmuje kartę i co wydłuża klatki. Trochę wolniej: wyłącz po teście.",
         "setting.detailed_log.label": "Szczegółowy dziennik (testy)",
-        "setting.steady_indirect_light.about": "Utrzymuje stabilne światło odbite od ścian i podłóg, aby miękkie plamy i kropki nie migały z DLSS ani przy obracaniu kamery. Wyłącz, jeśli migoczą drzewa albo za pojazdami ciągnie się światło lub cień.",
+        "setting.steady_indirect_light.about": "Utrzymuje stabilne światło odbite od ścian i podłóg, aby miękkie plamy i kropki nie migały z DLSS ani przy obracaniu kamery. Wyłącz, jeśli za pojazdami ciągnie się światło lub cień.",
         "setting.steady_indirect_light.label": "Stabilne światło pośrednie",
         "setting.subsurface_scatter_quality.about": "Jakość rozpraszania podpowierzchniowego (skóra i podobne).",
         "setting.subsurface_scatter_quality.label": "Rozpraszanie podpowierzchniowe",

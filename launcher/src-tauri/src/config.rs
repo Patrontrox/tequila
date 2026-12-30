@@ -87,9 +87,14 @@ pub struct LaunchOptions {
     /// Classic AMD RX 6000 (RDNA 2) foliage outline fix (`LARP_KILLS_GO_ON=all`, adapted from zadyma / mati Classic).
     /// Off by default leaves `LARP_KILLS_GO_ON` unset so non-RX-6000 AMD cards keep 0.8's built-in default.
     pub amd_foliage_fix: bool,
+    /// Native's finer hair with DLSS and DLAA (`LARP_PC_RENDER_HAIR`). On by default; off passes `0` to Prepare Shaders and Play alike.
+    pub fine_hair: bool,
     /// Native AMD RX 6000, 7000 and selected 9000 ray-tracing shadow fixes (`LARP_RDNA2_BENT_CONES`, `LARP_RDNA2_NIGHT_SHADOWS`).
     /// On by default; when off, passes `=0` for both variables so Native runs the unpatched pack shaders.
     pub rdna2_shadow_fix: bool,
+    /// Native's early trimming of textures when the card runs short (`LARP_MEMORY_GOVERNOR`). Off by default on every card; off passes `watch`,
+    /// which still finds memory that Windows keeps off the card.
+    pub memory_governor: bool,
     /// Experimental Native features, validated only on a Radeon RX 6800.
     pub fsr_fg_motion: bool,
     /// Off by default: it turns off async compute, which can cost frames.
@@ -99,6 +104,8 @@ pub struct LaunchOptions {
     pub dlss_preset: String,
     pub rr_preset: String,
     pub dlss_int8: String,
+    /// Water of its own in Ray Reconstruction's inputs (`LARP_RR_WATER=1`), both engines. Off by default.
+    pub rr_water: bool,
     /// What the DLSS INT8 package makes the pictures between two with (`LARP_DLSS_INT8_FG_ENGINE`):
     /// [`FG_ENGINE_DLSS`], as it always did, or [`FG_ENGINE_XESS`]. Missing in older files: DLSS.
     pub dlss_int8_fg_engine: String,
@@ -110,6 +117,10 @@ pub struct LaunchOptions {
     /// Native's Fog and smoke filter (`LARP_FOG_FILTER`), off by itself. `default`: never switched here, so
     /// the game's F1 menu decides; `on` and `off` go before what that menu keeps.
     pub fog_filter: String,
+    /// Stricter pacing of streamed textures in Native (`LARP_PC_TURN_SMOOTH=1`). Off leaves the variable unset, never `0`: that has no end to waiting.
+    pub smooth_turns: bool,
+    /// Native's filling of gaps at camera cuts with DLSS frame generation (`LARP_PC_FG_FILL_GAPS=1`), unset when off.
+    pub fg_fill_gaps: bool,
     // The profile importer constructs and reads this numeric override directly.
     // Both forms share one JSON key and only one value reaches the engine.
     #[serde(skip)]
@@ -308,7 +319,9 @@ impl Default for LaunchOptions {
             prewarm_reviewed: true,
             rain_barriers: None,
             amd_foliage_fix: false,
+            fine_hair: true,
             rdna2_shadow_fix: true,
+            memory_governor: false,
             fsr_fg_motion: amd,
             water_sparkles: false,
             ultimate_edition: false,
@@ -316,10 +329,13 @@ impl Default for LaunchOptions {
             dlss_preset: DEFAULT.into(),
             rr_preset: DEFAULT.into(),
             dlss_int8: "off".into(),
+            rr_water: false,
             dlss_int8_fg_engine: FG_ENGINE_DLSS.into(),
             rt: "hardware".into(),
             rr_force: false,
             fog_filter: DEFAULT.into(),
+            smooth_turns: false,
+            fg_fill_gaps: false,
             mip_bias: None,
             mip_bias_mode: "stable".into(),
             prepare_mode: "fast".into(),

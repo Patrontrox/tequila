@@ -124,7 +124,7 @@ six frames after the last one went (frames that count, see below). It is card me
   to 37. `astray.rs` finds it: at least 512 MiB outside the card, 1 GiB that would stay free if they came back, and only frames of 100 ms and more,
   for ten seconds. It is written to `%LOCALAPPDATA%\larp\upload-heaps-astray.txt` with the Windows build, the driver and the card, and the next start
   stages without being asked. Another build, driver or card tries the heaps again. `LARP_PC_RENDER_GPU_UPLOAD=1` keeps them in any case, and
-  without the governor (`LARP_MEMORY_GOVERNOR=0`) nothing looks for it.
+  with `LARP_MEMORY_GOVERNOR=0` nothing looks for it. (`=watch`, the launcher's switch turned off, still does.)
 * **Comparing buffer costs.** The ignored `render::space_cost` test measures sequential and scattered GPU reads and a round of 160 CPU writes
   totalling 18 MiB followed by a scattered 16 MiB read. Set `LARP_PC_RENDER_GPU_UPLOAD=0` and `LARP_CVV=0` to mask both local providers,
   then compare `LARP_PC_RENDER_SHARED=1` with `LARP_PC_RENDER_SHARED=bus` in separate test processes. These timings exclude game rendering.
@@ -568,6 +568,7 @@ idle buffer and ray heaps are released early below 400 MiB free or with at least
 free and demotions fall below 32 MiB. The DXGI checks, texture detail, Ray Reconstruction and `LocalRoom` budget are unchanged.
 
 Set `LARP_MEMORY_GOVERNOR_FIX=0` before launch to restore the original cache reserves and count demotions at any free space.
+Set `LARP_MEMORY_GOVERNOR=watch` to keep the queries, the log's line and the search for stray upload heaps, without the additional pressure rules.
 Set `LARP_MEMORY_GOVERNOR=0` or `off` before launch to disable both kernel queries and the additional pressure rules. Wine, unified memory,
 multi-node devices and unavailable or inconsistent counters retain the existing DXGI policy. A failed kernel call backs off for 30 seconds.
 
@@ -1021,6 +1022,9 @@ functions of both kinds of contexts), `shaders/rays.hlsl`.
   none: the program has a path for it.
 * **Smaller copies.** A finished size is written into the engine's own buffer for it; nought there means "not yet, ask again". On NVIDIA cards an update
   neither carries the flag for this nor asks for a size: the driver may hang.
+  On NVIDIA under Wine a structure that takes updates keeps its full size: the engine reads that as the smaller one, and the copy is a clone. Updates of
+  shrunken copies could end in reads from addresses nothing was bound to (Xid 13, 109). `LARP_PC_RT_KEEP_WHOLE=0` shrinks them as before. The structures
+  line counts the copies kept whole, those there was no room for, and the updates of copies. After dekrom (larpcity/larp #4021) and lysergia25 (#6204); the older renderer has it too.
 * **Beside the graphics queue.** The builds of a graphics list wait for its end (`Recorder::build_apart`) and go to a compute queue of our own, in a list
   of their own (`Order::Beside`), while the graphics queue goes on with shadow maps and depth. Everything a build reads is put on the recorder's
   bench by the graphics list in front of it: unpacked triangles and corners, the cleaned list of instances, and copies of corners it could have read
@@ -1837,7 +1841,7 @@ as the launcher does, counts as if it had been chosen in F10.
 | `LARP_SHADER_REPLACE=0`, `LARP_SHADER_REPLACE_SKIP=<hash>,..`, `LARP_STEADY_SHADOW_EDGES=0` | the title's own programs run in the place of Tequila's: all, these, or the four of the edge of the sun's shadow (`theirs.rs`; the pack's form 82). What is then missing is compiled before play. A folder as `LARP_SHADER_REPLACE` changes nothing |
 | `LARP_RDNA2_BENT_CONES=0` | Radeon RX 6000 with ray tracing: the pack's own program for the bent cones runs instead of the one that keeps a negative tilt (`renewed.rs`) |
 | `LARP_RDNA2_NIGHT_SHADOWS=0` | Radeon RX 6000 with ray tracing: the pack's own upscaled pixel pass runs instead of the dark-shadow exposure compensation (`pack/night.rs`) |
-| `LARP_STEADY_INDIRECT_LIGHT=1` | opts into the updated indirect light program (`renewed.rs`) to reduce flashing soft spots on small surfaces, and dots of light and patches that jump on far ceilings beside small lamps. Leaves and twigs keep the title's own light: they sway, and held light made patches of a tree flicker. Off by default from 0.8.1; Steady Indirect Light in the launcher |
+| `LARP_STEADY_INDIRECT_LIGHT=1` | opts into the updated indirect light program (`renewed.rs`) to reduce flashing soft spots on small surfaces, and dots of light and patches that jump on far ceilings beside small lamps. Leaves, twigs and whatever else sways are not held as the rest is: they take the light kept for the likest pixels around them (see the next row). Off by default from 0.8.1; Steady Indirect Light in the launcher |
 | `LARP_STEADY_LEAVES=1` | with the light above, and off by default. Without it, leaves, twigs and whatever else sways take the light kept for the likest pixels around them, over up to 48 frames (`LEAF_FRAMES`); with Max Ray Tracing and without the light above, so does the ground beside them. With it they keep up to eight frames, are looked for around and averaged with their neighbours like all else, but are still not held for the 32 frames. It calms thin cover; where neighbouring pixels share one grain it changes little (`34fb51b8a0312e82_leaves.dxil`). Read at the start |
 | `LARP_PC_RENDER_LEAN_LISTS=0` | a list for graphics begins with a wait for everything again, though the one before it ended with one, and textures go home and back where the engine only splits a list |
 | `LARP_PC_RENDER_EXACT_WAITS=0` | every wait the engine asks for is one for everything |
@@ -1915,7 +1919,7 @@ went, and the camera; all of those are the engine's, found by the formats of its
 a few such pictures (`LARP_RR_HOLD_FRAMES`, 8 at the most; 0: none), and those of a menu are only made large evenly. On a card with 10 GiB or more that feature is made
 beside Ray Reconstruction's when there is room (`LARP_RR_PREWARM_SR=0`: not; `LARP_DLSS_KEEP_SR=1` or `0`: it always stays, or never). It can be switched while the game runs. The engine's own filters of mirrored light stay on with it, as in
 Tequila; `LARP_TITLE_DENOISERS=reflections` leaves them out from the start, `0` their histories too. Native captures visible water and the signed reflection distances on the GPU
-(`rr_reflections.rs`). Set `LARP_RR_WATER=0` to omit water or `LARP_RR_GPU_DISTANCE=0` to use the older distance copy (`rr_hit.rs`).
+(`rr_reflections.rs`). Water is left out unless `LARP_RR_WATER=1` asks for it (v1.0.0 had it in by default). Set `LARP_RR_GPU_DISTANCE=0` to use the older distance copy (`rr_hit.rs`).
 `LARP_RR_HIT_DISTANCE=0` disables both distance captures.
 
 Consecutive RR pictures with matching cameras can supply `GBuffer.SpecularMvec`. Set `LARP_RR_SPECULAR_MOTION=0` to disable this guide.

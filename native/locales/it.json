@@ -2074,7 +2074,7 @@
         "setting.fine_hair.label": "Capelli fini",
         "setting.detailed_log.about": "Il registro dice cosa occupa la scheda e cosa allunga i fotogrammi. Un po' più lento: spegnilo dopo il test.",
         "setting.detailed_log.label": "Registro dettagliato (test)",
-        "setting.steady_indirect_light.about": "Mantiene stabile la luce riflessa da pareti e pavimenti, così macchie morbide e punti non lampeggiano con DLSS o quando la telecamera gira. Disattivala se gli alberi sfarfallano o se luce od ombra lasciano una scia dietro i veicoli.",
+        "setting.steady_indirect_light.about": "Mantiene stabile la luce riflessa da pareti e pavimenti, così macchie morbide e punti non lampeggiano con DLSS o quando la telecamera gira. Disattivala se luce od ombra lasciano una scia dietro i veicoli.",
         "setting.steady_indirect_light.label": "Luce indiretta stabile",
         "setting.subsurface_scatter_quality.about": "Qualità della diffusione sotto la superficie (pelle e simili).",
         "setting.subsurface_scatter_quality.label": "Diffusione sotto la superficie",

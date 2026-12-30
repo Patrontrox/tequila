@@ -2073,7 +2073,7 @@
         "setting.fine_hair.label": "Tóc mảnh",
         "setting.detailed_log.about": "Nhật ký ghi card tốn thời gian vào đâu và điều gì làm khung hình lâu. Chậm hơn chút: tắt sau khi thử.",
         "setting.detailed_log.label": "Nhật ký chi tiết để thử",
-        "setting.steady_indirect_light.about": "Giữ ánh sáng phản chiếu từ tường và sàn ổn định, để các đốm mờ và chấm sáng không nhấp nháy khi dùng DLSS hoặc khi xoay camera. Hãy tắt nếu cây cối nhấp nháy hoặc ánh sáng hay bóng kéo vệt sau xe.",
+        "setting.steady_indirect_light.about": "Giữ ánh sáng phản chiếu từ tường và sàn ổn định, để các đốm mờ và chấm sáng không nhấp nháy khi dùng DLSS hoặc khi xoay camera. Hãy tắt nếu ánh sáng hay bóng kéo vệt sau xe.",
         "setting.steady_indirect_light.label": "Ánh sáng gián tiếp ổn định",
         "setting.subsurface_scatter_quality.about": "Chất lượng tán xạ dưới bề mặt (da và tương tự).",
         "setting.subsurface_scatter_quality.label": "Tán xạ dưới bề mặt",

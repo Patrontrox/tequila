@@ -2077,7 +2077,7 @@
         "setting.fine_hair.label": "精细头发",
         "setting.detailed_log.about": "日志记录显卡的耗时以及长帧的原因。会稍慢：测试后请关闭。",
         "setting.detailed_log.label": "测试用详细日志",
-        "setting.steady_indirect_light.about": "让墙面和地面反射的光保持稳定，使用 DLSS 或转动镜头时，柔和的光斑和亮点不会闪烁。如果树木闪烁，或车辆后面拖着光影，请关闭。",
+        "setting.steady_indirect_light.about": "让墙面和地面反射的光保持稳定，使用 DLSS 或转动镜头时，柔和的光斑和亮点不会闪烁。如果车辆后面拖着光影，请关闭。",
         "setting.steady_indirect_light.label": "稳定的间接光照",
         "setting.subsurface_scatter_quality.about": "次表面散射品质（皮肤等材质）。",
         "setting.subsurface_scatter_quality.label": "次表面散射",

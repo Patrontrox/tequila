@@ -14,7 +14,8 @@
 //! What is behind another program's hook is left alone: two that catch each other's calls go round for ever (Steam's overlay has `Present`). So only
 //! functions that are still Windows' own are caught, and none of those that overlays want.
 //!
-//! * `LARP_PC_FG_FILL_GAPS=0`: there is nothing of this; `=1`: also on cards that do not space the pictures themselves (without it an RTX 50 alone).
+//! * `LARP_PC_FG_FILL_GAPS=1`: all of this. Without it there is nothing of it, on an RTX 50 neither: a player's 5070 Ti at 3x had a frame of 50 to 60 ms
+//!   about every second with it. It was made for an RTX 50, which spaces the pictures itself.
 use std::cell::Cell;
 use std::ffi::{CStr, c_void};
 use std::path::Path;
@@ -53,18 +54,13 @@ const STEADY: u32 = 40;
 
 // ---- Whether --------------------------------------------------------------------------------------------------------------------------------
 
-fn wanted(said: Option<&str>, meters: bool) -> bool {
-    match said.map(str::trim) {
-        Some("0" | "off" | "false" | "no") => false,
-        Some("1" | "on" | "true" | "yes") => true,
-        _ => meters,
-    }
+fn wanted(said: Option<&str>) -> bool {
+    matches!(said.map(str::trim), Some("1" | "on" | "true" | "yes"))
 }
 
-/// `meters`: the card spaces the pictures itself.
-fn asked(meters: impl FnOnce() -> bool) -> bool {
+fn asked() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| wanted(std::env::var("LARP_PC_FG_FILL_GAPS").ok().as_deref(), meters()))
+    *ON.get_or_init(|| wanted(std::env::var("LARP_PC_FG_FILL_GAPS").ok().as_deref()))
 }
 
 /// Set once everything stands, and off again for good where something fails.
@@ -586,8 +582,8 @@ fn plugin() -> Option<(usize, u32)> {
 }
 
 /// Between `slInit`, which loads the plugins, and `slSetD3DDevice`, with which they begin: the plugin of DLSS-G gets the driver's functions through here.
-pub(super) fn before_the_device(meters: impl FnOnce() -> bool) {
-    if !asked(meters) || LOOKUP.load(Relaxed) != 0 {
+pub(super) fn before_the_device() {
+    if !asked() || LOOKUP.load(Relaxed) != 0 {
         return;
     }
     let put = match plugin() {
@@ -614,7 +610,7 @@ pub(super) fn start(device: &ID3D12Device) {
                 watch();
             });
             ON.store(began.is_ok(), Relaxed);
-            tracing::info!("frame generation: gaps before late frames are filled, also at camera cuts (LARP_PC_FG_FILL_GAPS=0 turns it off)");
+            tracing::info!("frame generation: gaps before late frames are filled, also at camera cuts (LARP_PC_FG_FILL_GAPS=1)");
         }
         Err(why) => tracing::info!("frame generation: gaps before late frames stay ({why})"),
     }
@@ -666,9 +662,13 @@ mod tests {
     const MS: Duration = Duration::from_millis(1);
 
     #[test]
-    fn on_by_itself_only_where_the_card_spaces_the_pictures() {
-        assert!(wanted(None, true) && !wanted(None, false) && !wanted(Some(""), false));
-        assert!(!wanted(Some("0"), true) && !wanted(Some(" off "), true) && wanted(Some("1"), false));
+    fn only_where_somebody_asks_for_it() {
+        for off in [None, Some(""), Some("0"), Some(" off "), Some("false"), Some("no"), Some("2")] {
+            assert!(!wanted(off), "{off:?}");
+        }
+        for on in ["1", " on ", "true", "yes"] {
+            assert!(wanted(Some(on)), "{on}");
+        }
     }
 
     #[test]

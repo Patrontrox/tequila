@@ -2077,7 +2077,7 @@
         "setting.fine_hair.label": "Cheveux fins",
         "setting.detailed_log.about": "Le journal dit ce qui occupe la carte et ce qui allonge les images. Un peu plus lent : désactivez-le après le test.",
         "setting.detailed_log.label": "Journal détaillé (tests)",
-        "setting.steady_indirect_light.about": "Garde stable la lumière réfléchie par les murs et les sols, pour que les taches douces et les points ne clignotent pas avec le DLSS ou quand la caméra tourne. Désactivez-la si les arbres scintillent ou si de la lumière ou de l’ombre traîne derrière les véhicules.",
+        "setting.steady_indirect_light.about": "Garde stable la lumière réfléchie par les murs et les sols, pour que les taches douces et les points ne clignotent pas avec le DLSS ou quand la caméra tourne. Désactivez-la si de la lumière ou de l’ombre traîne derrière les véhicules.",
         "setting.steady_indirect_light.label": "Lumière indirecte stable",
         "setting.subsurface_scatter_quality.about": "Qualité de la diffusion sous-surfacique (peau, etc.).",
         "setting.subsurface_scatter_quality.label": "Diffusion sous-surf.",

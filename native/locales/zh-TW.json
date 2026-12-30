@@ -2076,7 +2076,7 @@
         "setting.fine_hair.label": "精細頭髮",
         "setting.detailed_log.about": "記錄檔會寫明顯示卡的耗時以及長影格的原因。會稍慢：測試後請關閉。",
         "setting.detailed_log.label": "測試用詳細記錄",
-        "setting.steady_indirect_light.about": "讓牆面和地面反射的光保持穩定，使用 DLSS 或轉動鏡頭時，柔和的光斑和亮點不會閃爍。如果樹木閃爍，或車輛後面拖著光影，請關閉。",
+        "setting.steady_indirect_light.about": "讓牆面和地面反射的光保持穩定，使用 DLSS 或轉動鏡頭時，柔和的光斑和亮點不會閃爍。如果車輛後面拖著光影，請關閉。",
         "setting.steady_indirect_light.label": "穩定的間接光照",
         "setting.subsurface_scatter_quality.about": "次表面散射品質（皮膚等材質）。",
         "setting.subsurface_scatter_quality.label": "次表面散射",

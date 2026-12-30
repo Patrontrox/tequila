@@ -2073,7 +2073,7 @@
         "setting.fine_hair.label": "Jemné vlasy",
         "setting.detailed_log.about": "Záznam řekne, co zaměstnává kartu a co prodlužuje snímky. Trochu pomalejší: po testu vypněte.",
         "setting.detailed_log.label": "Podrobný záznam pro testy",
-        "setting.steady_indirect_light.about": "Udržuje světlo odražené od stěn a podlah stálé, aby měkké skvrny a tečky neblikaly s DLSS ani při otáčení kamery. Vypněte, pokud blikají stromy nebo se za vozidly táhne světlo či stín.",
+        "setting.steady_indirect_light.about": "Udržuje světlo odražené od stěn a podlah stálé, aby měkké skvrny a tečky neblikaly s DLSS ani při otáčení kamery. Vypněte, pokud se za vozidly táhne světlo či stín.",
         "setting.steady_indirect_light.label": "Stálé nepřímé světlo",
         "setting.subsurface_scatter_quality.about": "Kvalita podpovrchového rozptylu světla, například v kůži.",
         "setting.subsurface_scatter_quality.label": "Podpovrchový rozptyl světla",

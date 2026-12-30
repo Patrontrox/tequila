@@ -2074,7 +2074,7 @@
         "setting.fine_hair.label": "İnce saç",
         "setting.detailed_log.about": "Günlük, kartın neyle uğraştığını ve kareleri neyin uzattığını yazar. Biraz yavaştır: testten sonra kapatın.",
         "setting.detailed_log.label": "Ayrıntılı test günlüğü",
-        "setting.steady_indirect_light.about": "Duvarlardan ve zeminlerden yansıyan ışığı sabit tutar; böylece yumuşak lekeler ve noktalar DLSS ile veya kamera dönerken yanıp sönmez. Ağaçlar titrerse ya da araçların arkasında ışık veya gölge izi kalırsa kapatın.",
+        "setting.steady_indirect_light.about": "Duvarlardan ve zeminlerden yansıyan ışığı sabit tutar; böylece yumuşak lekeler ve noktalar DLSS ile veya kamera dönerken yanıp sönmez. Araçların arkasında ışık veya gölge izi kalırsa kapatın.",
         "setting.steady_indirect_light.label": "Sabit dolaylı ışık",
         "setting.subsurface_scatter_quality.about": "Yüzey altı saçılım kalitesi (cilt vb.).",
         "setting.subsurface_scatter_quality.label": "Yüzey altı saçılım",

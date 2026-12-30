@@ -105,6 +105,8 @@ impl Rule {
 #[derive(Default)]
 struct Watch {
     legacy: bool,
+    /// `LARP_MEMORY_GOVERNOR=watch`: the counters are read, for [`Astray`] and the log, and nothing is trimmed for them.
+    only_watch: bool,
     next: Option<Instant>,
     last: Option<(Instant, Local)>,
     rule: Rule,
@@ -117,6 +119,7 @@ impl Watch {
         (crate::render::dlss_inputs::unless_off(setting) && supported()).then(|| {
             Mutex::new(Self {
                 legacy: !crate::render::dlss_inputs::says("LARP_MEMORY_GOVERNOR_FIX"),
+                only_watch: setting.is_some_and(|v| v.trim().eq_ignore_ascii_case("watch")),
                 ..Self::default()
             })
         })
@@ -152,11 +155,16 @@ impl Watch {
         self.look = memory
             .zip(self.last)
             .and_then(|(m, (_, local))| Look::of(dedicated, m, local));
-        if let Some(look) = self.look {
+        if let Some(look) = self.look && !self.only_watch {
             self.rule.step(now, look, self.legacy);
         } else {
             self.rule = Rule::default();
         }
+    }
+
+    /// What the bursts and the cache may take. (All there is: the DXGI limits are left.)
+    fn targets(&self) -> [u64; 2] {
+        self.look.filter(|_| !self.only_watch).map_or([u64::MAX; 2], |look| [look.burst_target(), look.cache_target(self.legacy)])
     }
 }
 
@@ -167,23 +175,34 @@ static CACHE_TARGET: AtomicU64 = AtomicU64::new(u64::MAX);
 static TIGHT: AtomicBool = AtomicBool::new(false);
 static URGENT: AtomicBool = AtomicBool::new(false);
 
-/// `memory_guard` in F10 and the launcher, else `LARP_MEMORY_GOVERNOR`.
-fn asked() -> bool {
-    static SAYS: OnceLock<bool> = OnceLock::new();
-    crate::settings::trials::on(larp_game::settings::Ours::MemoryGuard, || *SAYS.get_or_init(|| crate::render::dlss_inputs::says("LARP_MEMORY_GOVERNOR")))
+/// `memory_guard` in F10 and the launcher, else `LARP_MEMORY_GOVERNOR`: whether anything is given up early. None: the counters are not even read.
+fn asked() -> Option<bool> {
+    static SAYS: OnceLock<Option<String>> = OnceLock::new();
+    let says = SAYS.get_or_init(|| std::env::var("LARP_MEMORY_GOVERNOR").ok());
+    asked_by(crate::settings::trials::said(larp_game::settings::Ours::MemoryGuard), says.as_deref())
+}
+
+/// (The switch turned off still looks for memory that Windows keeps off the card, as `watch` does; only the variable takes that away.)
+fn asked_by(switch: Option<u8>, variable: Option<&str>) -> Option<bool> {
+    let runs = crate::render::dlss_inputs::unless_off(variable);
+    match switch {
+        Some(0) | None if !runs => None,
+        Some(v) => Some(v != 0),
+        None => Some(!variable.is_some_and(|v| v.trim().eq_ignore_ascii_case("watch"))),
+    }
 }
 
 /// Called at frame end, never from the file worker.
 pub(super) fn frame(now: Instant, memory: Option<[u64; 2]>) {
     let Some(card) = super::get() else { return };
-    if !asked() {
+    let Some(trims) = asked() else {
         // (It can go off while the game runs: nothing of its last word stays.)
         BURST_TARGET.store(u64::MAX, Relaxed);
         CACHE_TARGET.store(u64::MAX, Relaxed);
         TIGHT.store(false, Relaxed);
         URGENT.store(false, Relaxed);
         return;
-    }
+    };
     let Some(watch) = WATCH.get_or_init(|| {
         Watch::start(
             None,
@@ -201,13 +220,16 @@ pub(super) fn frame(now: Instant, memory: Option<[u64; 2]>) {
     let Ok(mut watch) = watch.try_lock() else {
         return;
     };
+    // (It can change while the game runs.)
+    watch.only_watch = !trims;
     watch.update(now, card.memory, memory, || residency::read(&card.device));
     let outside = watch.look.map(|look| (look.local.demoted, look.free));
     if watch.astray.step(now, outside) && super::cvv::by_windows(&card.device) && super::cvv::probe::may_give_up() {
         gives_up_upload_heaps(card, outside.unwrap_or_default());
     }
-    BURST_TARGET.store(watch.look.map_or(u64::MAX, Look::burst_target), Relaxed);
-    CACHE_TARGET.store(watch.look.map_or(u64::MAX, |look| look.cache_target(watch.legacy)), Relaxed);
+    let [burst, cache] = watch.targets();
+    BURST_TARGET.store(burst, Relaxed);
+    CACHE_TARGET.store(cache, Relaxed);
     TIGHT.store(watch.rule.tight, Relaxed);
     URGENT.store(watch.rule.urgent, Relaxed);
 }
@@ -282,6 +304,19 @@ mod tests {
         }
         assert!(Watch::start(None, || true).is_some());
         assert!(Watch::start(Some("1"), || false).is_none());
+    }
+
+    #[test]
+    fn watching_only_reads_the_counters_and_trims_nothing() {
+        let start = |setting| Watch::start(Some(setting), || true).unwrap().into_inner().unwrap();
+        for (setting, trims) in [("1", true), (" Watch ", false)] {
+            let mut watch = start(setting);
+            // An 8 GB card that is full, with 311 MiB moved out.
+            watch.update(Instant::now(), 8018 * MIB, Some([7000 * MIB, 7200 * MIB]), || Ok(Some(local(7300, 311, 7400))));
+            assert_eq!(watch.look.unwrap().local.demoted, 311 * MIB, "{setting}: what Windows moved out is known");
+            assert_eq!((watch.rule.tight, watch.rule.urgent), (trims, trims), "{setting}");
+            assert_eq!(watch.targets() != [u64::MAX; 2], trims, "{setting}");
+        }
     }
 
     #[test]
@@ -431,6 +466,15 @@ mod tests {
         );
         assert_eq!(step(5400, 13_500), (true, false));
         assert_eq!(step(5800, 13_500), (false, false));
+    }
+
+    #[test]
+    fn the_switch_comes_before_the_variable_and_off_still_looks() {
+        assert_eq!(asked_by(None, None), Some(true));
+        assert_eq!(asked_by(None, Some("watch")), Some(false), "what the launcher says when nothing is chosen");
+        assert_eq!(asked_by(None, Some("0")), None);
+        assert_eq!((asked_by(Some(1), Some("watch")), asked_by(Some(0), Some("1"))), (Some(true), Some(false)));
+        assert_eq!((asked_by(Some(0), Some("0")), asked_by(Some(1), Some("0"))), (None, Some(true)));
     }
 
     #[test]

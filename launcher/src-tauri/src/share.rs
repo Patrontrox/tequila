@@ -29,6 +29,7 @@ const LOCAL_LAUNCH: &[&str] = &[
     "rdna2ShadowFix",
     "fsrFgMotion",
     "waterSparkles",
+    "memoryGovernor",
     "ultimateEdition",
     "viceCityPack",
     "mfgUnlocker",

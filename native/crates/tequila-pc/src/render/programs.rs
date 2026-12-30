@@ -283,7 +283,7 @@ pub(crate) struct Counts {
 fn fine_candidate(of: &Pipeline, quad: bool) -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     !quad && (of.vertex == Some(super::pack::STRANDS) || of.pixel == Some(super::pack::HAIR_BLUR))
-        && of.form == 0 && *ENABLED.get_or_init(|| std::env::var("LARP_PC_RENDER_HAIR").as_deref() == Ok("1"))
+        && of.form == 0 && *ENABLED.get_or_init(|| super::dlss_inputs::says("LARP_PC_RENDER_HAIR"))
 }
 
 impl Program {
@@ -619,7 +619,7 @@ impl Programs {
             let alternative = || Pipeline { form: super::pack::FINE_HAIR, ..p.of.clone() };
             if let Some(fine) = p.hair.get_or_init(|| {
                 if !self.pipelines.has_hair_pair() {
-                    tracing::warn!("Native: fine hair needs both matching programs. Prepare shaders with LARP_PC_RENDER_HAIR=1");
+                    tracing::warn!("Native: fine hair needs both matching programs. The usual hair is drawn; Prepare Shaders makes them");
                     return None;
                 }
                 Some(self.pipelines.get(&alternative(), false))

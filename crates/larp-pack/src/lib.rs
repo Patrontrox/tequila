@@ -989,7 +989,7 @@ mod tests {
             files.iter().flat_map(|f| f.lines()).filter(|l| !l.contains("LOOKED_AT: &str")).for_each(|l| _ = all.update(l.as_bytes()).update(b"\n"));
             all.finalize().to_hex()[..16].to_owned()
         };
-        const LOOKED_AT: &str = "3c0cd6d41d445c5c";
+        const LOOKED_AT: &str = "1652c645d0c1b416";
         assert_eq!(word(&MAKER), LOOKED_AT);
         // A card without rays has packs of its own.
         assert_ne!(identity(CARD), identity(Card { no_rays: true, ..CARD }));
@@ -1020,7 +1020,10 @@ mod tests {
             }
             let of = |digest: &[u8; 32]| u64::from_be_bytes(*digest.first_chunk().expect("thirty-two are more"));
             let ours = ours::digests(card.no_rays).iter().map(|(hash, digest)| format!("\n{hash:016x} {:016x}", of(digest))).collect::<String>();
-            *blake3::hash(format!("all {}{ours}{}", all.finalize().to_hex(), stretches()).as_bytes()).as_bytes()
+            // (The finer hair's two programs came later as well, on lines of their own.)
+            let version = of(blake3::hash(include_bytes!("strands.rs")).as_bytes());
+            let hair = strands::HASHES.iter().filter(|_| strands::enabled()).map(|hash| format!("\n{hash:016x} {version:016x}")).collect::<String>();
+            *blake3::hash(format!("all {}{ours}{hair}{}", all.finalize().to_hex(), stretches()).as_bytes()).as_bytes()
         };
         for (word, same) in [
             ("nvidia-32+half", true),

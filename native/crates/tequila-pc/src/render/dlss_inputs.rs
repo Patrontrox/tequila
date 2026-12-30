@@ -32,6 +32,11 @@ pub(super) fn says(name: &str) -> bool {
     enabled && !(name == "LARP_PC_NR_PRESSURE" && nr_force_env())
 }
 
+/// An option that is off unless its variable asks for it.
+pub(super) fn asks(name: &str) -> bool {
+    nr_force(std::env::var(name).ok().as_deref())
+}
+
 fn nr_force(value: Option<&str>) -> bool {
     value.is_some_and(|v| ["1", "on", "true", "yes"].iter().any(|on| v.trim().eq_ignore_ascii_case(on)))
 }

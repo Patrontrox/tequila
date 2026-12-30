@@ -254,7 +254,7 @@ const INTERFACE_ORDER: &[&str] = &[
     "panel_side", "perf_alerts", "hud_placement", "hud_scale", "screen_overlay",
 ];
 
-/// The options on a page. (Those that Tequila has in its menu only, for as long as the game runs, stand beside their kin here too.)
+/// The options on a page.
 struct PageRows {
     options: Vec<Shown>,
     reset: Option<usize>,
@@ -276,11 +276,8 @@ impl PageRows {
 
 fn on_page(page: usize) -> PageRows {
     let mut all: Vec<_> = settings::shown().into_iter().filter(|o| !o.def.at_launch() && page_of(o.def) == page).collect();
-    if page == UPSCALING_PAGE && let Some(enabled) = render::antilag::requested() {
-        let pick = Some(usize::from(enabled));
-        all.push(Shown {
-            def: &larp_game::settings::ANTI_LAG2, pick, running: pick, usual: String::new(), fixed: None,
-        });
+    if page == UPSCALING_PAGE && render::antilag::requested().is_none() {
+        all.retain(|o| o.def.target != Target::Ours(Ours::AntiLag2));
     }
     if page == HDR_FX_PAGE && render::hdr::is_renodx() {
         all.retain(|o| !matches!(o.def.key, "hdr_brightness_multiplier" | "hdr_peak_nits"));
@@ -329,7 +326,7 @@ fn about_text(def: &Setting) -> &'static str {
 }
 
 fn default_is_off(def: &Setting) -> bool {
-    def.key == "pad_first_person" || matches!(def.target, Target::SharperTextures | Target::PathTracing | Target::StandaloneRtao)
+    matches!(def.key, "pad_first_person" | "amd_anti_lag2") || matches!(def.target, Target::SharperTextures | Target::PathTracing | Target::StandaloneRtao)
 }
 
 /// The choice a row's list is opened at.
@@ -353,7 +350,7 @@ fn taken(def: &Setting, to: Pick) -> bool {
     let vk = to.map_or(0, |i| def.choices[i].value as u8);
     match def.target {
         _ if vk == 0 => false,
-        Target::OverlayKey => crate::screenshot::is_key(vk.into()) || (vk == 0x76 && crate::panels::first_person_key()) || bound(vk),
+        Target::OverlayKey => crate::screenshot::is_key(vk.into()) || crate::panels::is_first_person_key(vk.into(), 0) || mnk::control_on(vk),
         Target::FirstPersonKey => crate::panels::is_overlay_key(vk.into()),
         _ => false,
     }
@@ -363,12 +360,6 @@ fn taken(def: &Setting, to: Pick) -> bool {
 fn step(def: &Setting, e: usize, by: usize) -> usize {
     let n = def.choices.len() + 1;
     (1..=n).map(|i| (e + i * by) % n).find(|&to| !taken(def, pick(to))).unwrap_or(e)
-}
-
-/// Whether the player has a control on a key.
-fn bound(vk: u8) -> bool {
-    let name = mnk::vk_name(vk);
-    mnk::CONTROLS.iter().any(|control| mnk::format_binding(control.key).split(", ").any(|key| key == name))
 }
 
 fn text(o: &Shown, pick: Pick) -> String {
@@ -842,7 +833,7 @@ impl Menu {
                 _ if act & (RIGHT | UP) != 0 => self.look_at(o, (at + 1).clamp(first, last)),
                 _ => {}
             }
-        } else if (default_is_off(o.def) || o.def.target == Target::Ours(Ours::AntiLag2)) && act & DIRECTIONS != 0 {
+        } else if default_is_off(o.def) && act & DIRECTIONS != 0 {
             // These switches have no separate default entry.
             let count = o.def.choices.len();
             let step = if act & (UP | LEFT) != 0 { count - 1 } else { 1 };
@@ -879,10 +870,6 @@ impl Menu {
     fn keep(&mut self, o: &Shown, to: Pick) {
         let was = self.tried.take().map_or(o.pick, |(_, pick)| pick);
         (self.edit, self.dragging) = (None, false);
-        if o.def.target == Target::Ours(Ours::AntiLag2) {
-            render::antilag::request(to == Some(1));
-            return;
-        }
         if to == was {
             _ = settings::try_pick(o.def.key, was);
             return;

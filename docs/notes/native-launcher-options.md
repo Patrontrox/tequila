@@ -25,12 +25,17 @@ arguments, the launcher also sets as variables for Native (`environment` in
 | Skip Intro Movies | `-skipToIIS` | yes, `LARP_SKIP_INTRO=on` | left unset where native's own menu says `all` |
 | Stream Budget | `--stream-budget` | yes, `LARP_STREAM_BUDGET_MB` | |
 | Card VRAM Budget | `--card-budget` | yes, any number (`LARP_CARD_BUDGET_MB`) | |
+| Graphics memory governor | `LARP_MEMORY_GOVERNOR=watch` when off (the default), unset when on | yes | Native only. Without the launcher the governor is on unless the variable says otherwise. Not `0`: that also ends the search for memory Windows keeps off the card (#463) |
 | Kept mips | `LARP_KEPT_MIPS_MB` | no | not needed: native keeps textures in its own way. Row says so |
 | Texture streaming policy | `LARP_TEXTURE_POLICY` | no | not needed. Row says so |
 | LOD fade variants | `LARP_QUAD_PREWARM` | no | not needed: pipelines are made before play. Row says so |
+| Extra smoothing when turning | `LARP_PC_TURN_SMOOTH=1`, unset when off | yes | Native only. Never `0`: that takes the 100 ms limit away |
+| Fill gaps at camera cuts | `LARP_PC_FG_FILL_GAPS=1`, unset when off (the default) | yes | Native only, with DLSS Frame Generation on a GeForce RTX card. Play only |
 | Rain streak barrier fix | `LARP_RAIN_BARRIERS` | no | not needed: a switch of the classic renderer. Row says so |
-| AMD Foliage Fix (RX 6000) | `LARP_KILLS_GO_ON=all`, unset when off | no | Classic only, for Play and Prepare Shaders. Unset keeps 0.8's built-in AMD default (on except RX 6000) and never sets `LARP_NO_LIVE_QUADS`. Row says so |
+| AMD Foliage Fix (RX 6000) | `LARP_KILLS_GO_ON=all`, unset when off | yes, via the shared shader translator | Play and Prepare Shaders both read the switch. Off preserves the GPU default. A change can rebuild the Native pack. |
+| Finer hair | `LARP_PC_RENDER_HAIR=0`, unset when on | yes | Native only, with DLSS or DLAA. For Play and Prepare Shaders: two programs more in the pack |
 | Shader Preparation | `prepare-shaders` | no | not needed: native prepares itself. Row says so |
+| Water in Ray Reconstruction | `LARP_RR_WATER=1`, unset when off | yes | both, GeForce RTX with Ray Reconstruction. Classic needs async compute too |
 | Ultimate Edition, Vice City pack | `LARP_OWNED` | yes | |
 | DLSS Render Preset | `LARP_DLSS_PRESET` | yes, letters and numbers | |
 | DLSS INT8 | `LARP_DLSS_INT8`, `_DIR` | yes | the package beside `tequila.exe` or the folder named; the library says itself whether the card can |

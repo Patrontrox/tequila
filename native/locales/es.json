@@ -2086,7 +2086,7 @@
     "setting.fine_hair.label": "Pelo fino",
     "setting.detailed_log.about": "El registro dice en qué gasta tiempo la gráfica y qué alarga los fotogramas. Va algo más lento: apágalo después.",
     "setting.detailed_log.label": "Registro detallado para pruebas",
-    "setting.steady_indirect_light.about": "Mantiene estable la luz reflejada por paredes y suelos, para que las manchas suaves y los puntos no parpadeen con DLSS o al girar la cámara. Desactívala si los árboles parpadean o si queda un rastro de luz o sombra tras los vehículos.",
+    "setting.steady_indirect_light.about": "Mantiene estable la luz reflejada por paredes y suelos, para que las manchas suaves y los puntos no parpadeen con DLSS o al girar la cámara. Desactívala si queda un rastro de luz o sombra tras los vehículos.",
     "setting.steady_indirect_light.label": "Luz indirecta estable",
     "setting.subsurface_scatter_quality.about": "Calidad de la dispersión subsuperficial (piel y similares).",
     "setting.subsurface_scatter_quality.label": "Dispersión subsuperficial",

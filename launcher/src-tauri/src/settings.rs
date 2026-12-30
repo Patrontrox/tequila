@@ -430,7 +430,7 @@ fn native_tests() -> [FileSetting; 14] {
             "Fine hair",
             "Thinner strands and less blur in hair. Only with DLSS or DLAA. The next launch converts two shaders again. Applies at the next launch.",
             SWITCH,
-            "off",
+            "on",
         ),
         native(
             "facade_programs",
@@ -472,7 +472,7 @@ fn native_tests() -> [FileSetting; 14] {
             "Water in Ray Reconstruction",
             "Tells Ray Reconstruction where the surface of the water is, for clearer reflections. Only with Ray Reconstruction. Changes at once, also while you play.",
             SWITCH,
-            "on",
+            "off",
         ),
         native(
             "tick_pacing",
@@ -493,7 +493,7 @@ fn native_tests() -> [FileSetting; 14] {
             "Video memory guard",
             "Gives up stored textures before the card runs out of memory. Off: more stays on the card, but it stutters once that is full. Changes at once, also while you play.",
             SWITCH,
-            "on",
+            "off",
         ),
         native(
             "engine_functions",
@@ -552,9 +552,9 @@ pub fn take_over_tests(data_dir: &Path, launch: &mut crate::config::LaunchOption
     Ok(true)
 }
 
-/// Whether hair is to be finer: the maker of the pack has to hear it too, who reads no settings.ini.
-pub fn fine_hair(data_dir: &Path) -> bool {
-    load(data_dir).is_ok_and(|values| values.get("fine_hair").is_some_and(|value| value == "on"))
+/// Whether hair is to be finer, if that was chosen: the maker of the pack has to hear it too, who reads no settings.ini.
+pub fn fine_hair(data_dir: &Path) -> Option<bool> {
+    load(data_dir).ok()?.get("fine_hair").map(|value| value == "on")
 }
 
 /// Display, camera, overlay, world & system rows that only the native version keeps.

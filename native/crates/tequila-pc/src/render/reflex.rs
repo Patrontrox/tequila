@@ -11,8 +11,7 @@
 //! With the mode on the tick is held by us as a rule and not by the driver ([`super::tickhold`]), whose own mode is off then: its sleep has no margin,
 //! and with it on a present stands until the card is nearly done. The markers go on. The driver has the ticks where the screen's refresh holds the
 //! presents, and where the hold gave up ([`own_hold`]). Where more than one picture is generated to a frame it is found out in play who does better
-//! ([`super::holdtrial`], `LARP_PC_REFLEX_MFG`), but on an RTX 40 with its gate opened (unless the INT8 proxy makes them), which is held like in 2x ([`paced_as`]). `LARP_SL_REFLEX_SLEEP`: `1` the driver
-//! always, `hold` always the hold, `0` nobody. The rules are those of Tequila's `crates/larp-gpu/src/reflex.rs`.
+//! ([`super::holdtrial`], `LARP_PC_REFLEX_MFG`), but on an RTX 40 with its gate opened, unless the INT8 proxy makes them, which is held like in 2x ([`paced_as`]). `LARP_SL_REFLEX_SLEEP`: `1` the driver
 //!
 //! Where NVIDIA's Streamline is set up ([`super::streamline`]) the mode, the sleeps and the markers go through it, which passes them on to the driver: its
 //! frame generation goes by them. At native DLSS 2x the hold can feed the card earlier, as in Classic. When the flip clock regularly holds frames

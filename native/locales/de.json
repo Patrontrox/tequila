@@ -2077,7 +2077,7 @@
         "setting.fine_hair.label": "Feines Haar",
         "setting.detailed_log.about": "Das Protokoll zeigt, was die Karte beschäftigt und was lange Bilder aufhält. Etwas langsamer: danach ausschalten.",
         "setting.detailed_log.label": "Ausführliches Testprotokoll",
-        "setting.steady_indirect_light.about": "Hält das von Wänden und Böden reflektierte Licht ruhig, damit weiche Flecken und Punkte mit DLSS oder beim Drehen der Kamera nicht flackern. Schalte es aus, wenn Bäume flimmern oder Licht oder Schatten hinter Fahrzeugen nachzieht.",
+        "setting.steady_indirect_light.about": "Hält das von Wänden und Böden reflektierte Licht ruhig, damit weiche Flecken und Punkte mit DLSS oder beim Drehen der Kamera nicht flackern. Schalte es aus, wenn Licht oder Schatten hinter Fahrzeugen nachzieht.",
         "setting.steady_indirect_light.label": "Ruhiges indirektes Licht",
         "setting.subsurface_scatter_quality.about": "Qualität der Subsurface Scattering (Haut usw.).",
         "setting.subsurface_scatter_quality.label": "Subsurface Scattering",

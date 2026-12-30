@@ -360,7 +360,7 @@ which the game handles everywhere, and the log says once who asked:
 
     the game asks for a service there is none of: +55dce7c, asked at +5a75f9e
 
-One object it does find: the one for screenshots, which Photo Mode asks for (`player/photos.rs`). Its pictures go to `Pictures\Grand Theft Auto VI`.
+One object it does find: the one for screenshots, which Photo Mode asks for (`player/photos.rs`). Its pictures go to the game's folder in `Pictures`.
 
 **The online service's library is part of the exe** (+0x55EA000 to +0x5640000, with its own HTTP client). It is begun by one call (+0x55EA1B0), whose
 answer the game does not look at. That call does nothing here. Everything else in the library checks whether it was begun and says that it was not;
@@ -583,7 +583,8 @@ them away; it is kept and never called.
 
 A crash is written down first; then the same is done as far as it goes, by a thread of its own that is waited for four seconds: whoever crashed may hold
 what the others need. When the game has made no progress for half a minute, a thread of the engine's ends it by a crash on purpose (it writes to address
-nought at `+0x2215C35` or `+0x2215DA9`). Of such a crash the log says where every thread is (`larp_loader::dump_stacks`).
+nought at `+0x23CF683`, `+0x2215C35` or `+0x2215DA9`, or at `+0x258B000`, `+0x29E0880`, `+0x390E0C0` or `+0x402AC70` where a part of the engine that takes
+long has put its own routine in place of the first). Of such a crash the log says where every thread is (`larp_loader::dump_stacks`).
 
 `engine/title_code.rs` and the nine files that use it put guards into the title's code where it was seen to end: a pool of events two threads read at once,
 a vehicle's distances with no model behind them, an interior without bounds, entities and lists that went meanwhile, and the like; each file says which.

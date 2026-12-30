@@ -702,6 +702,7 @@ export default {
   "Force on and play": "Ép bật rồi chơi",
   "Steady Indirect Light": "Giữ ổn định ánh sáng gián tiếp",
   "Keeps light reflected from walls and floors steady, so soft spots do not flash with DLSS or while the camera turns. Turn it off if trees flicker, or if light or shade trails behind vehicles. Changes at once, also while you play.": "Giữ ánh sáng hắt từ tường và sàn ổn định, để các đốm sáng mờ không chớp khi dùng DLSS hoặc khi xoay camera. Tắt nếu cây bị nhấp nháy, hoặc vệt sáng tối kéo theo sau xe. Thay đổi ngay, kể cả khi đang chơi.",
+  "Keeps light reflected from walls and floors steady, so soft spots do not flash with DLSS or while the camera turns. Turn it off if light or shade trails behind vehicles (applies on next launch).": "Giữ ánh sáng hắt từ tường và sàn ổn định, để các đốm sáng mờ không chớp khi dùng DLSS hoặc khi xoay camera. Tắt nếu vệt sáng tối kéo theo sau xe (áp dụng từ lần khởi chạy sau).",
   "Far RT Reflections": "Phản chiếu ray tracing ở xa",
   "Includes cars and pedestrians in ray-traced reflections from farther away (reduces reflection pop-in on wet roads, uses more CPU; applies on next launch).": "Đưa cả xe và người đi bộ ở xa hơn vào phản chiếu ray tracing (giảm hiện tượng phản chiếu hiện ra đột ngột trên đường ướt, tốn thêm CPU; áp dụng từ lần khởi chạy sau).",
   "Only with the native engine.": "Chỉ dùng được với engine Native.",

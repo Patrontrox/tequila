@@ -2074,7 +2074,7 @@
         "setting.fine_hair.label": "Fine hair",
         "setting.detailed_log.about": "The log says what the card spends its time on and what holds long frames up. A little slower: turn it off after the test.",
         "setting.detailed_log.label": "Detailed log for tests",
-        "setting.steady_indirect_light.about": "Keeps light reflected from walls and floors steady, so soft spots and dots do not flash with DLSS or while the camera turns. Turn it off if trees flicker, or if light or shade trails behind vehicles.",
+        "setting.steady_indirect_light.about": "Keeps light reflected from walls and floors steady, so soft spots and dots do not flash with DLSS or while the camera turns. Turn it off if light or shade trails behind vehicles.",
         "setting.steady_indirect_light.label": "Steady indirect light",
         "setting.subsurface_scatter_quality.about": "Quality of subsurface scattering (skin and the like).",
         "setting.subsurface_scatter_quality.label": "Subsurface scattering",

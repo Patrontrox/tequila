@@ -53,7 +53,11 @@ export interface LaunchOptions {
   quadPrewarm: boolean
   rainBarriers: string | null
   amdFoliageFix: boolean
+  /** Native with DLSS or DLAA. On by default. */
+  fineHair: boolean
   rdna2ShadowFix: boolean
+  /** Native's early texture trimming. Off by default. */
+  memoryGovernor: boolean
   fsrFgMotion: boolean
   waterSparkles: boolean
   ultimateEdition: boolean
@@ -61,10 +65,16 @@ export interface LaunchOptions {
   dlssPreset: string
   rrPreset: 'default' | 'D' | 'E' | 'F'
   dlssInt8: string
+  /** Water in Ray Reconstruction's inputs. Off by default. */
+  rrWater: boolean
   /** What the DLSS INT8 package generates frames with: `dlss` or `xess`. */
   dlssInt8FgEngine: string
   rt: string
   rrForce: boolean
+  /** Stricter texture pacing in Native. Off is the usual pacing, not none. */
+  smoothTurns: boolean
+  /** Native: fill gaps at camera cuts with DLSS frame generation. */
+  fgFillGaps: boolean
   mipBias: number | null
   subrenderWorkers: number
   cpuProfile: string

@@ -21,6 +21,7 @@ mod crashguard;
 mod crit_path_opt;
 mod drawn_steps;
 mod vehicleguard;
+mod junctionguard;
 pub mod crowds;
 mod csm_tuning;
 pub mod cutscene_bars;
@@ -135,6 +136,7 @@ mod update_profile;
 mod uploads;
 mod update_spin;
 mod vehicle_lod_distances;
+mod vehcontacts;
 mod vehfree;
 mod vehlock;
 pub mod view_angle;
@@ -329,6 +331,7 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         crashguard::install(crate::title::BUILD, base);
         repairguard::install(crate::title::BUILD, base);
         vehicleguard::install(crate::title::BUILD, base);
+        junctionguard::install(crate::title::BUILD, base);
     }
     jobpool::install(crate::title::BUILD, base);
     poolfull::install(crate::title::BUILD, base);
@@ -336,6 +339,8 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     vehlock::install();
     // (Two loops of the engine's jobs in fewer cycles, on unless `LARP_TICK_4DCD=0`.)
     tick_4dcd::install(base);
+    // SAFETY: by contract.
+    unsafe { vehcontacts::install(crate::title::BUILD, base) };
     node_lock::install(crate::title::BUILD, base);
     node_wait::install(crate::title::BUILD, base);
     lock_retry::install(crate::title::BUILD, base);

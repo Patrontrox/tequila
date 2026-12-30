@@ -414,8 +414,8 @@ impl Ours {
     pub const fn usual(self) -> &'static str {
         match self {
             Self::DolbyVision | Self::SteadyLight => "off",
-            Ours::SteadyLeaves | Ours::LeafShadows | Ours::EngineFunctions | Ours::FineHair | Ours::DetailedLog => "off",
-            Ours::MemoryGuard | Ours::RrWater | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms => "on",
+            Ours::SteadyLeaves | Ours::LeafShadows | Ours::EngineFunctions | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog => "off",
+            Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms => "on",
             Ours::TickPacing => "try",
             Ours::TexturePacing | Ours::TracedLight => "usual",
             Ours::MirrorScreen => "light",
@@ -918,10 +918,10 @@ const fn ours(key: &'static str, label: &'static str, about: &'static str, what:
     Setting { key, page: Page::Picture, label, about, target: Target::Ours(what), choices, when, env }
 }
 
-/// F10 only. This follows the driver context and never goes into settings.ini.
+/// Native only. F10 exposes this preference when the Radeon driver is available.
 pub const ANTI_LAG2: Setting = ours(
     "amd_anti_lag2", "AMD Anti-Lag 2",
-    "Experimental. Reduces input latency until you quit. Tested on RX6000 series.",
+    "Experimental. Reduces input latency. Your choice is saved for future sessions. Tested on RX6000 series.",
     Ours::AntiLag2, SWITCH, When::Now, None,
 );
 
@@ -1152,7 +1152,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler_mode",
         page: Page::Picture,
         label: "Upscaler mode",
-        about: "Series S defaults to Quality (1280x720 at 1920x1080), Series X to Quality. Native DLAA on Series S is experimental up to 2560x1440.",
+        about: "Series S and X default to Quality. DLAA and FSR Native AA on Series S are experimental at 1920x1080 and 2560x1440.",
         target: Target::UpscalerScale,
         choices: &[
             c("native", 1.0),
@@ -1751,6 +1751,7 @@ pub const SETTINGS: &[Setting] = &[
     untested("timecycle_quality", "Time-of-day quality", "Quality of the time-of-day effects.", 0x61c, Kind::I32, QUALITY, When::Now),
     untested("manual_mip_bias", "Texture level bias", "Texture level bias added by hand (below 0 sharper, above 0 blurrier).", 0x620, Kind::F32, &[c("-2", -2.0), c("-1", -1.0), c("-0.5", -0.5), c("0", 0.0), c("0.5", 0.5), c("1", 1.0)], When::Now),
     // Rows of this program alone: Tequila's settings have none of these.
+    ANTI_LAG2,
     // Adapted from larp-more-better v0.9.0, GPL-3.0-or-later
     Setting {
         key: "path_tracing",
@@ -2380,7 +2381,7 @@ pub const SETTINGS: &[Setting] = &[
     ours(
         "steady_indirect_light",
         "Steady indirect light",
-        "Keeps light reflected from walls and floors steady, so soft spots and dots do not flash with DLSS or while the camera turns. Turn it off if trees flicker, or if light or shade trails behind vehicles.",
+        "Keeps light reflected from walls and floors steady, so soft spots and dots do not flash with DLSS or while the camera turns. Turn it off if light or shade trails behind vehicles.",
         Ours::SteadyLight,
         SWITCH,
         When::Now,
@@ -2690,7 +2691,7 @@ mod tests {
         // Its renderer reads these once, at the start; here they count at once, and say so.
         let live = ["depth_of_field", "vignette", "dark_edges", "heat_haze", "hud_placement"];
         // Which files are wanted (Frame Warp needs none here), and that it is changed at once.
-        let said_otherwise = ["frame_generator", "frame_warp", "frame_warp_reach"];
+        let said_otherwise = ["upscaler_mode", "frame_generator", "frame_warp", "frame_warp_reach"];
         assert!(SETTINGS.len() > tequila::SETTINGS.len());
         assert_eq!(TEQUILAS, tequila::SETTINGS.len());
         for (ours, theirs) in SETTINGS.iter().zip(tequila::SETTINGS) {

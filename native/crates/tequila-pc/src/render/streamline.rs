@@ -24,7 +24,7 @@
 //! * `LARP_PC_FG_SAFE_RESUME=0`: use the old delay after an interruption. Failed constants or tags always disable generation.
 //! * `LARP_PC_SL_PRESENT_OPT=0`: a single long frame turns DLSS's pictures off for three presents, as any other interruption does.
 //! * `LARP_PC_SL_KEEP_ON_CUT=0`: a camera cut restarts DLSS's warmup for three presents instead of keeping DLSS-G on with a history reset.
-//! * `LARP_PC_FG_FILL_GAPS`: a late frame leaves no gap on the screen, also at a camera cut ([`super::gaps`]).
+//! * `LARP_PC_FG_FILL_GAPS=1`: a late frame leaves no gap on the screen, also at a camera cut ([`super::gaps`]).
 //! * `LARP_FG_ONLY_GENERATED=1`: the engine's own pictures are not shown, to look at the others.
 //! Dynamic Streamline lookup (LARP_PC_STREAMLINE_IAT=0 for direct lookup) adapted from Ememas07/tequila (GPL-3.0-or-later).
 use std::collections::VecDeque;
@@ -937,7 +937,7 @@ fn load(device: &ID3D12Device) -> Result<Api, String> {
         if result != RESULT_OK {
             return Err(support_error(result));
         }
-        super::gaps::before_the_device(|| meters(super::figures::card_name().as_deref()));
+        super::gaps::before_the_device();
         // SAFETY: the renderer's device, which lives as long as the process.
         let result = unsafe { set_device(device.as_raw()) };
         if result != RESULT_OK {
