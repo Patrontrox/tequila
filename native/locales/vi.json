@@ -2057,6 +2057,8 @@
         "setting.reflex_within.label": "Reflex trong khung hình",
         "setting.glass_guard.about": "Bỏ một hiệu ứng kính vỡ có thể làm treo card RTX 50. Kính chắn gió có thể trông khác.",
         "setting.glass_guard.label": "Kính vỡ trên RTX 50",
+        "setting.mirror_screen.about": "Với Max Ray Tracing. light: những gì trên màn hình được phản chiếu với ánh sáng thật, như đèn neon trên sàn. first: tia tìm ở đó trước. off: chỉ dùng tia.",
+        "setting.mirror_screen.label": "Màn hình trong phản chiếu",
         "setting.traced_light.about": "usual: ánh sáng game lưu sẵn. real: bề mặt và đèn thật. max: các khung hình trước cũng góp phần, thêm tối đa 0,5 GB.",
         "setting.traced_light.label": "Ánh sáng của Path Tracing Full",
         "setting.rr_water.about": "Cho Ray Reconstruction biết mặt nước ở đâu để phản chiếu rõ hơn. Chỉ khi bật Ray Reconstruction.",

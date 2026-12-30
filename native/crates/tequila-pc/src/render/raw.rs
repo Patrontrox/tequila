@@ -143,11 +143,20 @@ fn rough() -> f32 {
 /// and sparkle. Its matching probe-history guard lives in `shaders/programs/34fb51b8a0312e82.compute.hlsl` (Darner PR #1300 / #1161, GPL-3.0-or-later).
 const OPAQUE: u64 = 0xfd83_93c7_f4e0_e3da;
 const CULL: u64 = 0x03e3_e267_83a5_799b;
+/// The other form of [`OPAQUE`], whose rays look at the picture first ([`super::raw_screen`]). A pack made before has it as the engine's alone, which
+/// does too: its random numbers come back every eight pictures then.
+const OPAQUE_SCREEN: u64 = 0x7168_dd78_1ca7_efb9;
 const PROGRAMS: [u64; 4] = [OPAQUE, 0x0494_59e0_c78e_0d50, 0x1127_6d0c_8bbe_180a, CULL];
 
 /// The pipelines it takes, by hash and form.
 pub(super) fn forms() -> Vec<(u64, u8)> {
     PROGRAMS.into_iter().map(|hash| (hash, REFLECTIONS)).collect()
+}
+
+/// [`forms`], and that of [`OPAQUE_SCREEN`] if the pack has it.
+pub(super) fn forms_in(pack: &Pack) -> Vec<(u64, u8)> {
+    let more = matches!(pack.second(OPAQUE_SCREEN, Stage::Compute, REFLECTIONS), Some(Ok(_)));
+    forms().into_iter().chain(more.then_some((OPAQUE_SCREEN, REFLECTIONS))).collect()
 }
 
 static ARMED: AtomicBool = AtomicBool::new(false);
@@ -216,6 +225,8 @@ pub(super) unsafe fn install(base: usize, pack: &Pack, device: &ID3D12Device) ->
                 rr::hold_force();
             }
             ARMED.store(true, Relaxed);
+            // SAFETY: the caller's, and the title is changed.
+            unsafe { super::raw_screen::install(base) };
             tracing::info!("Max Ray Tracing: the engine is changed for it: Ray Reconstruction gets every ray of what is mirrored as it came");
             super::dlss::log_state("raw_install");
             Ok(())
@@ -319,10 +330,12 @@ pub(super) fn goes() -> bool {
 /// The form a dispatch of `hash` is to have, asked right before it. All of a frame go one way: the first of its programs decides.
 #[inline]
 pub(super) fn form(hash: u64, programs: &Programs) -> u8 {
-    if !armed() || !PROGRAMS.contains(&hash) {
+    let opaque = matches!(hash, OPAQUE | OPAQUE_SCREEN);
+    if !armed() || !opaque && !PROGRAMS.contains(&hash) {
         return 0;
     }
-    if hash == OPAQUE {
+    if opaque {
+        super::raw_screen::follow();
         let there = || PROGRAMS.iter().all(|&hash| programs.second(hash, REFLECTIONS).is_some());
         let goes = rr::on() && !backing_off() && upscaler::who() == Who::Dlss && there();
         if GOES.swap(goes, Relaxed) != goes {
@@ -902,6 +915,12 @@ impl Recorder {
         let done = unsafe {
             match (compute, vertex, pixel) {
                 (Some(OPAQUE), ..) => self.remember_rays(pipe),
+                (Some(OPAQUE_SCREEN), ..) => {
+                    if let Err(why) = self.remember_rays(pipe) {
+                        super::raw_screen::other_rays(&why);
+                    }
+                    return;
+                }
                 (Some(CULL), ..) => self.keep_words(),
                 (Some(RESOLVE), ..) => self.raw_solid(pipe, counted),
                 (Some(c), ..) if LAYERS.contains(&c) => self.raw_layer(pipe, counted),

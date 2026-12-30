@@ -2058,6 +2058,8 @@
         "setting.reflex_within.label": "Reflex dentro il fotogramma",
         "setting.glass_guard.about": "Toglie un effetto dei vetri rotti che può bloccare le RTX 50. I parabrezza possono apparire diversi.",
         "setting.glass_guard.label": "Vetri rotti su RTX 50",
+        "setting.mirror_screen.about": "Con Max Ray Tracing. light: ciò che è sullo schermo si riflette con la sua luce vera, come un neon sul pavimento. first: i raggi guardano prima lì. off: solo raggi.",
+        "setting.mirror_screen.label": "Lo schermo nei riflessi",
         "setting.traced_light.about": "usual: luce salvata dal gioco. real: superfici e lampade vere. max: aiutano anche i fotogrammi precedenti, fino a 0,5 GB in più.",
         "setting.traced_light.label": "Luce del Path Tracing Full",
         "setting.rr_water.about": "Dice a Ray Reconstruction dov'è la superficie dell'acqua, per riflessi più chiari. Solo con Ray Reconstruction.",

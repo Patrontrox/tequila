@@ -2899,6 +2899,7 @@ mod rr_raw_tests {
         assert_eq!(RrRaw::default().keep, 0x444);
         assert_eq!(RR_RAW, [
             0xfd8393c7f4e0e3da,
+            0x7168dd781ca7efb9,
             0x049459e0c78e0d50,
             0x11276d0c8bbe180a,
             0x03e3e26783a5799b,
@@ -2919,7 +2920,7 @@ mod rr_raw_tests {
         }
         with_rr_raw(RrRaw::default(), || {
             assert!(stripped_gone_of(raw_sites::CULL));
-            for h in RT_OPAQUE.into_iter().chain([0x4031c6c05fa7ec48]) {
+            for h in RT_OPAQUE.into_iter().filter(|&h| h != raw_sites::OPAQUE_SSR).chain([0x4031c6c05fa7ec48]) {
                 assert!(!rr_raw(h));
                 assert_eq!(raw_digest(h), NO_RULES);
             }

@@ -640,6 +640,7 @@
 {"name": "LARP_MIP_HEAP_INDEX", "in": "classic", "about": "Tequila (LARP_MIP_HEAP_INDEX, default on): rank lookup by binary search over the sparse heaps instead of a linear scan per texture"},
 {"name": "LARP_MIP_TRACE", "in": "classic", "about": "LARP_MIP_TRACE=1: an opt-in line, every EVERY, on how fast the title's high mips arrive.", "value": "1"},
 {"name": "LARP_MIRROR_AMBIENT", "in": "native", "about": "Mirror light (LARP_MIRROR_AMBIENT): 1 unless set."},
+{"name": "LARP_MIRROR_SCREEN", "in": "native+classic", "about": "LARP_MIRROR_SCREEN=0: the raw reflections are lit by what the rays find alone.", "value": "0"},
 {"name": "LARP_MIXER_CADENCE", "in": "classic"},
 {"name": "LARP_MMCSS_RELAY", "in": "classic"},
 {"name": "LARP_MODEL_DETAIL", "in": "native", "about": "# Safety The verified title is mapped at base and idle."},

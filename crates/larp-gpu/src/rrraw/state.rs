@@ -3058,10 +3058,11 @@ mod tests {
     #[test]
     fn rr_raw_programs_are_the_translator_set() {
         let mut ours = PROGRAMS;
-        let mut theirs = larp_shader::emit::RR_RAW;
+        // (That of rays which look at the screen first is the native version's alone.)
+        let mut theirs: Vec<u64> = larp_shader::emit::RR_RAW.into_iter().filter(|&h| h != SSR_VARIANT).collect();
         ours.sort_unstable();
         theirs.sort_unstable();
-        assert_eq!(ours, theirs);
+        assert_eq!(ours.as_slice(), theirs);
         assert_eq!(DEFAULT_KEEP, larp_shader::emit::RrRaw::default().keep);
     }
 

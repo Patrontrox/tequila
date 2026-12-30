@@ -400,7 +400,7 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 
 /// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
 /// runs, so those that can change in play do.
-fn native_tests() -> [FileSetting; 13] {
+fn native_tests() -> [FileSetting; 14] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -408,6 +408,7 @@ fn native_tests() -> [FileSetting; 13] {
     const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
     const TICKS: &[Choice] = &[c("try", 0.0), c("driver", 1.0), c("tequila", 2.0)];
     const TEXTURES: &[Choice] = &[c("usual", 0.0), c("patient", 1.0), c("strict", 2.0)];
+    const MIRROR: &[Choice] = &[c("off", 0.0), c("light", 1.0), c("first", 2.0)];
     const TRACED: &[Choice] = &[c("usual", 0.0), c("real", 1.0), c("max", 2.0)];
     [
         native(
@@ -458,6 +459,13 @@ fn native_tests() -> [FileSetting; 13] {
             "Usual: rays end at the light the game has stored. Real: they read the real surface and the lamps around it. Max: what earlier frames found helps too, for less noise and up to 0.5 GB more video memory. Costs frame rate. Only with Path Tracing on Full. Changes at once, also while you play.",
             TRACED,
             "usual",
+        ),
+        native(
+            "mirror_screen",
+            "The screen in reflections",
+            "Off: only what the rays find. Light: what is on the screen is mirrored with its real light, like a neon wall in the floor before it. First: rays also look for it on the screen before they are traced, as on the PS5 Pro. Only with Max Ray Tracing. Changes at once, also while you play.",
+            MIRROR,
+            "light",
         ),
         native(
             "rr_water",

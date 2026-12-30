@@ -2057,6 +2057,8 @@
         "setting.reflex_within.label": "Reflex uvnitř snímku",
         "setting.glass_guard.about": "Vynechá efekt tříštícího se skla, který může zastavit karty RTX 50. Čelní skla mohou vypadat jinak.",
         "setting.glass_guard.label": "Rozbité sklo na RTX 50",
+        "setting.mirror_screen.about": "S Max Ray Tracing. light: co je na obrazovce, zrcadlí se se skutečným světlem, třeba neon v podlaze. first: paprsky hledají nejdřív tam. off: jen paprsky.",
+        "setting.mirror_screen.label": "Obrazovka v odrazech",
         "setting.traced_light.about": "usual: světlo uložené hrou. real: skutečné povrchy a lampy. max: pomáhají i dřívější snímky, až o 0,5 GB víc.",
         "setting.traced_light.label": "Světlo v Path Tracing Full",
         "setting.rr_water.about": "Řekne Ray Reconstruction, kde je hladina vody, pro jasnější odrazy. Jen s Ray Reconstruction.",

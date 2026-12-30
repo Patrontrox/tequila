@@ -236,6 +236,8 @@ pub enum Ours {
     /// What path tracing (Full) lights a room with: 0 the engine's probes, 1 rays that meet the real surfaces and lamps, 2 that and what the pictures before found
     /// (`render::pt`).
     TracedLight,
+    /// What the screen shows, in the reflections of Max Ray Tracing: 0 left out, 1 its light, 2 looked at first too (`render::raw_screen`).
+    MirrorScreen,
     /// The sun's shadows of leaves as on the PS5 Pro (`render::renewed::leaves`).
     LeafShadows,
     /// Our programs for facades and layered surfaces in the place of the pack's (`render::pack`).
@@ -416,6 +418,7 @@ impl Ours {
             Ours::MemoryGuard | Ours::RrWater | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms => "on",
             Ours::TickPacing => "try",
             Ours::TexturePacing | Ours::TracedLight => "usual",
+            Ours::MirrorScreen => "light",
             Ours::PadFirstPerson | Ours::AntiLag2 => "off",
             Ours::Adapter => "Windows' choice",
             Ours::DarkTitle => "auto",
@@ -2454,6 +2457,15 @@ pub const SETTINGS: &[Setting] = &[
         "usual: rays end at the game's stored light. real: they read the real surface and its lamps. max: earlier frames help too, with up to 0.5 GB more.",
         Ours::TracedLight,
         &[c("usual", 0.0), c("real", 1.0), c("max", 2.0)],
+        When::Now,
+        None,
+    ),
+    ours(
+        "mirror_screen",
+        "The screen in reflections",
+        "With Max Ray Tracing. light: what the screen shows is mirrored with its real light, like neon in a floor. first: rays look there first. off: rays alone.",
+        Ours::MirrorScreen,
+        &[c("off", 0.0), c("light", 1.0), c("first", 2.0)],
         When::Now,
         None,
     ),

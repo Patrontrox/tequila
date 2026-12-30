@@ -1924,6 +1924,9 @@ hits use the nearest instance of the same BLAS within four metres. The low 24 bi
 two consecutive unambiguous matches, and only when one tied candidate has that nonzero ID. The visibility mask never counts.
 A missing hit buffer skips the search and pairing passes while the current instance list still becomes history. Each matched instance
 stores three rows of the relative transform minus identity, with the camera offset included (48 bytes).
+What the screen shows lights its own reflections with Max Ray Tracing: Tests, "The screen in reflections" (`mirror_screen`), or `LARP_MIRROR_SCREEN` = `0`, `light` (usual) or `first`
+(`render/raw_screen.rs`). With `first` rays look for it on the screen before they are traced; without the known binding of their words the log says so and `light` stays.
+
 With Max Ray Tracing an endless sample of what is mirrored counts as none everywhere (`LARP_RR_RAW_FINITE=0`: not where no ray was traced, as before;
 packed, it was a white dot that nothing behind it could tell from light).
 

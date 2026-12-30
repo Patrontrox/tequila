@@ -2057,6 +2057,8 @@
         "setting.reflex_within.label": "Reflex w obrębie klatki",
         "setting.glass_guard.about": "Pomija efekt tłuczonego szkła, który może zatrzymać karty RTX 50. Szyby aut mogą wyglądać inaczej.",
         "setting.glass_guard.label": "Tłuczone szkło na RTX 50",
+        "setting.mirror_screen.about": "Z Max Ray Tracing. light: to, co widać na ekranie, odbija się z prawdziwym światłem, np. neon w podłodze. first: promienie szukają najpierw tam. off: same promienie.",
+        "setting.mirror_screen.label": "Ekran w odbiciach",
         "setting.traced_light.about": "usual: światło zapisane przez grę. real: prawdziwe powierzchnie i lampy. max: pomagają też wcześniejsze klatki, do 0,5 GB więcej.",
         "setting.traced_light.label": "Światło w Path Tracing Full",
         "setting.rr_water.about": "Mówi Ray Reconstruction, gdzie jest powierzchnia wody: czystsze odbicia. Tylko z Ray Reconstruction.",

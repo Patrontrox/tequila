@@ -38,7 +38,7 @@ impl Sites {
         }
         let expected = match self.hash {
             MATERIAL => 0xff,
-            OPAQUE => 7,
+            OPAQUE | OPAQUE_SSR => 7,
             WATER | WATER_SSR | CULL => 3,
             _ => 0,
         };
@@ -93,11 +93,11 @@ impl Lower<'_> {
         if !self.raw.applies(inst) {
             return Ok(r);
         }
-        if self.raw.hash != OPAQUE || inst.machine.offset != 0x1930 || inst.name() != "v_and_or_b32"
-        {
+        let here = solid(self.raw.hash).is_some_and(|s| s.place == inst.machine.offset);
+        let Some(pass) = prepass(self.raw.hash).filter(|_| here && inst.name() == "v_and_or_b32") else {
             return Ok(r);
-        }
-        let frame = self.raw_read(0x19dc, Reg::S(56))?;
+        };
+        let frame = self.raw_read(pass.frame.0, Reg::S(pass.frame.1))?;
         self.raw.seen |= 4;
         let c = self.cur;
         let m = &mut self.s.m;
@@ -173,10 +173,10 @@ impl Lower<'_> {
         if inst.name() != ["v_cvt_f32_ubyte0", "v_cvt_f32_ubyte1"][channel] {
             return Err("raw reflection byte conversion");
         }
-        let (x, y) = if self.raw.hash == OPAQUE {
-            let x = self.raw_read(0x328, Reg::V(10))?;
-            let y = self.raw_read(0x328, Reg::V(11))?;
-            let attempt = self.raw_read(0x1a90, Reg::S(15))?;
+        let (x, y) = if let Some(solid) = solid(self.raw.hash) {
+            let x = self.raw_read(solid.pixel, Reg::V(10))?;
+            let y = self.raw_read(solid.pixel, Reg::V(11))?;
+            let attempt = self.raw_read(solid.attempt.0, Reg::S(solid.attempt.1))?;
             let c = self.cur;
             let sixteen = self.s.m.i32(16);
             let attempt = self.s.m.bin(c, Bin::Shl, attempt, sixteen);
@@ -492,8 +492,9 @@ mod tests {
             assert!(String::from_utf8_lossy(&child.stdout).contains("1 passed"));
             return;
         }
-        let sites: [(u64, &'static [usize]); 5] = [
+        let sites: [(u64, &'static [usize]); 6] = [
             (OPAQUE, &[0x1930, 0x1ab8, 0x1abc]),
+            (OPAQUE_SSR, &[0x1980, 0x1af4, 0x1af8]),
             (WATER, &[0x6e8, 0x6ec]),
             (WATER_SSR, &[0x818, 0x81c]),
             (CULL, &[0xa4c, 0xb94]),

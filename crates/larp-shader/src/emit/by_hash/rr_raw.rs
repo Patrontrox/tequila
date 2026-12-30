@@ -1,11 +1,13 @@
 use super::Feed;
 
 pub(in crate::emit) const OPAQUE: u64 = 0xfd83_93c7_f4e0_e3da;
+/// CS_RayPrePass_Opaque_SSR: its rays look for what they meet on the screen first.
+pub(in crate::emit) const OPAQUE_SSR: u64 = 0x7168_dd78_1ca7_efb9;
 pub(in crate::emit) const WATER: u64 = 0x0494_59e0_c78e_0d50;
 pub(in crate::emit) const WATER_SSR: u64 = 0x1127_6d0c_8bbe_180a;
 pub(in crate::emit) const CULL: u64 = 0x03e3_e267_83a5_799b;
 pub(in crate::emit) const MATERIAL: u64 = 0xf0c9_1b4d_2578_f5bf;
-pub const RR_RAW: [u64; 5] = [OPAQUE, WATER, WATER_SSR, CULL, MATERIAL];
+pub const RR_RAW: [u64; 6] = [OPAQUE, OPAQUE_SSR, WATER, WATER_SSR, CULL, MATERIAL];
 pub(super) const RR_RAW_TAG: u64 = 0x5252_5f52_4157_0001;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -71,6 +73,13 @@ pub(in crate::emit) fn prepass(hash: u64) -> Option<Prepass> {
             table: 0x1aac,
             cvt: [0x1abc, 0x1ab8],
         },
+        // (Mandy 682a9d816; larp-more-better and vcrr name the same places. GPL-3.0-or-later.)
+        OPAQUE_SSR => Prepass {
+            frame: (0x1a3c, 64),
+            constants: 0x19bc,
+            table: 0x1ae8,
+            cvt: [0x1af8, 0x1af4],
+        },
         WATER => Prepass {
             frame: (0x654, 4),
             constants: 0x5c8,
@@ -83,6 +92,22 @@ pub(in crate::emit) fn prepass(hash: u64) -> Option<Prepass> {
             table: 0x80c,
             cvt: [0x818, 0x81c],
         },
+        _ => return None,
+    })
+}
+
+/// Where a ray pass of the solid scene makes its place in the table, and where the pixel (v10, v11) and the attempt are read.
+#[derive(Clone, Copy)]
+pub(in crate::emit) struct Solid {
+    pub place: usize,
+    pub pixel: usize,
+    pub attempt: (usize, u8),
+}
+
+pub(in crate::emit) fn solid(hash: u64) -> Option<Solid> {
+    Some(match hash {
+        OPAQUE => Solid { place: 0x1930, pixel: 0x328, attempt: (0x1a90, 15) },
+        OPAQUE_SSR => Solid { place: 0x1980, pixel: 0x338, attempt: (0x1ac8, 29) },
         _ => return None,
     })
 }
