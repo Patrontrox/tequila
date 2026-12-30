@@ -227,6 +227,8 @@ fn forwarder(name: &str) {
         .args(["-C", "opt-level=2", "-C", "panic=abort", "-C", "strip=symbols", "-C", "target-feature=+crt-static"])
         // (A debug record would name this machine's folders in the program.)
         .args(["-C", "link-arg=/DEBUG:NONE"])
+        // (Nor the time in it: this library's bytes stand in the crate, which a cache then never finds again.)
+        .args((var("CARGO_CFG_TARGET_ENV") == "msvc").then_some(["-C", "link-arg=/Brepro"]).into_iter().flatten())
         .arg("--target")
         .arg(var("TARGET"))
         .arg("-o")
