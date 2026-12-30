@@ -121,7 +121,7 @@ fn bootstrap(state: State<'_, Launcher>) -> Bootstrap {
         Err(error) => (Config::initial(&state.base), Some(format!("{error:#}"))),
     };
     Bootstrap {
-        app_version: updater::CURRENT_VERSION.to_owned(),
+        app_version: updater::installed_version(&config.paths.larp_exe),
         config,
         config_path: state.base.join("launcher-config.json"),
         default_launch: LaunchOptions::default(),
@@ -428,7 +428,7 @@ async fn import_runtime(
     .map_err(|error| error.to_string())?
 }
 
-/// "Allow dev updates" as it is saved now.
+/// "Experimental channel" as it is saved now.
 fn allow_dev_updates(state: &Launcher) -> bool {
     let _lock = state.settings_io.lock().unwrap();
     saved_allow_dev_updates(&state.base)
@@ -461,9 +461,9 @@ fn dev_updates_are_allowed_unless_switched_off_or_unreadable() {
 }
 
 #[tauri::command]
-async fn check_update(state: State<'_, Launcher>) -> Reply<updater::UpdateInfo> {
+async fn check_update(state: State<'_, Launcher>, larp_exe: PathBuf) -> Reply<updater::UpdateInfo> {
     let state = state.inner().clone();
-    async_runtime::spawn_blocking(move || reply(updater::check(allow_dev_updates(&state))))
+    async_runtime::spawn_blocking(move || reply(updater::check(allow_dev_updates(&state), &larp_exe)))
         .await
         .map_err(|error| error.to_string())?
 }
