@@ -32,6 +32,7 @@ pub mod first_person;
 mod futex;
 mod guards;
 mod hair;
+mod hot_functions;
 mod hotspots;
 pub mod hud_width;
 mod image;
@@ -246,6 +247,7 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     kind_lookup::install(base);
     addon_records::install(base);
     uploads::install(base);
+    hot_functions::install(base);
     Ok(())
 }
 
