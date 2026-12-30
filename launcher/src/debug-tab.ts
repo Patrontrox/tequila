@@ -5,6 +5,7 @@
 
 import { invoke } from '@tauri-apps/api/core'
 import { icons, type LaunchOptions } from './controls'
+import { t } from './i18n'
 
 interface Variable {
   name: string
@@ -37,6 +38,13 @@ export function createDebugTab(host: Host) {
   const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null
   const esc = (text: string) => text.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
 
+  /** What a variable does: a catalog may explain it for the player, else it is the source's own note. */
+  const explained = (name: string): string | undefined => {
+    const key = `Debug variable ${name}`
+    const text = t(key)
+    return text === key ? undefined : text
+  }
+
   function render(): string {
     return `
       <div class="flat-rows">
@@ -60,7 +68,7 @@ export function createDebugTab(host: Host) {
             autocomplete="off" spellcheck="false" aria-label="Find a variable">
         </div>
       </div>
-      <div class="flat-rows debug-list" id="debug-list" data-no-i18n></div>`
+      <div class="flat-rows debug-list" id="debug-list"></div>`
   }
 
   /** After the tab was drawn. */
@@ -92,24 +100,27 @@ export function createDebugTab(host: Host) {
     if (!box || !list) return
     const words = query.toLowerCase().replace(/=.*$/, '').trim().split(/\s+/).filter(Boolean)
     const found = list.filter(v => {
-      const hay = `${v.name} ${v.about ?? ''} ${ENGINES[v.in]}`.toLowerCase()
+      const hay = `${v.name} ${v.about ?? ''} ${explained(v.name) ?? ''} ${ENGINES[v.in]}`.toLowerCase()
       return words.every(word => hay.includes(word))
     })
     // What has the words in its name goes first.
     const named = (v: Variable) => words.every(word => v.name.toLowerCase().includes(word))
     if (words.length) found.sort((a, b) => Number(named(b)) - Number(named(a)))
     const rows = found.slice(0, MOST).map(
-      v => `
+      v => {
+        const about = explained(v.name) ?? v.about
+        return `
         <div class="debug-var">
           <div class="debug-var-info">
             <div class="debug-var-head">
               <code>${v.name}</code>
               <span class="debug-engine" data-engine="${v.in}">${ENGINES[v.in]}</span>
             </div>
-            <p class="setting-desc">${esc(v.about ?? 'No description in the source.')}</p>
+            <p class="setting-desc"${about ? ' data-no-i18n' : ''}>${esc(about ?? 'No description in the source.')}</p>
           </div>
           <button type="button" class="btn sm" data-action="debug-add" data-debug-name="${v.name}" aria-label="Add ${v.name}">Add</button>
-        </div>`,
+        </div>`
+      },
     )
     const more = found.length - rows.length
     box.innerHTML = rows.join('') + (more > 0 ? `<p class="debug-more">${more} more: search to find them.</p>` : '') || '<div class="empty-state">No variable matches.</div>'

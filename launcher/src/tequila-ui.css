@@ -2301,19 +2301,15 @@ button.fact-item:hover {
   border: 0;
 }
 
+/* A second line rather than a strip that hides its last tabs: other languages are longer than English */
 .underline-tabs {
   display: flex;
   flex: 0 1 auto;
+  flex-wrap: wrap;
   gap: 0;
   min-width: 0;
   margin: 0 0 0 -10px;
-  overflow: auto hidden;
   border: 0;
-  scrollbar-width: none;
-}
-
-.teq-shell .underline-tabs::-webkit-scrollbar {
-  display: none;
 }
 
 .underline-tab {
@@ -4280,11 +4276,6 @@ button.fact-item:hover {
   /* All sub-pages in sight: what stands beside them goes above when it must */
   .tabs-row {
     flex-wrap: wrap-reverse;
-  }
-
-  .underline-tabs {
-    flex-wrap: wrap;
-    overflow: visible;
   }
 
   .settings-header-right {
