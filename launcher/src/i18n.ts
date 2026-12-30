@@ -30,6 +30,8 @@ export const LAUNCHER_LANGUAGES: readonly [Language, string][] = [
 
 type Locale = Exclude<Language, 'auto'>
 type Messages = Readonly<Record<string, string>>
+/** What a key with values matches, its translation, and whether those values are the launcher's own words. */
+type Pattern = [match: RegExp, template: string, named: boolean]
 
 const merge = async (base: Promise<{ default: Messages }>, extra: Promise<{ default: Messages }>): Promise<Messages> => {
   const [a, b] = await Promise.all([base, extra])
@@ -58,10 +60,53 @@ const catalogs: Record<Locale, () => Promise<Messages>> = {
 
 const STORAGE_KEY = 'tequila.language'
 
+/**
+ * Keys whose values are words of the launcher itself (a setting, a choice), so
+ * they are translated as well: "Reset Upscaler mode", "Auto (Off)". Everywhere
+ * else a value is a file, a mod or a number, and stays as it is.
+ */
+const NAMED = new Set([
+  'Auto ({0})',
+  'Clear {0}',
+  'Detected {0} ({1} threads), {2}. Auto keeps the standard values: {3}.',
+  'Default ({0})',
+  'Default ({0} · {1})',
+  'Missing runtimes: {0}',
+  'More actions for {0}',
+  'Out of video memory: your PC Setup checks already pass. To reduce GPU memory pressure: {0}. If it keeps happening, share your logs from Open Logs Folder.',
+  'Out of video memory: {0} PC Setup fix is not applied yet ({1}). Apply them below and try again.',
+  'Out of video memory: {0} PC Setup fixes are not applied yet ({1}). Apply them below and try again.',
+  'Picture {0}',
+  'Possible cause · {0}',
+  'Preparing graphics programs · {0}',
+  'Profile {0}',
+  'Reset to {0}',
+  'Reset {0}',
+  'Reset {0} to defaults?',
+  'Saved · {0}',
+  'Select {0}',
+  'Show time played: {0}',
+  'Textures {0}',
+  'Turn on {0} first.',
+  'Unchanged by preset · {0}',
+  'Windows ran out of virtual memory / pagefile (os error 1455): {0} Click below to set your pagefile to System Managed, then restart Windows.',
+  'check {0} in PC Setup',
+  '{0} (Custom)',
+  '{0} (from {1})',
+  '{0} Auto uses the {1} values: {2}.',
+  '{0} color picker',
+  '{0} hex',
+  '{0} picker',
+  '{0} reset',
+  '{0} • Live: Mission active',
+  '{0} • Live: Mission active · {1}',
+  '{0} • Live: {1}',
+])
+
 let language: Locale = 'en'
 let preference: Language = 'auto'
 let messages: Messages = {}
-let patterns: [RegExp, string][] = []
+let patterns: Pattern[] = []
 let missCache = new Set<string>()
 let request = 0
 
@@ -96,8 +141,9 @@ function escapeRegExp(text: string): string {
 }
 
 /** Keys such as "Load {0} earlier" also match the text main.ts rendered with a value in place. */
-function compilePatterns(table: Messages): [RegExp, string][] {
-  const out: [RegExp, string][] = []
+function compilePatterns(table: Messages): Pattern[] {
+  const out: Pattern[] = []
+  const words: number[] = []
   for (const [source, text] of Object.entries(table)) {
     if (!/\{\d+\}/.test(source)) continue
     const order: number[] = []
@@ -114,10 +160,15 @@ function compilePatterns(table: Messages): [RegExp, string][] {
     const re = new RegExp('^' + body + '$', 's')
     // Rebuild the translation with the captured values in their original slots.
     const template = text.replace(/\{(\d+)\}/g, (_, i) => `{${order.indexOf(Number(i))}}`)
-    out.push([re, template])
+    out.push([re, template, NAMED.has(source)])
+    words.push(source.replace(/\{\d+\}/g, '').replace(/[^\p{L}\d]/gu, '').length)
   }
-  // Longest keys first, so "Load {0} earlier" beats "{0} earlier".
-  return out.sort((a, b) => b[0].source.length - a[0].source.length)
+  // The keys with the most words of their own first, so "Load {0} earlier" beats
+  // "{0} earlier" and "Reset {0}" beats "{0} / {1}"; then the one that tells more values apart.
+  return out
+    .map((pattern, i) => ({ pattern, words: words[i], length: pattern[0].source.length }))
+    .sort((a, b) => b.words - a.words || b.length - a.length)
+    .map(({ pattern }) => pattern)
 }
 
 /** Keep the saved preference separate from the language currently displayed. */
@@ -165,14 +216,71 @@ export function t(source: string, ...args: (string | number)[]): string {
   return args.length ? fill(text, args.map(String)) : text
 }
 
+/** A value that is the launcher's own words, also as "Console: Series S" or as a list. */
+function own(value: string): string {
+  if (Object.hasOwn(messages, value)) return messages[value]
+  const [, name, choice] = /^(.+?): (.+)$/s.exec(value) ?? []
+  if (name && Object.hasOwn(messages, name)) return `${messages[name]}: ${own(choice)}`
+  const [, separator] = /[^.!?](; |, )/.exec(value) ?? []
+  return match(value) ?? (separator ? value.split(separator).map(own).join(separator) : lookup(value))
+}
+
+/** The translation of one text of the catalog, or nothing. */
+function match(source: string): string | undefined {
+  if (Object.hasOwn(messages, source)) return messages[source]
+  for (const [re, template, named] of patterns) {
+    const m = re.exec(source)
+    if (m) return fill(template, named ? m.slice(1).map(own) : m.slice(1))
+  }
+  return undefined
+}
+
+/** Several sentences of the catalog in a row, as the program joins them; only if it has every one. */
+function sentences(source: string): string | undefined {
+  const parts = source.split(/(?<=[.!?…]) (?=\p{Lu})/u)
+  if (parts.length < 2 || parts.length > 8) return undefined
+  const out: string[] = []
+  for (let from = 0; from < parts.length;) {
+    let to = parts.length
+    let text: string | undefined
+    for (; to > from; to--) {
+      text = match(parts.slice(from, to).join(' '))
+      if (text !== undefined) break
+    }
+    if (text === undefined) return undefined
+    out.push(text)
+    from = to
+  }
+  return out.join(' ')
+}
+
+/** Names and figures the launcher joins, "Shadows & Ray Tracing · 15": what the catalog has of them. */
+function joined(source: string): string | undefined {
+  const parts = source.split(/( [·•—] )/)
+  if (parts.length < 3) return undefined
+  let known = false
+  const out = parts.map((part, i) => {
+    const text = i % 2 ? undefined : match(part)
+    known ||= text !== undefined
+    return text ?? part
+  })
+  return known ? out.join('') : undefined
+}
+
+/** An error with its causes, "Reading the file: Access is denied": what was being done is translated, and the cause if it is known. */
+function causes(source: string): string | undefined {
+  const at = source.indexOf(': ')
+  if (at < 0) return undefined
+  const head = source.slice(0, at)
+  if (head.split(' ').length < 3 || !Object.hasOwn(messages, head)) return undefined
+  return messages[head] + ': ' + lookup(source.slice(at + 2))
+}
+
 /** Translate a whole rendered string, or return it unchanged. */
 function lookup(source: string): string {
-  if (Object.hasOwn(messages, source)) return messages[source]
   if (missCache.has(source)) return source
-  for (const [re, template] of patterns) {
-    const m = re.exec(source)
-    if (m) return fill(template, m.slice(1))
-  }
+  const text = match(source) ?? sentences(source) ?? joined(source) ?? causes(source)
+  if (text !== undefined) return text
   missCache.add(source)
   return source
 }
