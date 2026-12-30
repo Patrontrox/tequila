@@ -23,13 +23,15 @@
 // ends the walk it ends the query (Abort()) with the committed state as it stands and leaves. The code after X gets
 // what the console's walk leaves it, where the translation gave it 0 (emit/sites.rs, Meaning::Zero): the cap flag,
 // all ones at the cap and else 0, and the count. A pass of the console's walk is a node visit and a pass of the
-// loop a candidate, and a ray has at most as many candidates as node visits: the host's stop never ends a ray the
-// console would not have ended, and it may let one go on that the console would have ended. Per site:
+// loop a candidate, and a ray has at most as many candidates as node visits: but for site 3, the host's stop never ends
+// a ray the console would not have ended, and it may let one go on that the console would have ended. Per site:
 // - Sites 1 and 2: the count past 0xfffe, a constant of the code, ends the walk (0xa7c-0xa84, 0x1ad4-0x1adc) with
 //   the cap flag (v44, v51; site1_cap, site2_cap) all ones. The code after X takes the flag as a hit and gives the
 //   ray the nearest back face's result (0x13e4-0x1448, 0x2444-0x24a0).
-// - Site 3: the count reaching 0xffffffff, a constant of the code, ends the walk (0x3a8c-0x3a94) with the cap flag
-//   v47 (site3_cap) all ones, which the code after X takes as a hit (0x4058-0x407c).
+// - Site 3: the console ends the walk when the count reaches 0xffffffff, a constant of the code (0x3a8c-0x3a94), which
+//   no ray reaches in the time a PC's driver allows. Here the count past 0xfffe ends it, as at sites 1 and 2, so a
+//   ray with more candidates than that ends sooner than the console's. The cap flag v47 (site3_cap) is all ones as
+//   the console leaves it, which the code after X takes as a hit (0x4058-0x407c).
 //
 // The reading of the sites:
 //
@@ -3085,10 +3087,10 @@ void comp_main()
                         {
                             break;
                         }
-                        // The title's stop (console 0x3a8c-0x3a94): the count reaching 0xffffffff ends the walk with
-                        // the cap flag all ones.
+                        // The title's stop (console 0x3a8c-0x3a94) is a count of 0xffffffff, no end in practice:
+                        // the other sites' end instead, with the title's cap flag, all ones.
                         site3_count = site3_count + 1u;
-                        if (site3_count == 4294967295u)
+                        if (site3_count > 65534u)
                         {
                             _3611.Abort();
                             site3_cap = 4294967295u;

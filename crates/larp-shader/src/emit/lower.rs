@@ -4873,6 +4873,30 @@ pub fn host_float_bits() -> u32 {
 
 #[cfg(test)]
 thread_local! {
+    pub(super) static TEST_GATHER_ADDRESS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// What the switch `name` says, if it says anything.
+fn said_on_or_off(name: &str) -> Option<bool> {
+    match std::env::var(name).ok()?.trim().to_ascii_lowercase().as_str() {
+        "1" | "on" | "true" | "yes" => Some(true),
+        "0" | "off" | "false" | "no" => Some(false),
+        _ => None,
+    }
+}
+
+/// Whether repeated axes of explicit-level gathers use the sampler's address mode.
+fn gather_address() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_GATHER_ADDRESS.get() {
+        return on;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| said_on_or_off("LARP_GATHER_ADDRESS").unwrap_or(true))
+}
+
+#[cfg(test)]
+thread_local! {
     /// For tests on this thread: [`host_uses_wave32`] as if the host's widest wave were 32
     /// lanes (`Some(true)`) or 64 (`Some(false)`), whatever [`set_host_max_wave`] said.
     pub(super) static TEST_HOST_WAVE32: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
@@ -19094,6 +19118,48 @@ impl<'a> Lower<'a> {
         self.s.m.bin(c, Bin::Or, old, x)
     }
 
+    /// Two adjacent taps of a repeated axis in a gather made with textureLoad.
+    /// MIRROR repeats after two copies, with the second copy in reverse.
+    fn repeating_gather(&mut self, u: V, size: V, offset: V, mirror: bool) -> [V; 2] {
+        let c = self.cur;
+        let (i32t, f32t) = (self.s.t.i32, self.s.t.f32);
+        let (zero, one) = (self.s.m.i32(0), self.s.m.i32(1));
+        let half = self.s.m.f32(0.5f32.to_bits());
+        // A null view can report zero. Never take a remainder by zero.
+        let n = self.s.op(c, "binary.i32", Attr::ReadNone, i32t, 39, &[size, one]);
+        let period = if mirror { self.s.m.bin(c, Bin::Add, n, n) } else { n };
+        let turns = if mirror { self.s.m.bin(c, Bin::Mul, u, half) } else { u };
+        // Remove whole periods before converting to integer. Truncate towards zero
+        // so a small negative coordinate keeps its precision near the seam.
+        let whole = self.unary(29, turns);
+        let part = self.s.m.bin(c, Bin::Sub, turns, whole);
+        let width = self.s.m.cast(c, Cast::UiToFp, period, f32t);
+        let t = self.s.m.bin(c, Bin::Mul, part, width);
+        let t = self.s.m.bin(c, Bin::Sub, t, half);
+        let first = self.unary(27, t);
+        // The first tap can be one period plus one texel below zero, and
+        // the signed six-bit offset can take off 32 more, even at width 1.
+        let padding = self.s.m.f32(34.0f32.to_bits());
+        let pad = self.s.m.bin(c, Bin::Mul, width, padding);
+        let padded = self.s.m.bin(c, Bin::Add, first, pad);
+        let z = self.s.m.f32(0);
+        let padded = self.binary(35, padded, z); // NaN to zero
+        let index = self.s.m.cast(c, Cast::FpToUi, padded, i32t);
+        let index = self.s.m.bin(c, Bin::Add, index, offset);
+        let lo = self.s.m.bin(c, Bin::URem, index, period);
+        let next = self.s.m.bin(c, Bin::Add, lo, one);
+        let end = self.s.m.cmp(c, pred::EQ, next, period);
+        let hi = self.s.m.select(c, end, zero, next);
+        if !mirror {
+            return [lo, hi];
+        }
+        let last = self.s.m.bin(c, Bin::Sub, period, one);
+        [lo, hi].map(|x| {
+            let back = self.s.m.bin(c, Bin::Sub, last, x);
+            self.s.op(c, "binary.i32", Attr::ReadNone, i32t, 40, &[x, back])
+        })
+    }
+
     fn image(&mut self, inst: &Inst, b: usize, i: usize) -> Result<(), Why> {
         let Fields::Image {
             data,
@@ -19624,11 +19690,13 @@ impl<'a> Lower<'a> {
             }
             // PR #4426 (RTX 50 square-shadow fix): A console point sampler with its truncation
             // bit clear (word 0, bit 27) rounds scaled coords on a 1/256 texel grid; NVIDIA
-            // truncates, reading texel n - 1 on non-POT shadow atlases. For programs listed in
-            // `by_hash::ROUNDED_POINT_SAMPLES`, nudge normalized spatial coords by +1/512 of
+            // truncates, reading texel n - 1 on non-POT shadow atlases. In compute programs on
+            // NVIDIA ([`round_point_samples`]) and in those of `by_hash::ROUNDED_POINT_SAMPLES`
+            // everywhere, nudge normalized spatial coords by +1/512 of
             // the sampled mip's texel size.
             if op == 62
-                && super::by_hash::current_lowering().rounded_points
+                && (super::by_hash::current_lowering().rounded_points
+                    || self.s.threads.is_some() && self.s.mesh.is_none() && round_point_samples())
                 && !*unorm
                 && !cube
                 && let Source::Constant(w) = ss
@@ -19861,9 +19929,18 @@ impl<'a> Lower<'a> {
                         // two texels beside the first one's place, so a
                         // meshlet three or four texels wide was tested
                         // against a quarter of what it covers.
-                        // shortcut: the level is rounded to a whole one and
-                        // coordinates past the edge are clamped, whatever
-                        // the sampler says.
+                        // shortcut: the level is rounded to a whole one, and
+                        // the border colour of a sampler is not known here:
+                        // coordinates past that edge are clamped. An
+                        // immediate sampler that repeats or mirrors does so
+                        // for each texel ([`gather_address`]).
+                        let address = match ss {
+                            Source::Constant(w) if gather_address() => match w[..] {
+                                [w0, w1, w2, w3, ..] => super::StaticSampler::from_words([w0, w1, w2, w3]).address,
+                                _ => [0; 3],
+                            },
+                            _ => [0; 3],
+                        };
                         let lod = addr_packed(self, coord_base, coords)?;
                         let lod = to_float(self, lod);
                         let (i32t, f32t) = (self.s.t.i32, self.s.t.f32);
@@ -19880,6 +19957,10 @@ impl<'a> Lower<'a> {
                         let (mut lo, mut hi) = ([iu; 2], [iu; 2]);
                         for k in 0..2 {
                             let n = self.s.m.extract(c, d, k as u32);
+                            if let mode @ (1 | 2) = address[k] {
+                                [lo[k], hi[k]] = self.repeating_gather(cs[k], n, os[k], mode == 2);
+                                continue;
+                            }
                             let n = self.s.m.cast(c, Cast::UiToFp, n, f32t);
                             let last = self.s.m.bin(c, Bin::Sub, n, one);
                             let t = self.s.m.bin(c, Bin::Mul, cs[k], n);
@@ -19890,6 +19971,14 @@ impl<'a> Lower<'a> {
                             let first = self.s.m.bin(c, Bin::Add, first, by);
                             let next = self.s.m.bin(c, Bin::Add, first, one);
                             for (slot, x) in [(&mut lo[k], first), (&mut hi[k], next)] {
+                                // MIRROR_ONCE reflects negative texels before clamping.
+                                let x = if address[k] == 5 {
+                                    let neg_one = self.s.m.f32((-1.0f32).to_bits());
+                                    let back = self.s.m.bin(c, Bin::Sub, neg_one, x);
+                                    self.binary(35, x, back)
+                                } else {
+                                    x
+                                };
                                 let x = self.binary(35, x, zero); // maximum
                                 let x = self.binary(36, x, last); // minimum
                                 *slot = self.s.m.cast(c, Cast::FpToSi, x, i32t);
@@ -21941,6 +22030,26 @@ fn is_type_neutral_passthrough(u: &Inst, regs: &[Reg]) -> bool {
     }
 }
 
+/// Whether point samples of compute programs through an immediate sampler that rounds
+/// ([`point_rounds`]) read the texel the console's rounding gives: on NVIDIA, whose cards cut the
+/// scaled coordinate off, so that a texel named by its corner, `n * (1 / width)`, is often the one
+/// before it. On a card that rounds by itself the move would send coordinates up to 1/256 of a
+/// texel below an edge over it. `LARP_ROUND_POINT_SAMPLES=0|1` decides instead, for any card.
+fn round_point_samples() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_ROUND_POINT_SAMPLES.get() {
+        return on;
+    }
+    static ASKED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+    ASKED.get_or_init(|| said_on_or_off("LARP_ROUND_POINT_SAMPLES")).unwrap_or_else(host_nvidia)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests on this thread: override [`round_point_samples`].
+    pub(super) static TEST_ROUND_POINT_SAMPLES: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
 /// Whether the console's immediate sampler with words 0 and 2 (`SQ_IMG_SAMP_WORD0-3`) takes a
 /// point sample by rounding its scaled coordinate, from one level: its truncation bit (word 0,
 /// bit 27) clear, point magnification and minification (word 2, bits 20-23), and a point mip
@@ -22423,14 +22532,17 @@ mod visual_tests {
         assert!(!point_rounds(1 << 27, 0));
         assert!(!point_rounds(0, 1 << 20));
         assert!(!point_rounds(0, 2 << 26));
-        for enabled in [false, true] {
-            let _rule = enter_lowering(Lowering { rounded_points: enabled, ..Lowering::default() });
+        for (listed, general) in [(false, false), (true, false), (false, true), (true, true)] {
+            let enabled = listed || general;
+            let before = TEST_ROUND_POINT_SAMPLES.replace(Some(general));
+            let _rule = enter_lowering(Lowering { rounded_points: listed, ..Lowering::default() });
             let mut body: Vec<_> = (12..16).map(|s| s_mov_b32(s, 128)).collect();
             body.extend([
                 0x3c << 26 | 0x24 << 18 | 1 << 8 | 1 << 3, // image_sample_l, 2D
                 3 << 21 | 4 << 16 | 1,
             ]);
             let dxil = checked_dxil(&image_program(&body));
+            TEST_ROUND_POINT_SAMPLES.set(before);
             let mut step = false;
             dxil_records(&dxil, |block, code, ops| {
                 step |= (block, code) == (11, 6) && ops[0] == u64::from((1.0f32 / 512.0).to_bits());
@@ -22438,6 +22550,30 @@ mod visual_tests {
             assert_eq!(step, enabled);
             assert_eq!(dxil_names(&dxil).iter().any(|n| n == "dx.op.getDimensions"), enabled);
         }
+    }
+
+    /// A gather at a named level becomes four loads: only a sampler that repeats (0) or mirrors (1) takes remainders for their places, and only while
+    /// [`gather_address`] says so. Clamped (2) it is what it was.
+    #[test]
+    fn gathers_at_a_level_repeat_as_their_sampler_says() {
+        let made = |mode: u32, on: bool| {
+            let before = TEST_GATHER_ADDRESS.replace(Some(on));
+            let mut body = vec![s_mov_b32(12, 0xff), mode | mode << 3, s_mov_b32(13, 128), s_mov_b32(14, 128), s_mov_b32(15, 128)];
+            body.extend([
+                0x3c << 26 | 0x44 << 18 | 1 << 8 | 1 << 3, // image_gather4_l, 2D
+                3 << 21 | 4 << 16 | 1,
+            ]);
+            let dxil = checked_dxil(&image_program(&body));
+            TEST_GATHER_ADDRESS.set(before);
+            assert!(dxil_names(&dxil).iter().any(|n| n == "dx.op.textureLoad.f32"));
+            dxil
+        };
+        assert_eq!(made(2, true), made(2, false));
+        for mode in [0, 1] {
+            // (The sampler itself is in the program, so none of these is `clamped`.)
+            assert_ne!(made(mode, true), made(mode, false), "{mode}");
+        }
+        assert_ne!(made(0, true), made(1, true));
     }
 
     /// A `by_hash::CUBE_ARRAYS` sample of the console's 2D array dimension lowers to a valid

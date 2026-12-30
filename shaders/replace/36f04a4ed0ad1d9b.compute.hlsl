@@ -65,16 +65,18 @@
 // ends the walk it ends the query (Abort()) with the committed state as it stands and leaves. The code after X gets
 // what the console's walk leaves it, where the translation gave it 0 (emit/sites.rs, Meaning::Zero): the cap flag,
 // all ones at the cap and else 0, and the count. A pass of the console's walk is a node visit and a pass of the
-// loop a candidate, and a ray has at most as many candidates as node visits: the host's stop never ends a ray the
-// console would not have ended, and it may let one go on that the console would have ended. Per site:
+// loop a candidate, and a ray has at most as many candidates as node visits: but for site 4, the host's stop never ends
+// a ray the console would not have ended, and it may let one go on that the console would have ended. Per site:
 // - Site 1: the count past 0xfffe, a constant of the code, ends the walk (0x6d4-0x6dc) with the cap flag v39
 //   (site1_cap) all ones. The code after X takes the flag as a hit and gives the ray the nearest back face's result
 //   (0xf00-0xf80).
 // - Sites 2 and 3: the walk goes on while the count is below 0xffff, a constant of the code (2: 0x1418 counts,
 //   0x15dc compares; 3: 0x2020, 0x21e4), from 0 again at site 3 (0x2000). The count v25 (site23_count) is read
 //   after the pair: past 0xfffe, as a hit with the nearest back face's result (0x2a20-0x2a94).
-// - Site 4: the count reaching 0xffffffff, a constant of the code, ends the walk (0x3c14 counts, 0x3c1c compares);
-//   nothing after X reads the count.
+// - Site 4: the console ends the walk when the count reaches 0xffffffff, a constant of the code (0x3c14 counts,
+//   0x3c1c compares), which no ray reaches in the time a PC's driver allows. Here the count past 0xfffe ends it, as
+//   at site 1, so a ray with more candidates than that ends sooner than the console's. The walk has no cap flag and
+//   nothing after X reads the count: the ray keeps the nearest marked instance met before the stop, if any.
 //
 // The reading of the sites (the comments of the program's entry in emit/sites/table.rs):
 //
@@ -2897,10 +2899,10 @@ void comp_main()
                                 {
                                     break;
                                 }
-                                // The title's stop (console 0x3c14 counts, 0x3c1c compares): the count reaching
-                                // 0xffffffff ends the walk; nothing after it reads the count.
+                                // The title's stop (console 0x3c14 counts, 0x3c1c compares) is a count of 0xffffffff,
+                                // no end in practice: the other sites' end instead. Nothing after it reads the count.
                                 site4_count = site4_count + 1u;
-                                if (site4_count == 4294967295u)
+                                if (site4_count > 65534u)
                                 {
                                     _3034.Abort();
                                     break;

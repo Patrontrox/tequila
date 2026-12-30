@@ -193,6 +193,8 @@ RayQuery<RAY_FLAG_NONE> q; q.TraceRayInline(scene, flags, mask, ray); ...
   the walk tests, with the walk's comparison (a dword the program loads from its constants, or a literal in
   its code), ends the query with `Abort()` there, and gives the code after it the count and the cap flag the
   walk leaves. Each file's header has its sites' caps and the console addresses of their compares.
+  A cap of 0xffffffff is no end in practice and can hold a dispatch longer than the driver allows: such a loop
+  ends past 0xfffe like the others, still with the title's cap flag, and the file's header says so.
 
 ### The hit triangle's positions
 

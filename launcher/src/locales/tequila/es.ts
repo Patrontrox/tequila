@@ -3762,4 +3762,6 @@ export default {
   "Debug variable LARP_JUNCTION_GUARD": "Con 0 quita la protección contra el cierre del juego cuando desaparece el cruce hacia el que iba un vehículo.",
   "Debug variable LARP_VEH_CONTACTS": "Con 0 quita la protección contra el cierre del juego cuando un vehículo se queda congelado mientras se calcula su física.",
   "Debug variable LARP_PC_RT_KEEP_WHOLE": "Las estructuras de ray tracing que se actualizan conservan su tamaño completo en vez de compactarse. En NVIDIA con Linux ya es así.",
+  "Debug variable LARP_ROUND_POINT_SAMPLES": "Con 0, las NVIDIA vuelven a leer a veces el píxel de al lado en resoluciones que no son potencia de dos. Con 1 la corrección se usa en cualquier tarjeta. Hay que volver a preparar los shaders.",
+  "Debug variable LARP_GATHER_ADDRESS": "Con 0, las texturas que se repiten vuelven a cortarse en el borde cuando se leen cuatro píxeles a la vez. Hay que volver a preparar los shaders.",
 } satisfies Record<string, string>

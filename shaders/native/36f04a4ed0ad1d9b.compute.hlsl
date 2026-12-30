@@ -2358,10 +2358,10 @@ void comp_main()
                             while (_3050)
                             {
                                 if (!_3034.Proceed()) break;
-                                // The title's stop (console 0x3c14 counts, 0x3c1c compares): the count reaching
-                                // 0xffffffff ends the walk; nothing after it reads the count.
+                                // The title's stop (console 0x3c14 counts, 0x3c1c compares) is a count of 0xffffffff,
+                                // no end in practice: the other sites' end instead. Nothing after it reads the count.
                                 site4_count = site4_count + 1u;
-                                if (site4_count == 4294967295u)
+                                if (site4_count > 65534u)
                                 {
                                     _3034.Abort();
                                     break;

@@ -23,13 +23,15 @@
 // ends the walk it ends the query (Abort()) with the committed state as it stands and leaves. The code after X gets
 // what the console's walk leaves it, where the translation gave it 0 (emit/sites.rs, Meaning::Zero): the cap flag,
 // all ones at the cap and else 0, and the count. A pass of the console's walk is a node visit and a pass of the
-// loop a candidate, and a ray has at most as many candidates as node visits: the host's stop never ends a ray the
-// console would not have ended, and it may let one go on that the console would have ended. Per site:
+// loop a candidate, and a ray has at most as many candidates as node visits: but for site 2, the host's stop never ends
+// a ray the console would not have ended, and it may let one go on that the console would have ended. Per site:
 // - Site 1: the count past 0xfffe, a constant of the code, ends the walk (0x6dc-0x6e4) with the cap flag v43
 //   (site1_cap) all ones. The code after X takes the flag as a hit and gives the ray the nearest back face's result
 //   (0x1044-0x10b0).
-// - Site 2: the count reaching 0xffffffff, a constant of the code, ends the walk (0x2214 counts, 0x221c compares);
-//   nothing after X reads the count.
+// - Site 2: the console ends the walk when the count reaches 0xffffffff, a constant of the code (0x2214 counts,
+//   0x221c compares), which no ray reaches in the time a PC's driver allows. Here the count past 0xfffe ends it, as
+//   at site 1, so a ray with more candidates than that ends sooner than the console's. The walk has no cap flag and
+//   nothing after X reads the count: the ray keeps the nearest marked instance met before the stop, if any.
 //
 // The reading of the sites:
 //
@@ -1427,10 +1429,10 @@ void comp_main()
                             {
                                 break;
                             }
-                            // The title's stop (console 0x2214 counts, 0x221c compares): the count reaching 0xffffffff
-                            // ends the walk; nothing after it reads the count.
+                            // The title's stop (console 0x2214 counts, 0x221c compares) is a count of 0xffffffff,
+                            // no end in practice: the other sites' end instead. Nothing after it reads the count.
                             site2_count = site2_count + 1u;
-                            if (site2_count == 4294967295u)
+                            if (site2_count > 65534u)
                             {
                                 _2265.Abort();
                                 break;

@@ -75,8 +75,8 @@
 // ends the walk it ends the query (Abort()) with the committed state as it stands and leaves. The code after X gets
 // what the console's walk leaves it, where the translation gave it 0 (emit/sites.rs, Meaning::Zero): the cap flag,
 // all ones at the cap and else 0, and the count. A pass of the console's walk is a node visit and a pass of the
-// loop a candidate, and a ray has at most as many candidates as node visits: the host's stop never ends a ray the
-// console would not have ended, and it may let one go on that the console would have ended. Per site:
+// loop a candidate, and a ray has at most as many candidates as node visits: but for site 7, the host's stop never ends
+// a ray the console would not have ended, and it may let one go on that the console would have ended. Per site:
 // - Sites 1, 2 and 3: the count past 0xfffe, a constant of the code, ends the walk (0xf3c-0xf44, 0x1cf4-0x1cfc,
 //   0x2c24-0x2c2c) with the cap flag (v45, v41, v47; site1_cap, site2_cap, site3_cap) all ones. The code after X
 //   takes the flag as a hit and gives the ray the nearest back face's result (0x18a4-0x1908, 0x2520-0x25a0,
@@ -85,8 +85,10 @@
 //   counts, 0x3b34 compares; 6: 0x5178, 0x533c; 5: 0x4570, 0x4734; 8: 0x84f0, 0x86b4), from 0 again at sites 6 and
 //   8 (0x454c, 0x5154). The count (v33 of sites 4 and 6, site46_count; v28 of 5 and 8, site58_count) is read after
 //   the pair: past 0xfffe, as a hit with the nearest back face's result (0x5b78-0x5bec, 0x8ef0-0x8f68).
-// - Site 7: the count reaching 0xffffffff, a constant of the code, ends the walk (0x720c-0x7214) with the cap flag
-//   v48 (site7_cap) all ones, which the code after X takes as a hit (0x77d8-0x77fc).
+// - Site 7: the console ends the walk when the count reaches 0xffffffff, a constant of the code (0x720c-0x7214), which
+//   no ray reaches in the time a PC's driver allows. Here the count past 0xfffe ends it, as at sites 1, 2 and 3, so a
+//   ray with more candidates than that ends sooner than the console's. The cap flag v48 (site7_cap) is all ones as
+//   the console leaves it, which the code after X takes as a hit (0x77d8-0x77fc).
 //
 // The reading of the sites (the comments of the program's entry in emit/sites/table.rs):
 //
@@ -7327,10 +7329,10 @@ void comp_main()
                             {
                                 break;
                             }
-                            // The title's stop (console 0x720c-0x7214): the count reaching 0xffffffff ends the walk
-                            // with the cap flag all ones.
+                            // The title's stop (console 0x720c-0x7214) is a count of 0xffffffff, no end in practice:
+                            // the other sites' end instead, with the title's cap flag, all ones.
                             site7_count = site7_count + 1u;
-                            if (site7_count == 4294967295u)
+                            if (site7_count > 65534u)
                             {
                                 _5707.Abort();
                                 site7_cap = 4294967295u;
