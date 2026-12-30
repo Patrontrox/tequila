@@ -150,6 +150,7 @@ mod title_view;
 #[allow(dead_code, reason = "what only the classic version asks for")]
 mod tupdate;
 mod water_order;
+mod water_step;
 mod weather;
 mod weathers;
 mod wide_clear;
@@ -355,6 +356,9 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         title_view::install(base);
         tupdate::install(base, image::BYTES, |at, old, new| larp_loader::patch(at, old, new));
     }
+    // (The waves of shallow water at one speed at any frame rate, on unless `LARP_WATER_STEP=game`.)
+    // SAFETY: by contract.
+    unsafe { water_step::install(base) };
     // (More of the kind, from Suspect Native and Darner: each compares its places first, and is left out where one of them differs.)
     event_pool::install(base);
     vehicle_lod_distances::install(base);
