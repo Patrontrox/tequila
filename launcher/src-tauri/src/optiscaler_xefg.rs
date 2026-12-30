@@ -1,9 +1,9 @@
-//! OptiScaler v10 + `dlssg-to-xefg` + Intel XeSS Multi-Frame Generation (2x–6x) for NVIDIA RTX 20/30 GPUs.
+//! OptiScaler v10 + `dlssg-to-xefg` + Intel XeSS Multi-Frame Generation (2x–6x) on NVIDIA, AMD, or Intel GPUs.
 //!
 //! Layout placed beside the target executable (`tequila.exe` for Classic, `native/tequila_native.exe` for Native):
 //!
 //! - `dxgi.dll` (copy of `OptiScaler.dll` — conflict-free with Tequila's `xinput1_4.dll` / `winmm.dll` / `dinput8.dll` / `version.dll` mod proxies)
-//! - `OptiScaler.ini` (configured with `FGInput=nvngxfg`, `FGNvngxReplacement=dlssg-to-xefg`, and `InterpolationCount = multiplier - 1`)
+//! - `OptiScaler.ini` (NVIDIA uses `FGInput=nvngxfg`; AMD/Intel use `FGInput=upscaler` and Streamline's `dlssg` output)
 //! - `OptiScaler\libxess_fg.dll` & `OptiScaler\libxell.dll` (reused from Tequila's existing `xess` runtime)
 //! - `OptiScaler\custom\dlssg-to-xefg\dlssg\dlssg_to_xefg_intel_is_better.dll` (from `FakeMichau/dlssg-to-xefg`)
 //! - `OptiScaler\.tequila-optiscaler-xefg.txt` (ownership marker listing every file Tequila wrote)
@@ -30,10 +30,27 @@ pub const XESS_FILES: [&str; 2] = ["libxess_fg.dll", "libxell.dll"];
 pub const OPTI_DLL_NAME: &str = "OptiScaler.dll";
 pub const PLUGIN_DLL_NAME: &str = "dlssg_to_xefg_intel_is_better.dll";
 pub const PLUGIN_REL: &str = "OptiScaler/custom/dlssg-to-xefg/dlssg/dlssg_to_xefg_intel_is_better.dll";
+pub const STREAMLINE_FILES: [&str; 6] = ["sl.interposer.dll", "sl.common.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll", "nvngx_dlssg.dll"];
 
 pub const MIN_MULTIPLIER: u32 = 2;
 pub const MAX_MULTIPLIER: u32 = 6;
 pub const DEFAULT_MULTIPLIER: u32 = 2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Route {
+    /// The game's native DLSS FG request is the input. This also supports NVIDIA RTX 20/30 through MFG-Unlocker.
+    NvidiaNative,
+    /// Use the upscaler as the input and Streamline DLSSG as the output for AMD and Intel GPUs.
+    CrossVendor,
+}
+
+pub const fn route_for_vendor(vendor_id: Option<u32>) -> Option<Route> {
+    match vendor_id {
+        Some(0x10de) => Some(Route::NvidiaNative),
+        Some(0x1002 | 0x8086) => Some(Route::CrossVendor),
+        _ => None,
+    }
+}
 
 /// Whether a multiplier is in the supported 2x–6x range.
 pub const fn valid_multiplier(multiplier: u32) -> bool {
@@ -46,6 +63,8 @@ pub struct Sources {
     pub optiscaler_dll: PathBuf,
     pub plugin_dll: PathBuf,
     pub xess_dir: PathBuf,
+    pub streamline_dir: Option<PathBuf>,
+    pub route: Route,
 }
 
 fn find_file(candidates: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
@@ -60,7 +79,7 @@ fn has_xess_pair(dir: &Path) -> bool {
 pub const OPTI_RUNTIME_FOLDER: &str = "optiscaler-runtime";
 
 /// Locates `OptiScaler.dll`, `dlssg_to_xefg_intel_is_better.dll`, and the `libxess_fg.dll` + `libxell.dll` pair.
-pub fn find_sources(root: &Path, game_dir: &Path) -> Option<Sources> {
+pub fn find_sources(root: &Path, game_dir: &Path, route: Route) -> Option<Sources> {
     let optiscaler_dll = find_file([
         root.join(OPTI_RUNTIME_FOLDER).join(OPTI_DLL_NAME),
         game_dir.join("bin").join(OPTI_RUNTIME_FOLDER).join(OPTI_DLL_NAME),
@@ -72,10 +91,22 @@ pub fn find_sources(root: &Path, game_dir: &Path) -> Option<Sources> {
     let xess_dir = [root.join("xess"), game_dir.join("bin").join("xess")]
         .into_iter()
         .find(|dir| has_xess_pair(dir))?;
+    let streamline_dir = if route == Route::CrossVendor {
+        [root.join("streamline"), game_dir.join("bin").join("streamline")]
+            .into_iter()
+            .find(|dir| STREAMLINE_FILES.iter().all(|name| dir.join(name).is_file()))
+    } else {
+        None
+    };
+    if route == Route::CrossVendor && streamline_dir.is_none() {
+        return None;
+    }
     Some(Sources {
         optiscaler_dll,
         plugin_dll,
         xess_dir,
+        streamline_dir,
+        route,
     })
 }
 
@@ -97,23 +128,27 @@ pub fn dlss_rel_path(target_dir: &Path) -> &'static str {
 /// Generates `OptiScaler.ini` for OptiScaler v10 + `dlssg-to-xefg` at the requested multiplier (2x–6x).
 /// Points `NvngxDlssPath` / `NvngxFeaturePath` at Tequila's `dlss` folder so OptiScaler keeps DLSS SR + RR
 /// active instead of falling back to FSR 2.1.2 when `nvngx_dlss.dll` is not beside `dxgi.dll`.
-pub fn render_ini(multiplier: u32, dlss_rel: &str) -> String {
+pub fn render_ini(multiplier: u32, dlss_rel: &str, route: Route) -> String {
     let clamped = multiplier.clamp(MIN_MULTIPLIER, MAX_MULTIPLIER);
     let interp = clamped - 1;
+    let (upscaler, rr, input, output) = match route {
+        Route::NvidiaNative => ("dlss", "dlssd", "nvngxfg", "auto"),
+        Route::CrossVendor => ("xess", "auto", "upscaler", "dlssg"),
+    };
     [
-        "; Written by TEQUILA for OptiScaler + dlssg-to-xefg Multi-Frame Generation (RTX 20/30).",
+        "; Written by TEQUILA for OptiScaler + dlssg-to-xefg Multi-Frame Generation.",
         "; Turning this mode off in the launcher removes these files and restores the folder.",
         "[Upscalers]",
-        "Dx12Upscaler=dlss",
-        "RRUpscaler=dlssd",
+        &format!("Dx12Upscaler={upscaler}"),
+        &format!("RRUpscaler={rr}"),
         "",
         "[DLSS]",
         "Enabled=true",
         "",
         "[FrameGen]",
         "Enabled=true",
-        "FGInput=nvngxfg",
-        "FGOutput=auto",
+        &format!("FGInput={input}"),
+        &format!("FGOutput={output}"),
         "FGNvngxReplacement=dlssg-to-xefg",
         "",
         "[DLSSG]",
@@ -212,16 +247,23 @@ fn remove_if_exists(path: &Path) -> Result<()> {
 }
 
 /// Relative paths Tequila manages inside `target_dir`.
-const MANAGED_FILES: [&str; 5] = [
+const MANAGED_FILES: [&str; 11] = [
     PROXY_DLL,
     CONFIG_FILE,
     "OptiScaler/libxess_fg.dll",
     "OptiScaler/libxell.dll",
     PLUGIN_REL,
+    "OptiScaler/streamline/sl.interposer.dll",
+    "OptiScaler/streamline/sl.common.dll",
+    "OptiScaler/streamline/sl.dlss_g.dll",
+    "OptiScaler/streamline/sl.reflex.dll",
+    "OptiScaler/streamline/sl.pcl.dll",
+    "OptiScaler/streamline/nvngx_dlssg.dll",
 ];
 
 /// Empty subdirectories removed bottom-up on cleanup.
-const MANAGED_DIRS: [&str; 4] = [
+const MANAGED_DIRS: [&str; 5] = [
+    "OptiScaler/streamline",
     "OptiScaler/custom/dlssg-to-xefg/dlssg",
     "OptiScaler/custom/dlssg-to-xefg",
     "OptiScaler/custom",
@@ -254,6 +296,12 @@ pub fn install(target_dir: &Path, sources: &Sources, multiplier: u32) -> Result<
         XESS_FILES[0],
         XESS_FILES[1]
     );
+    if sources.route == Route::CrossVendor {
+        ensure!(
+            sources.streamline_dir.as_ref().is_some_and(|dir| STREAMLINE_FILES.iter().all(|name| dir.join(name).is_file())),
+            "Cross-vendor XeFG requires the complete NVIDIA Streamline runtime"
+        );
+    }
 
     let owned = read_marker(target_dir)?.unwrap_or_default();
     for rel in MANAGED_FILES {
@@ -282,7 +330,18 @@ pub fn install(target_dir: &Path, sources: &Sources, multiplier: u32) -> Result<
         }
     }
 
-    let ini = render_ini(multiplier, dlss_rel_path(target_dir));
+    if let Some(streamline_dir) = &sources.streamline_dir {
+        for name in STREAMLINE_FILES {
+            let rel = format!("OptiScaler/streamline/{name}");
+            let from = streamline_dir.join(name);
+            let to = target_dir.join(&rel);
+            if !same_file_bytes(&from, &to) {
+                atomic_write(&to, &fs::read(&from).with_context(|| format!("Reading {}", from.display()))?)?;
+            }
+        }
+    }
+
+    let ini = render_ini(multiplier, dlss_rel_path(target_dir), sources.route);
     let ini_path = target_dir.join(CONFIG_FILE);
     let current = fs::read_to_string(&ini_path).ok();
     if current.as_deref() != Some(ini.as_str()) {
@@ -360,6 +419,8 @@ mod tests {
                     optiscaler_dll,
                     plugin_dll,
                     xess_dir,
+                    streamline_dir: None,
+                    route: Route::NvidiaNative,
                 },
             }
         }
@@ -369,7 +430,7 @@ mod tests {
     fn render_ini_writes_expected_keys_for_2x_through_6x() {
         for mult in 2..=6u32 {
             let interp = mult - 1;
-            let ini = render_ini(mult, "..\\dlss");
+            let ini = render_ini(mult, "..\\dlss", Route::NvidiaNative);
             assert!(ini.contains("[Upscalers]\r\nDx12Upscaler=dlss\r\nRRUpscaler=dlssd\r\n"), "{ini}");
             assert!(ini.contains("[DLSS]\r\nEnabled=true\r\n"), "{ini}");
             assert!(ini.contains("[FrameGen]\r\nEnabled=true\r\nFGInput=nvngxfg\r\nFGOutput=auto\r\nFGNvngxReplacement=dlssg-to-xefg\r\n"), "{ini}");
@@ -383,14 +444,14 @@ mod tests {
             assert!(ini.contains("XeLLPath=.\\OptiScaler\\libxell.dll\r\n"), "{ini}");
         }
         // Out-of-range inputs clamp cleanly.
-        assert!(render_ini(1, ".\\dlss").contains("InterpolationCount=1\r\n"));
-        assert!(render_ini(9, ".\\dlss").contains("InterpolationCount=5\r\n"));
+        assert!(render_ini(1, ".\\dlss", Route::NvidiaNative).contains("InterpolationCount=1\r\n"));
+        assert!(render_ini(9, ".\\dlss", Route::NvidiaNative).contains("InterpolationCount=5\r\n"));
     }
 
     #[test]
     fn install_update_and_cleanup_are_fully_reversible() {
         let fx = Fixture::new();
-        assert_eq!(find_sources(&fx.root, &fx.root), Some(fx.sources.clone()));
+        assert_eq!(find_sources(&fx.root, &fx.root, Route::NvidiaNative), Some(fx.sources.clone()));
 
         install(&fx.target, &fx.sources, 3).unwrap();
         assert_eq!(fs::read(fx.target.join(PROXY_DLL)).unwrap(), b"optiscaler-v10");
@@ -450,6 +511,36 @@ mod tests {
     fn find_sources_requires_all_three_runtimes() {
         let fx = Fixture::new();
         fs::remove_file(fx.sources.xess_dir.join("libxell.dll")).unwrap();
-        assert_eq!(find_sources(&fx.root, &fx.root), None);
+        assert_eq!(find_sources(&fx.root, &fx.root, Route::NvidiaNative), None);
+    }
+
+    #[test]
+    fn cross_vendor_route_needs_and_installs_streamline_and_uses_upscaler_input() {
+        let fx = Fixture::new();
+        assert_eq!(route_for_vendor(Some(0x10de)), Some(Route::NvidiaNative));
+        assert_eq!(route_for_vendor(Some(0x1002)), Some(Route::CrossVendor));
+        assert_eq!(route_for_vendor(Some(0x8086)), Some(Route::CrossVendor));
+        assert_eq!(route_for_vendor(None), None);
+        assert_eq!(route_for_vendor(Some(0x1234)), None);
+        assert_eq!(find_sources(&fx.root, &fx.root, Route::CrossVendor), None, "no partial Streamline installs");
+
+        let streamline = fx.root.join("streamline");
+        fs::create_dir_all(&streamline).unwrap();
+        for name in STREAMLINE_FILES {
+            fs::write(streamline.join(name), name.as_bytes()).unwrap();
+        }
+        let sources = find_sources(&fx.root, &fx.root, Route::CrossVendor).unwrap();
+        assert_eq!(sources.streamline_dir.as_deref(), Some(streamline.as_path()));
+        assert_eq!(sources.route, Route::CrossVendor);
+        let ini = render_ini(4, "..\\dlss", Route::CrossVendor);
+        assert!(ini.contains("Dx12Upscaler=xess\r\nRRUpscaler=auto\r\n"), "{ini}");
+        assert!(ini.contains("FGInput=upscaler\r\nFGOutput=dlssg\r\nFGNvngxReplacement=dlssg-to-xefg\r\n"), "{ini}");
+        assert!(ini.contains("Dxgi=false\r\n"), "{ini}");
+        install(&fx.target, &sources, 4).unwrap();
+        for name in STREAMLINE_FILES {
+            assert_eq!(fs::read(fx.target.join("OptiScaler/streamline").join(name)).unwrap(), name.as_bytes());
+        }
+        cleanup(&fx.target).unwrap();
+        assert!(!fx.target.join("OptiScaler/streamline").exists());
     }
 }

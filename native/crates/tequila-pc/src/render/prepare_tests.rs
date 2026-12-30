@@ -18,12 +18,14 @@ fn as_many_compile_as_there_is_memory_for() {
 
 #[test]
 fn a_preparation_goes_by_our_own_programs_and_lists() {
-    let of = goes_by(b"a card", "0123:7");
+    let of = goes_by(b"a card", "0123:7", false);
     let has = |part: &[u8]| of.windows(part.len()).any(|w| w == part);
     assert!(of.starts_with(b"a card") && has(OFTEN) && has(created::MET) && has(b"0123:7"));
     assert!(has(&super::super::pack::ours().to_le_bytes()), "a version with other programs of its own prepares again");
     assert!(has(&super::super::renewed::named().to_le_bytes()), "and one with newer programs, or another choice of them");
     assert_eq!(has(b"static aniso 16"), super::super::samplers::programs_finer(), "other samplers in programs are other pipelines");
+    let listed = goes_by(b"a card", "0123:7", true);
+    assert!(listed.starts_with(&of) && listed.len() > of.len(), "shadows kept without their depth bias have other names");
 }
 
 #[test]
@@ -99,7 +101,7 @@ fn each_choice_of_the_players_has_a_marker_of_its_own() {
     std::fs::create_dir_all(&folder).unwrap();
     let (card, other) = ([7; compiled::HEAD], [8; compiled::HEAD]);
     let list = |card: [u8; compiled::HEAD], entries: usize| std::fs::write(folder.join(compiled::LIST), [&card[..], &vec![1; 48 * entries]].concat()).unwrap();
-    let plain = |program: &str, card: &[u8], seconds: &str| Ready::new(&folder, Path::new(program), &goes_by(card, seconds), &[]);
+    let plain = |program: &str, card: &[u8], seconds: &str| Ready::new(&folder, Path::new(program), &goes_by(card, seconds, false), &[]);
     let of = |card: [u8; compiled::HEAD], seconds: &str| plain("game.exe", &card, seconds).choices(seconds, card);
     let start = |ready: &Ready| {
         let state = ready.check();
@@ -444,17 +446,26 @@ fn mixed_compiler_jobs() {
         (1, 1, 0, Data::of(VERTEX).written(), vertex),
         (2, 3, 0, Data::of(COMPUTE).written(), compute),
     ]));
-    let drawn: Vec<_> = (1..=8).map(|mask| {
+    let mut drawn: Vec<_> = (1..=8).map(|mask| {
         let mut g = created::plain();
         g.depth_format = DXGI_FORMAT_D32_FLOAT;
         g.sample_mask = mask;
         g.topology = if mask % 2 == 0 { TOPOLOGY_RECTANGLES } else { D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE.0 };
         (Pipeline { compute: None, vertex: Some(1), mesh: None, pixel: None, form: 0, graphics: Some(g) }, false)
     }).collect();
+    // Each of them as three shadows, which differ in their depth bias alone: one more each to compile where the list sets that, three where it does not.
+    let shadows: Vec<_> = [0.5, 0.25, 0.125].iter().flat_map(|&clamp| drawn[..8].iter().cloned().map(move |(mut of, quad)| {
+        if let Some(g) = &mut of.graphics {
+            g.rasterizer.DepthBiasClamp = clamp;
+        }
+        (of, quad)
+    })).collect();
+    let all_made = 9 + if crate::render::list_bias::on(&gpu.device) { 8 } else { shadows.len() as u32 };
+    drawn.extend(shadows);
     let folder = test_folder("mixed-compile");
     let kept = Compiled::open(&folder, compiled::card(&gpu.device).unwrap()).unwrap();
     let pipelines = Pipelines::with(&gpu.device, pack.clone(), 0, Some(kept)).unwrap().finishing(None);
-    for expected in [9, 0] {
+    for expected in [all_made, 0] {
         let last = std::cell::Cell::new(Far::default());
         all(&pipelines, &pack, &[], drawn.clone(), 4, When::Before, None, &std::collections::HashMap::new(), &|far| { last.set(far); true }).unwrap();
         let far = last.get();

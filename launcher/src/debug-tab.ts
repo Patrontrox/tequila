@@ -103,7 +103,7 @@ export function createDebugTab(host: Host) {
     if (!box || !list) return
     const words = plain(query).replace(/=.*$/, '').trim().split(/\s+/).filter(Boolean)
     const found = list.filter(v => {
-      const hay = plain(`${v.name} ${v.about ?? ''} ${explained(v.name) ?? ''} ${ENGINES[v.in]}`)
+      const hay = plain(`${v.name} ${v.about ?? ''} ${explained(v.name) ?? ''} ${ENGINES[v.in]} ${t(ENGINES[v.in])}`)
       return words.every(word => hay.includes(word))
     })
     // What has the words in its name goes first.
@@ -117,16 +117,16 @@ export function createDebugTab(host: Host) {
           <div class="debug-var-info">
             <div class="debug-var-head">
               <code>${v.name}</code>
-              <span class="debug-engine" data-engine="${v.in}">${ENGINES[v.in]}</span>
+              <span class="debug-engine" data-engine="${v.in}">${esc(t(ENGINES[v.in]))}</span>
             </div>
-            <p class="setting-desc"${about ? ' data-no-i18n' : ''}>${esc(about ?? 'No description in the source.')}</p>
+            <p class="setting-desc"${about ? ' data-no-i18n' : ''}>${esc(about ?? t('No description in the source.'))}</p>
           </div>
-          <button type="button" class="btn sm" data-action="debug-add" data-debug-name="${v.name}" aria-label="Add ${v.name}">Add</button>
+          <button type="button" class="btn sm" data-action="debug-add" data-debug-name="${v.name}" aria-label="${esc(t('Add {0}', v.name))}">${esc(t('Add'))}</button>
         </div>`
       },
     )
     const more = found.length - rows.length
-    box.innerHTML = rows.join('') + (more > 0 ? `<p class="debug-more">${more} more: search to find them.</p>` : '') || '<div class="empty-state">No variable matches.</div>'
+    box.innerHTML = rows.join('') + (more > 0 ? `<p class="debug-more">${esc(t('{0} more: search to find them.', more))}</p>` : '') || `<div class="empty-state">${esc(t('No variable matches.'))}</div>`
   }
 
   async function check(): Promise<void> {

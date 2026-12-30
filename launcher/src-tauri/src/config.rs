@@ -194,6 +194,8 @@ pub struct LaunchOptions {
     pub mfg_unlocker: PathBuf,
     /// The MFG Unlocker makes its pictures with Intel's XeSS ("XeMFG standalone", `xemfg.rs`). Off by default.
     pub xemfg_standalone: bool,
+    /// The `3x` or `4x` of Frame Generation that the launcher holds at 2x while XeMFG is on, for the time after it.
+    pub fg_before_xemfg: String,
     /// OptiScaler v10 + `dlssg-to-xefg` + Intel XeSS Multi-Frame Generation (2x–6x) for RTX 20/30 (`optiscaler_xefg.rs`).
     /// Mutually exclusive with MFG-Unlocker and XeMFG standalone. Off by default.
     pub optiscaler_xefg: bool,
@@ -361,6 +363,7 @@ impl Default for LaunchOptions {
             use_mfg_unlocker: true,
             mfg_unlocker: PathBuf::new(),
             xemfg_standalone: false,
+            fg_before_xemfg: String::new(),
             optiscaler_xefg: false,
             optiscaler_xefg_multiplier: crate::optiscaler_xefg::DEFAULT_MULTIPLIER,
             fg_camera: FG_CAMERA_REAL.into(),
@@ -1603,14 +1606,17 @@ mod tests {
     fn frame_generation_stays_as_it_was_until_xess_is_chosen() {
         let old: Config = serde_json::from_str(r#"{"launch":{"dlssInt8":"m-int8","useMfgUnlocker":true}}"#).unwrap();
         assert_eq!((old.launch.dlss_int8_fg_engine.as_str(), old.launch.xemfg_standalone), (FG_ENGINE_DLSS, false));
+        assert_eq!(old.launch.fg_before_xemfg, "");
         let mut config = Config::default();
         assert_eq!((config.launch.dlss_int8_fg_engine.as_str(), config.launch.xemfg_standalone), (FG_ENGINE_DLSS, false));
 
         config.launch.dlss_int8_fg_engine = FG_ENGINE_XESS.into();
         config.launch.xemfg_standalone = true;
+        config.launch.fg_before_xemfg = "4x".into();
         config.validate().unwrap();
         let json = serde_json::to_string(&config).unwrap();
         assert!(json.contains(r#""dlssInt8FgEngine":"xess""#) && json.contains(r#""xemfgStandalone":true"#), "{json}");
+        assert_eq!(serde_json::from_str::<Config>(&json).unwrap().launch.fg_before_xemfg, "4x");
         assert_eq!(serde_json::from_str::<Config>(&json).unwrap(), config);
 
         config.launch.dlss_int8_fg_engine = "fsr".into();

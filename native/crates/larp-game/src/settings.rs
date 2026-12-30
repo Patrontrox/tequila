@@ -115,6 +115,8 @@ pub enum Target {
     FirstPerson,
     /// Horizontal field of view in whole degrees at 16:9. Default leaves the camera alone.
     FirstPersonFov,
+    /// The same for the camera behind the player, on foot and in vehicles.
+    ThirdPersonFov,
     /// One of the title's screen effects ([`ScreenEffect`]): 0 left out, 1 kept (the
     /// title's own look).
     ScreenEffect(ScreenEffect),
@@ -285,7 +287,7 @@ impl Target {
             Target::TextureDetail => Some("full"),
             Target::FullReflections => Some("off"),
             Target::FirstPerson => Some("off"),
-            Target::FirstPersonFov => Some("game"),
+            Target::FirstPersonFov | Target::ThirdPersonFov => Some("game"),
             Target::ScreenEffect(_) => Some("on"),
             Target::Darkening => Some("custom"),
             Target::Light(of) => Some(of.usual()),
@@ -348,6 +350,7 @@ impl Target {
             | Target::FullReflections
             | Target::FirstPerson
             | Target::FirstPersonFov
+            | Target::ThirdPersonFov
             | Target::ScreenEffect(_)
             | Target::Darkening
             | Target::Light(_)
@@ -669,6 +672,8 @@ scene_levels!(
 );
 
 const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
+/// Depth of field: also in cutscenes alone. (Off stays first and on last, as in a switch.)
+const DEPTH_OF_FIELD: &[Choice] = &[c("off", 0.0), c("cutscenes", 2.0), c("on", 1.0)];
 /// Ray Reconstruction that is never paused for low memory (`LARP_RR_FORCE=1`).
 pub const RR_FORCE: &str = "force on";
 /// Neural Rendering (DLSS 5) that skips VRAM, guardrail and backoff pauses (`LARP_NR_FORCE=1`).
@@ -906,7 +911,7 @@ pub fn anothers_value(key: &str, value: &str) -> bool {
 }
 
 /// So many of [`SETTINGS`], the first ones, are Tequila's; those after them only this way to run the game has.
-pub const TEQUILAS: usize = 155;
+pub const TEQUILAS: usize = 156;
 
 /// Every option, in the order of the file and the menu. Left out of the
 /// title's graphics, advanced graphics and video parts: what the layer's
@@ -1332,9 +1337,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "depth_of_field",
         page: Page::Picture,
         label: "Depth of field",
-        about: "Off: no blur, everything stays in focus.",
+        about: "Off: no blur. Cutscenes: blur only while a cutscene plays.",
         target: Target::ScreenEffect(ScreenEffect::DepthOfField),
-        choices: SWITCH,
+        choices: DEPTH_OF_FIELD,
         when: When::Now,
         env: Some("LARP_DEPTH_OF_FIELD"),
     },
@@ -1354,6 +1359,21 @@ pub const SETTINGS: &[Setting] = &[
         label: "First-person FOV",
         about: "Base horizontal field of view at 16:9. Zoom still works.",
         target: Target::FirstPersonFov,
+        choices: numbers![
+            70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
+            80, 81, 82, 83, 84, 85, 86, 87, 88, 89,
+            90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
+            100, 101, 102, 103, 104, 105, 106, 107, 108, 109,
+            110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120,
+        ],
+        when: When::Now,
+        env: None,
+    },    Setting {
+        key: "third_person_fov",
+        page: Page::Picture,
+        label: "Third-person FOV",
+        about: "Horizontal view at 16:9, on foot and in vehicles. 84 is about the game's own. Zoom still works.",
+        target: Target::ThirdPersonFov,
         choices: numbers![
             70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
             80, 81, 82, 83, 84, 85, 86, 87, 88, 89,
@@ -2519,7 +2539,12 @@ mod tests {
             assert_eq!(ours.target.layer_default(), theirs.target.layer_default(), "{key}");
             assert_eq!(ours.target.in_block(), theirs.target.in_block(), "{key}");
             let values: Vec<_> = theirs.choices.iter().map(|c| (c.text, c.value)).collect();
-            assert_eq!(ours.choices.iter().map(|c| (c.text, c.value)).collect::<Vec<_>>(), values, "{key}");
+            // Only this engine can tell when a cutscene plays: one value more between the two, which stay theirs.
+            let mut mine: Vec<_> = ours.choices.iter().map(|c| (c.text, c.value)).collect();
+            if key == "depth_of_field" {
+                assert_eq!(mine.remove(1), ("cutscenes", 2.0));
+            }
+            assert_eq!(mine, values, "{key}");
             if live.contains(&key) {
                 assert_eq!(ours.when, When::Now, "{key}");
             } else {
@@ -2584,7 +2609,7 @@ mod tests {
             let s = SETTINGS.iter().find(|s| s.key == key).expect(key);
             assert!(matches!(s.target, Target::ScreenEffect(_)), "{key}");
             assert_eq!(s.page, Page::Picture, "{key}");
-            assert_eq!(s.choices, SWITCH, "{key}");
+            assert_eq!(s.choices, if key == "depth_of_field" { DEPTH_OF_FIELD } else { SWITCH }, "{key}");
             assert_eq!(s.target.layer_default(), Some("on"), "{key}");
             assert!(!s.target.in_block(), "{key}");
             assert!(!s.at_launch(), "{key}");

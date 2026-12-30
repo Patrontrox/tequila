@@ -422,7 +422,10 @@ fn xemfg_parts(root: &Path, game_dir: &Path, launch: &config::LaunchOptions, set
         return None;
     }
     let unlocker = find_mfg_unlocker(root, game_dir, launch).ok()??;
-    let xess = xemfg::source(&unlocker, [root.join("xess"), game_dir.join("bin").join("xess")])?;
+    let xess = xemfg::source(
+        &unlocker,
+        [root.join("xess"), game_dir.join("bin").join("xess"), root.join("native"), game_dir.join("bin")],
+    )?;
     Some((unlocker, xess))
 }
 
@@ -448,7 +451,7 @@ pub fn renew_xemfg_pair(root: &Path, config: &Config) {
 /// When enabled, installs/updates the active engine directory (Classic `root` or Native `native/`), cleans the
 /// inactive directory, and cleans any Tequila-marked MFG-Unlocker XeMFG files. When disabled, removes all
 /// Tequila-marked OptiScaler files from both directories. Returns a human-readable warning on failure.
-pub fn sync_optiscaler_xefg(root: &Path, config: &Config) -> Option<String> {
+pub fn sync_optiscaler_xefg(root: &Path, config: &Config, vendor_id: Option<u32>) -> Option<String> {
     let native_dir = native::folder(&config.paths.larp_exe).filter(|dir| dir.is_dir());
     let (active_dir, inactive_dir) = if native::chosen(config) {
         (native_dir.as_deref().unwrap_or(root), native_dir.as_ref().map(|_| root))
@@ -469,9 +472,12 @@ pub fn sync_optiscaler_xefg(root: &Path, config: &Config) -> Option<String> {
     {
         eprintln!("OptiScaler XeFG cleanup ({}): {error:#}", other.display());
     }
-    let Some(sources) = optiscaler_xefg::find_sources(root, &config.paths.game_dir) else {
+    let Some(route) = optiscaler_xefg::route_for_vendor(vendor_id) else {
+        return Some("OptiScaler XeFG was not activated because the GPU vendor is unsupported or unknown; the launcher will start without its override.".to_owned());
+    };
+    let Some(sources) = optiscaler_xefg::find_sources(root, &config.paths.game_dir, route) else {
         return Some(
-            "OptiScaler + dlssg-to-xefg MFG is enabled, but one or more runtimes are missing (install OptiScaler, dlssg-to-xefg, and Intel XeSS)."
+            "OptiScaler + dlssg-to-xefg MFG is enabled, but one or more runtimes are missing (install OptiScaler, dlssg-to-xefg, Intel XeSS, and for AMD/Intel the complete Streamline runtime)."
                 .to_owned(),
         );
     };
@@ -490,6 +496,8 @@ pub struct MfgStatus {
     pub path: Option<PathBuf>,
     /// NVIDIA Streamline is there, without which a start does not get the file.
     pub streamline: bool,
+    /// Both XeSS frame-generation runtime files are available to the unlocker.
+    pub xess_pair: bool,
 }
 
 /// The same places a start looks in ([`resolve_mfg_unlocker`]), whether the option is on or not.
@@ -497,7 +505,16 @@ pub fn mfg_status(config: &Config) -> MfgStatus {
     let Ok(root) = runtime_dir(&config.paths.larp_exe) else { return MfgStatus::default() };
     let game_dir = &config.paths.game_dir;
     let path = find_mfg_unlocker(&root, game_dir, &config.launch).unwrap_or_default();
-    MfgStatus { found: path.is_some(), path, streamline: streamline_dir(&root, game_dir).is_some() }
+    let xess_pair = path
+        .as_deref()
+        .and_then(|unlocker| {
+            xemfg::source(
+                unlocker,
+                [root.join("xess"), game_dir.join("bin").join("xess"), root.join("native"), game_dir.join("bin")],
+            )
+        })
+        .is_some();
+    MfgStatus { found: path.is_some(), path, streamline: streamline_dir(&root, game_dir).is_some(), xess_pair }
 }
 
 /// The MFG Unlocker's settings.
@@ -1101,26 +1118,37 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if launch.optiscaler_xefg {
         // Strict mutual exclusion: OptiScaler + dlssg-to-xefg completely suppresses MFG-Unlocker and XeMFG standalone.
         if kind == Kind::Play {
-            if !dry_run {
+            let optiscaler_ready = if dry_run {
+                optiscaler_xefg::route_for_vendor(crate::hardware::detect().vendor_id)
+                    .and_then(|route| optiscaler_xefg::find_sources(root, &paths.game_dir, route))
+                    .is_some()
+            } else {
                 clean_xemfg();
-                if let Some(warning) = sync_optiscaler_xefg(root, config) {
-                    eprintln!("OptiScaler XeFG: {warning}");
+                match sync_optiscaler_xefg(root, config, crate::hardware::detect().vendor_id) {
+                    Some(warning) => {
+                        eprintln!("OptiScaler XeFG: {warning}");
+                        false
+                    }
+                    None => true,
                 }
-            }
-            child
-                .env("LARP_OPTISCALER_XEFG", "1")
-                .env(
+            };
+            if optiscaler_ready {
+                child.env("LARP_OPTISCALER_XEFG", "1").env(
                     "LARP_OPTISCALER_XEFG_MULT",
                     launch
                         .optiscaler_xefg_multiplier
                         .clamp(optiscaler_xefg::MIN_MULTIPLIER, optiscaler_xefg::MAX_MULTIPLIER)
                         .to_string(),
                 );
+                if native::chosen(config) {
+                    child.env("LARP_NATIVE_STREAMLINE", "0");
+                }
+            }
         }
     } else {
         if kind == Kind::Play
             && !dry_run
-            && let Some(warning) = sync_optiscaler_xefg(root, config)
+            && let Some(warning) = sync_optiscaler_xefg(root, config, crate::hardware::detect().vendor_id)
         {
             eprintln!("OptiScaler XeFG cleanup: {warning}");
         }
@@ -1166,9 +1194,15 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             clean_xemfg();
         }
     }
-    if launch.resolution != DEFAULT {
+    // (The variable would win over a Resolution chosen in the game's menu, which settings.ini keeps: Auto leaves that one alone.)
+    let in_file = paths.data_dir.is_absolute() && crate::settings::chosen_resolution(&paths.data_dir).is_ok_and(|size| size.is_some());
+    let auto = crate::hardware::auto_size(launch, crate::hardware::current_display(launch)).filter(|_| !in_file);
+    if let Some(size) = auto.as_ref().or(Some(&launch.resolution)).filter(|size| *size != DEFAULT) {
         let resolution = SETTINGS.iter().find(|def| def.key == "resolution").unwrap();
-        child.env(resolution.env.unwrap(), &launch.resolution);
+        child.env(resolution.env.unwrap(), size);
+    }
+    if let Some(size) = &auto {
+        eprintln!("launcher: Resolution Auto: {size}, the largest of the game's own sizes that fits the screen");
     }
     if launch.dlss_preset != DEFAULT {
         child.env("LARP_DLSS_PRESET", &launch.dlss_preset);
@@ -1192,6 +1226,13 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         .env("LARP_MIP_BIAS", launch.mip_bias_value());
     if launch.rr_force {
         child.env("LARP_RR_FORCE", "1");
+    }
+    // The classic engine reads only the named upscaler modes from settings.ini: a render scale between them is its variable's.
+    // (The native one reads it from the file, where its menu can still pick another.)
+    if !native::chosen(config)
+        && let Some(scale) = saved_settings.get("upscaler_mode").filter(|mode| crate::settings::custom_scale(mode).is_some())
+    {
+        child.env("LARP_UPSCALER_SCALE", scale);
     }
     // Off is not "0": the native engine leaves out what a Resolution the game does not list (3440x1440) needs then, which
     // the classic one has whatever this says.
@@ -1877,7 +1918,8 @@ impl Runner {
         let no_xemfg = kind == Kind::Play && !config.launch.optiscaler_xefg && config.launch.xemfg_standalone && !first.get_envs().any(|(key, value)| key == "LARP_XEMFG" && value.is_some());
         let optiscaler_missing = kind == Kind::Play
             && config.launch.optiscaler_xefg
-            && optiscaler_xefg::find_sources(&root, &config.paths.game_dir).is_none();
+            && optiscaler_xefg::route_for_vendor(crate::hardware::detect().vendor_id)
+                .is_none_or(|route| optiscaler_xefg::find_sources(&root, &config.paths.game_dir, route).is_none());
         let own_int8 = (kind == Kind::Play)
             .then(|| {
                 let native = native::folder(&config.paths.larp_exe).filter(|_| native::chosen(&config));
@@ -3375,6 +3417,34 @@ mod tests {
     }
 
     #[test]
+    fn optiscaler_xefg_missing_cross_vendor_stack_does_not_install_an_override() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        let game = temp.path().join("game");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&game).unwrap();
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("tequila.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        config.launch.optiscaler_xefg = true;
+        config.launch.engine = config::ENGINE_CLASSIC.into();
+
+        let warning = sync_optiscaler_xefg(&root, &config, Some(0x1002)).unwrap();
+        assert!(warning.contains("complete Streamline runtime"));
+        assert!(!root.join(optiscaler_xefg::PROXY_DLL).exists());
+        assert!(sync_optiscaler_xefg(&root, &config, None)
+            .unwrap()
+            .contains("vendor is unsupported or unknown"));
+    }
+
+    #[test]
     fn optiscaler_xefg_suppresses_mfg_unlocker_and_reverses_cleanly() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("launcher");
@@ -3484,6 +3554,40 @@ mod tests {
         assert!(!pair.exists());
         assert!(!fs::read_to_string(&root_json).unwrap().contains("\"xemfgStandalone\":1"));
         assert!(!fs::read_to_string(&native_json).unwrap().contains("\"xemfgStandalone\":1"));
+    }
+
+    #[test]
+    fn xemfg_finds_pair_beside_native_exe_on_upgrade_layouts() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("tequila-test-082-rc2");
+        let native_dir = root.join("native");
+        let game = temp.path().join("game");
+        fs::create_dir_all(&native_dir).unwrap();
+        fs::create_dir_all(root.join("mfg")).unwrap();
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        fs::write(root.join("tequila.exe"), b"launcher").unwrap();
+        fs::write(root.join("mfg").join("MFGUnlocker.dll"), b"unlocker").unwrap();
+        fs::write(native_dir.join("libxess_fg.dll"), b"native fg").unwrap();
+        fs::write(native_dir.join("libxell.dll"), b"native xell").unwrap();
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("tequila.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        config.launch.engine = config::ENGINE_NATIVE.into();
+        config.launch.xemfg_standalone = true;
+        let child = prepare_command(&config, &root, Kind::Play).unwrap();
+        assert!(child.get_envs().any(|(key, value)| key == "LARP_XEMFG" && value == Some(std::ffi::OsStr::new("1"))));
+        let pair = root.join("mfg").join("RTXMFG-XeSS");
+        assert_eq!(fs::read(pair.join("libxess_fg.dll")).unwrap(), b"native fg");
+        assert_eq!(fs::read(pair.join("libxell.dll")).unwrap(), b"native xell");
+        assert!(mfg_status(&config).xess_pair);
     }
 
     #[test]
@@ -3869,7 +3973,14 @@ mod tests {
 
         let shipped = root.join("mfg").join("MFGUnlocker.dll");
         fs::write(&shipped, b"dll").unwrap();
-        assert_eq!(mfg_status(&config), MfgStatus { found: true, path: Some(shipped), streamline: false });
+        assert_eq!(mfg_status(&config), MfgStatus { found: true, path: Some(shipped.clone()), streamline: false, xess_pair: false });
+        let native = root.join("native");
+        fs::create_dir_all(&native).unwrap();
+        fs::write(native.join("libxess_fg.dll"), b"fg").unwrap();
+        fs::write(native.join("libxell.dll"), b"xell").unwrap();
+        assert!(mfg_status(&config).xess_pair, "Native-adjacent upgrade layout is discoverable");
+        let source = xemfg::source(&shipped, [root.join("xess"), game.join("bin").join("xess"), native.clone(), game.join("bin")]);
+        assert_eq!(source, Some(native));
         fs::write(root.join("streamline").join("sl.interposer.dll"), b"dll").unwrap();
         // (Whether it is switched on is the page's to say.)
         config.launch.use_mfg_unlocker = false;
@@ -3877,7 +3988,7 @@ mod tests {
 
         let own = temp.path().join("own.dll");
         config.launch.mfg_unlocker = own.clone();
-        assert_eq!(mfg_status(&config), MfgStatus { found: false, path: None, streamline: true });
+        assert_eq!(mfg_status(&config), MfgStatus { found: false, path: None, streamline: true, xess_pair: false });
         fs::write(&own, b"dll").unwrap();
         assert_eq!(mfg_status(&config).path, Some(own));
     }
@@ -3964,6 +4075,10 @@ mod tests {
             assert!(literals.iter().any(|k| k == key), "{key} not found in prepare_command");
         }
         for key in &literals {
+            // (A switch of the Debug tab too: only OptiScaler's frame generation needs it off, and says so itself.)
+            if key == "LARP_NATIVE_STREAMLINE" {
+                continue;
+            }
             assert!(is_managed_larp_env(key), "{key} is set by prepare_command but not managed");
         }
         for def in SETTINGS {
@@ -4243,6 +4358,34 @@ mod tests {
                 assert!(text.lines().any(|line| line == format!("upscaler_mode = {mode}")), "{engine} {console}: {text}");
             }
         }
+    }
+
+    #[test]
+    fn a_custom_render_scale_reaches_both_engines() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        shader_fixture(&root);
+        let game = temp.path().join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("tequila.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        crate::settings::save(&config.paths.data_dir, &Values::from([("upscaler_mode".into(), "0.75".into())])).unwrap();
+        for (engine, variable) in [(config::ENGINE_NATIVE, None), (config::ENGINE_CLASSIC, Some("0.75"))] {
+            config.launch.engine = engine.into();
+            let child = prepare_command(&config, &root, Kind::Play).unwrap();
+            let set = child.get_envs().find(|(key, _)| key.eq_ignore_ascii_case("LARP_UPSCALER_SCALE")).and_then(|(_, value)| value);
+            assert_eq!(set.and_then(|value| value.to_str()), variable, "{engine}");
+        }
+        assert_eq!(crate::settings::load(&config.paths.data_dir).unwrap()["upscaler_mode"], "0.75");
     }
 
     #[test]

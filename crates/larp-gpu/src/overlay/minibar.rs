@@ -146,7 +146,7 @@ fn items(snap: &PerfSnapshot, detail: bool) -> Items {
     if let Some(vram) = snap.vram.as_ref().filter(|v| v.used_bytes > 0 || v.budget_bytes > 0) {
         let value = match vram.budget_bytes {
             0 => draw_text!("{:.1}G", gb(vram.used_bytes)),
-            budget => draw_text!("{:.1}/{:.0}G", gb(vram.used_bytes), gb(budget)),
+            budget => draw_text!("{:.1}/{:.1}G", gb(vram.used_bytes), gb(budget)),
         };
         out.push(Item { label: "VRAM", value, least: "0.0G", tone: full(tag == Some("VRAM FULL")), spare: 0 });
     }
@@ -268,8 +268,8 @@ mod tests {
 
     #[test]
     fn it_says_the_essentials_in_one_row() {
-        assert_eq!(said(&snapshot(), true), "FPS 60 | FG 118 | 16.7 ms | 1% 50 | GPU 97% | CPU 55% | VRAM 8.4/16G | RAM 9.4G");
-        assert_eq!(said(&snapshot(), false), "FPS 60 | FG 118 | GPU 97% | CPU 55% | VRAM 8.4/16G");
+        assert_eq!(said(&snapshot(), true), "FPS 60 | FG 118 | 16.7 ms | 1% 50 | GPU 97% | CPU 55% | VRAM 8.4/16.0G | RAM 9.4G");
+        assert_eq!(said(&snapshot(), false), "FPS 60 | FG 118 | GPU 97% | CPU 55% | VRAM 8.4/16.0G");
         let warm = PerfSnapshot { gpu_temp_c: Some(64), fg_shown_fps: None, ..snapshot() };
         assert!(said(&warm, true).starts_with("FPS 60 | 16.7 ms | 1% 50 | GPU 97% 64\u{00B0} | CPU"));
     }

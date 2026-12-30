@@ -47,6 +47,8 @@ use crate::d3d::err;
 #[path = "commands.rs"]
 mod commands;
 use commands::{Batch, Landings, Options};
+#[path = "submit_warm_eh.rs"]
+mod warm;
 
 /// The engine's queues: the one for graphics, four for dispatches alone.
 pub(crate) const QUEUES: usize = 5;
@@ -477,6 +479,8 @@ pub(crate) struct Submission {
     across_lists: bool,
     options: Options,
     defer_fences: bool,
+    /// Every call that hands lists over goes through this.
+    watch: warm::Watch,
     pub(crate) counts: Counts,
 }
 
@@ -536,6 +540,7 @@ impl Submission {
             across_lists: coalesce && super::dlss_inputs::says("LARP_PC_SUBMIT_COALESCE"),
             options: Options::new(),
             defer_fences: super::dlss_inputs::says("LARP_PC_SUBMIT_DEFER_FENCES"),
+            watch: warm::Watch::new(),
             counts: Counts::default(),
         })
     }
@@ -875,9 +880,14 @@ impl Submission {
             g.group.push(Some(list.take(open.list)));
             g.ahead.ran.push((open.number, open.marks));
         }
-        let _ = self.mapper.before(&card.queue);
+        let held = self.watch.on().then(slow::Held::now);
         // SAFETY: closed graphics lists kept until this signal lands.
-        unsafe { card.queue.ExecuteCommandLists(&g.group) };
+        let took = self.watch.call(0, g.group.len(), || drop(self.mapper.before(&card.queue)), || unsafe { card.queue.ExecuteCommandLists(&g.group) });
+        if held.is_some() {
+            // (Else they are in no sum, as before there was a watch.)
+            self.took(took);
+        }
+        drop(held);
         card.enqueue(&mut g.ahead, Landing { n, ..Default::default() }, self.options.reuse);
         card.signal(n, self.options.idle_fences);
         // SAFETY: a fence that lives as long as `self`.
@@ -1138,20 +1148,22 @@ impl Submission {
             return;
         }
         let queue = &self.cards[if which == 0 && g.end { LAST } else { which }].queue;
-        let began = Instant::now();
         let _held = slow::Held::now();
-        // (If that fails the device is gone, and the next call says it.)
-        let _ = self.mapper.before(queue);
+        // (If the wait for the mapper fails the device is gone, and the next call says it.)
         // SAFETY: closed lists of the queue's kind, which nobody records into before the card is through with them.
-        unsafe { queue.ExecuteCommandLists(&g.group) };
+        let took = self.watch.call(which, g.group.len(), || drop(self.mapper.before(queue)), || unsafe { queue.ExecuteCommandLists(&g.group) });
         if labels::on() {
-            labels::went("called", which, began.elapsed().as_micros() as u64, g.group.len() as u64);
+            labels::went("called", which, took.as_micros() as u64, g.group.len() as u64);
         }
         g.group.clear();
-        let elapsed = began.elapsed();
         self.counts.calls[which].fetch_add(1, Relaxed);
-        self.counts.microseconds.fetch_add(elapsed.as_micros() as u64, Relaxed);
-        slow::spent(On::Lists, elapsed);
+        self.took(took);
+    }
+
+    /// Lists were handed over, and that took so long.
+    fn took(&self, time: Duration) {
+        self.counts.microseconds.fetch_add(time.as_micros() as u64, Relaxed);
+        slow::spent(On::Lists, time);
     }
 
     /// The engine wants `word` to say `value` when its queue has come so far: the end of a batch.
@@ -1501,7 +1513,7 @@ impl Submission {
              through with one {} ms after its beginning at the latest since the last line, {open} are begun now, the oldest {} ms ago; {} \
              never ran because the engine's list began anew, {} had none to run in, {} of the wrong kind, {} torn from the one they go on from; {}; the engine's threads waited for a queue {} times \
              (over at once + soon + woken + not woken), {:.0} ms asleep in all; {} times all but the end of a frame was through first; {} adjacent copies combined; \
-             {} empty compute batches shared a signal; compute calls at wait+write+send+signal: {}",
+             {} empty compute batches shared a signal; compute calls at wait+write+send+signal: {}{}",
             all(&c.ran),
             all(&c.calls),
             n(&c.joined),
@@ -1526,6 +1538,7 @@ impl Submission {
             n(&c.coalesced),
             n(&c.shared_signals),
             all(&c.compute_flushes),
+            self.watch.line(),
         )
     }
 }

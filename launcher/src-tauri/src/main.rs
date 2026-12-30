@@ -69,6 +69,8 @@ struct Launcher {
     discord: discord_rpc::DiscordRpcService,
     playtime: playtime::Tracker,
     auto_play: bool,
+    /// The launcher is shown in Chinese (`marketplace::marketplace_use_language`).
+    market_in_chinese: Arc<std::sync::atomic::AtomicBool>,
 }
 
 type Reply<T> = std::result::Result<T, String>;
@@ -155,7 +157,8 @@ fn hardware_info(state: State<'_, Launcher>) -> hardware::Hardware {
     };
     if let Some(config) = config {
         let values = settings::load(&config.paths.data_dir).unwrap_or_default();
-        hw.estimated_vram_mib = Some(budget::estimate(&hw, &config, &values));
+        let in_file = Some(&config.paths.data_dir).filter(|dir| dir.is_absolute()).and_then(|dir| settings::chosen_resolution(dir).ok()?);
+        hw.estimated_vram_mib = Some(budget::estimate(&hw, &config, &values, in_file.as_deref()));
     }
     hw
 }
@@ -176,7 +179,7 @@ fn save_config(state: State<'_, Launcher>, config: Config) -> Reply<()> {
     let _lock = state.settings_io.lock().unwrap();
     reply(config.save(&state.base))?;
     if let Ok(root) = process::runtime_dir(&config.paths.larp_exe) {
-        if let Some(warning) = process::sync_optiscaler_xefg(&root, &config) {
+        if let Some(warning) = process::sync_optiscaler_xefg(&root, &config, hardware::detect().vendor_id) {
             eprintln!("OptiScaler XeFG: {warning}");
         }
     }
@@ -256,6 +259,13 @@ fn import_settings(
 fn load_settings(state: State<'_, Launcher>, data_dir: PathBuf) -> Reply<Values> {
     let _lock = state.settings_io.lock().unwrap();
     reply(config::data_dir(&data_dir).and_then(|dir| settings::load(&dir)))
+}
+
+/// The Resolution chosen in the game's menu, which counts while the launcher's is on Auto.
+#[tauri::command(async)]
+fn chosen_resolution(state: State<'_, Launcher>, data_dir: PathBuf) -> Reply<Option<String>> {
+    let _lock = state.settings_io.lock().unwrap();
+    reply(config::data_dir(&data_dir).and_then(|dir| settings::chosen_resolution(&dir)))
 }
 
 #[tauri::command(async)]
@@ -570,7 +580,7 @@ fn runtime_operation(
     action(&root)?;
     if let Ok(config) = Config::load(&state.base) {
         if config.launch.optiscaler_xefg {
-            if let Some(warning) = process::sync_optiscaler_xefg(&root, &config) {
+            if let Some(warning) = process::sync_optiscaler_xefg(&root, &config, hardware::detect().vendor_id) {
                 eprintln!("OptiScaler XeFG: {warning}");
             }
         } else {
@@ -740,6 +750,8 @@ const COMMUNITY_LINKS: &[(&str, &str)] = &[
     ("larpcity-releases", "https://github.com/larpcity/larp/releases"),
     ("nvidia-driver", "https://www.nvidia.com/en-us/geforce/drivers/"),
     ("discord-dev", "https://discord.com/developers/applications"),
+    // Shown on the Mods page in Chinese only (src/mods/community.js).
+    ("vre-zh", "https://vreone.cn/"),
 ];
 
 /// The folder `tequila.exe` runs from (its runtimes, the MFG ini), or the
@@ -884,6 +896,7 @@ fn save_replacement_excludes_launch_and_scan_until_rollback_finishes() {
         discord: discord_rpc::DiscordRpcService::inert(),
         playtime: playtime::Tracker::load(PathBuf::new()),
         auto_play: false,
+        market_in_chinese: Arc::default(),
     };
     let result: Result<()> = with_saves(&state, SaveAccess::Replace, || {
         assert!(state.operations.try_lock().is_err());
@@ -1316,6 +1329,7 @@ fn main() {
                 discord,
                 playtime,
                 auto_play: play,
+                market_in_chinese: Arc::default(),
             });
             if play {
                 let app = app.handle().clone();
@@ -1363,6 +1377,7 @@ fn main() {
             sync_pad_menu,
             sync_steady_light,
             load_settings,
+            chosen_resolution,
             save_settings,
             export_settings,
             ps5_pro_preset_values,
@@ -1429,6 +1444,7 @@ fn main() {
             mods::move_mod,
             mods::set_mods_off,
             mods::open_mods_folder,
+            marketplace::marketplace_use_language,
             marketplace::marketplace_browse,
             marketplace::marketplace_mod_detail,
             marketplace::marketplace_install,

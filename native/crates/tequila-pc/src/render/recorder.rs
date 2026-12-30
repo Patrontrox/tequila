@@ -4,6 +4,7 @@
 //! context ([`super::engine`]), compares it with what its list has, and sets what differs. The engine's bits say only which of its tables
 //! changed; everything else is read again each time, so nothing can be forgotten because a bit was missed.
 //! `LARP_PC_RECORDER_STATE_DEDUP=0` replays the list's setters for every draw and dispatch, including root arguments.
+//! `LARP_PC_GBUFFER_FAST=0` puts a draw's own table together without asking memory for what it names first ([`super::gbuffer_fast`]).
 //! `LARP_PC_RECORD_OPT=0` uses the general descriptor walk for transient tables and searches each entry's overlap copies separately.
 //! `LARP_PC_RECORDER_OPT=0` restores the general transient word walk, indirect address queries and locked padding diagnostics.
 //! `LARP_PC_RECORDER_V2=0` restores the original flag, target, table and root argument walks.
@@ -36,6 +37,7 @@ use super::kept::Kept;
 use super::clock;
 use super::crash;
 use super::layouts::{self, Bound, Range, Tracker, Writes};
+use super::list_bias;
 use super::listing;
 use super::overlap::{self, By, Touch};
 use super::pipelines::{Made, Rectangles};
@@ -1164,9 +1166,14 @@ pub(crate) struct Recorder {
     word_copies: Vec<(u32, u32)>,
     run_copies: Vec<(u32, overlap::Instead)>,
     stamps: u64,
+    /// What a table names is asked of memory ahead ([`super::gbuffer_fast`]).
+    gbuffer_fast: bool,
     fixed: Fixed,
     vertices: [D3D12_VERTEX_BUFFER_VIEW; 16],
     vertex_count: usize,
+    /// The depth bias of the next draw, where its pipeline leaves that to the list, and what the list was told.
+    bias: Option<list_bias::Bias>,
+    told: list_bias::Told,
     targets: Targets,
     /// The targets bound in the list are the context's (views and depth's sampled byte).
     targets_of: Option<([usize; 9], u32)>,
@@ -1373,12 +1380,15 @@ impl Recorder {
             word_copies: Vec::new(),
             run_copies: Vec::new(),
             stamps: 0,
+            gbuffer_fast: super::gbuffer_fast::on(),
             fixed: Fixed::default(),
             transfers: 0,
             vertices: Default::default(),
             vertex_count: 0,
             active: None,
             state: 0,
+            bias: None,
+            told: Default::default(),
             targets_of: None,
             bound: Vec::new(),
             object: 0,
@@ -2972,6 +2982,7 @@ impl Recorder {
                 return None;
             }
             let p = r.programs.for_targets(p, ctx!(self, at::DEPTH, usize) != 0);
+            self.bias = p.bias;
             let made = self.ready_on_list(p, quad.is_some())?;
             Some((made, quad.unwrap_or(0xf)))
         }
@@ -3244,6 +3255,11 @@ impl Recorder {
             #[cfg(test)]
             tests::emitted("SetPipelineState");
             self.state = state;
+            self.told.forget();
+        }
+        // (Before anything goes by whether the arguments are the same: two that share a pipeline differ in this alone.)
+        if made.listed && !self.tell_bias(list) {
+            return false;
         }
         if clean {
             return true;
@@ -3314,6 +3330,24 @@ impl Recorder {
         if cache && (!self.v2 || plan.stages.iter().all(|s| s.srvs.is_empty() && s.uavs.is_empty())) {
             self.sets[n].bound_clean = BoundClean::capture(self, plan, roots, quad);
         }
+        true
+    }
+
+    /// Sets the depth bias of the engine's pipeline behind one of ours that has none of its own ([`list_bias`]). `false`: that cannot be, and a shadow
+    /// without it would lie on what casts it.
+    #[inline]
+    fn tell_bias(&mut self, list: Commands<'_>) -> bool {
+        let Some(bias) = self.bias else { return false };
+        if self.told.has(bias) {
+            return true;
+        }
+        let Some(cmd) = commands(&self.open, list) else { return false };
+        if !self.told.tell(cmd, bias) {
+            self.r.why("a list without a call for the depth bias");
+            return false;
+        }
+        #[cfg(test)]
+        tests::emitted("RSSetDepthBias");
         true
     }
 
@@ -3392,6 +3426,16 @@ impl Recorder {
                     c.record = 0;
                     c.known = false;
                 }
+            }
+            if self.gbuffer_fast {
+                super::gbuffer_fast::gather(&r.engine, &r.views, self.ctx, pipe, layout, |entry, record| {
+                    if let Some(c) = t.cells.get_mut(entry as usize) {
+                        c.record = record;
+                        c.known = false;
+                    }
+                });
+                self.tally.tables += 1;
+                return;
             }
             let (counts, mut lines) = layout.lines();
             let persistent = if r.prefetch_views { self.views_base.unwrap_or_else(|| get(r.engine.views)) } else { 0 };
@@ -3825,19 +3869,15 @@ impl Recorder {
     ///
     /// Most programs take a word with a short address as well as a slot's number. `plan` names the entries it takes as a number only, and
     /// `halves` those it wants shown another way: a table with such an entry gets words of its own.
-    unsafe fn words(&mut self, n: usize, i: usize, title_slot: u8, packed: bool, plan: &Plan, halves: &[(u8, u32)]) -> u64 {
+    unsafe fn words(&mut self, n: usize, i: usize, title_slot: u8, packed: bool, plan: &Plan, stage: &StagePlan) -> u64 {
         let run = self.tables[n][i].run;
         // Watched lists still need looks_up to account for byte reads, even with no named views.
-        if self.r.fast_lookup && run != NONE && plan.slot_entries.is_empty() && halves.is_empty() && !self.has_touch() {
+        if self.r.fast_lookup && run != NONE && plan.slot_entries.is_empty() && stage.halves.is_empty() && !self.has_touch() {
             return Views::table(run, packed);
         }
         let r = self.shared();
-        let of_table = |all: &[(u8, u32)]| -> (usize, usize) {
-            let from = all.partition_point(|&(s, _)| s < title_slot);
-            (from, all[from..].partition_point(|&(s, _)| s == title_slot) + from)
-        };
-        let ((s0, s1), (h0, h1)) = (of_table(&plan.slot_entries), of_table(halves));
-        let (numbers, halves) = (&plan.slot_entries[s0..s1], &halves[h0..h1]);
+        let numbers = plan.slot_entries_of(title_slot);
+        let halves = stage.halves_of(title_slot);
         if n == 1 {
             for &(_, e) in numbers {
                 // SAFETY: the caller's.
@@ -4097,7 +4137,7 @@ impl Recorder {
                     Source::Constant { dword: 0, .. } if let Some(word) = self.first_word.filter(|_| pipe != Pipe::Graphics) => word,
                     Source::Constant { dword, .. } => ctx!(self, constants + 4 * dword as usize),
                     Source::Table { slot, packed } => match slots.table_at(slot) {
-                        Some(i) => (self.words(n, i, slot, packed, plan, &stage.halves) * 8) as u32,
+                        Some(i) => (self.words(n, i, slot, packed, plan, stage) * 8) as u32,
                         None => {
                             r.why("a program wants a table the engine's layout does not have");
                             0
@@ -4363,7 +4403,7 @@ pub(super) use tests::assert_warns;
 fn clean_graphics_arguments_require_the_same_live_inputs() {
     let (ready, constants, ..) = Pipe::Graphics.values();
     let mut memory = vec![0u64; (constants.max(ready) + 64) / 8];
-    let plan = Plan { system: None, reno4: None, stages: vec![], slot_entries: vec![], dwords: 0 };
+    let plan = Plan { system: None, reno4: None, stages: vec![], slot_entries: vec![], slot_index: Default::default(), dwords: 0 };
     let mut roots = Roots::default();
     roots.tables[1] = (1, 3);
     let mut tables: [Table; 4] = Default::default();

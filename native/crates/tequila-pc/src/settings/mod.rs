@@ -40,19 +40,19 @@ struct Opt {
     running: Option<usize>,
     /// What an environment variable says.
     env: Option<f64>,
-    /// A texture distance between the menu's steps, until the player picks a step or resets it.
-    texture_scale: Option<f64>,
+    /// A texture distance or an upscaler's render scale between the menu's steps, until the player picks a step or resets it.
+    between: Option<f64>,
     /// The engine's own value, as its first settings have it.
     own: Option<f64>,
 }
 
 impl Opt {
     fn value(&self) -> Option<f64> {
-        self.env.or(self.texture_scale).or_else(|| self.running.map(|i| self.def.choices[i].value))
+        self.env.or(self.between).or_else(|| self.running.map(|i| self.def.choices[i].value))
     }
 
     fn select(&mut self, pick: Option<usize>) -> bool {
-        self.texture_scale = None;
+        self.between = None;
         self.pick = pick;
         if matches!(when_of(self.def), When::Start(_)) {
             return false;
@@ -333,7 +333,7 @@ fn options(path: &Path, file: &file::File) -> Vec<Opt> {
 /// `legacy`: other programs' keys may count as ours ([`foreign`]).
 fn options_with(path: &Path, file: &file::File, legacy: bool) -> Vec<Opt> {
     let mut brought = Vec::new();
-    let mut opts: Vec<_> = SETTINGS.iter().map(|def| Opt { def, pick: None, running: None, env: environment(def), texture_scale: None, own: None }).collect();
+    let mut opts: Vec<_> = SETTINGS.iter().map(|def| Opt { def, pick: None, running: None, env: environment(def), between: None, own: None }).collect();
     for line in file.strays() {
         tracing::warn!("settings: {} line {line}: no `key = value`", path.display());
     }
@@ -369,21 +369,21 @@ fn options_with(path: &Path, file: &file::File, legacy: bool) -> Vec<Opt> {
             continue;
         }
         let pick = choice(o.def, e.value);
-        if pick.is_none() && let Some((min, max)) = texture_distance(e.key)
+        if pick.is_none() && let Some((min, max)) = texture_distance(e.key).or_else(|| render_scale(o.def))
             && let Ok(n) = e.value.parse::<f64>() && (min..=max).contains(&n)
         {
             o.pick = None;
-            o.texture_scale = Some(n);
+            o.between = Some(n);
             continue;
         }
         match pick {
             // An edit in [picture] may precede the generated 'default' in [untested].
-            Some(None) if (o.pick.is_some() || o.texture_scale.is_some()) && texture_distance(e.key).is_some() => {
+            Some(None) if (o.pick.is_some() || o.between.is_some()) && texture_distance(e.key).is_some() => {
                 tracing::info!("settings: {at}: keeping the explicit {} above this duplicate default", e.key);
             }
             Some(pick) => {
                 o.pick = pick;
-                o.texture_scale = None;
+                o.between = None;
             }
             // (`#` begins a comment here, so `adapter = #2` reads as nothing, too: the start reads that key by itself, `start::card_options`.)
             None if e.key == "adapter" && e.value.trim().is_empty() => o.pick = None,
@@ -678,6 +678,7 @@ fn tell(o: &Opt) {
         Target::FirstPerson => engine::first_person::set(value == Some(1.0)),
         Target::FirstPersonPrompt => engine::first_person::offer(value == Some(1.0)),
         Target::FirstPersonFov => engine::view_angle::set(value.map(|v| v as f32).filter(|&v| v > 0.0)),
+        Target::ThirdPersonFov => engine::view_angle::set_third_person(value.map(|v| v as f32).filter(|&v| v > 0.0)),
         Target::CrowdDensity => engine::crowds::set_people(value.map(|v| v as f32)),
         Target::TrafficDensity => engine::crowds::set_cars(value.map(|v| v as f32)),
         Target::ColorFilter => engine::color_filter::set(value.map(|v| v as f32)),
@@ -695,6 +696,9 @@ fn tell(o: &Opt) {
                 crate::reno4::master_vignette(value != Some(0.0));
             }
             engine::effects::keep(effect, value != Some(0.0));
+            if effect == ScreenEffect::DepthOfField {
+                engine::effects::focus_in_cutscenes_only(value == Some(2.0));
+            }
         }
         Target::Darkening => engine::effects::darken(value.map(|v| v as f32)),
         Target::Light(of) => crate::render::light::set(of, value),
@@ -889,7 +893,11 @@ pub(crate) fn shown() -> Vec<Shown> {
     let there = |o: &&Opt| !(o.def.ini_only() || idle(o.def) || output.is_some_and(|size| in_vain(o.def.target, size)));
     let all = guard.iter().flat_map(|s| &s.opts).filter(there).map(|o| Shown {
         def: if sound::is(o.def) { sound::shown(o.def) } else { o.def },
-        usual: layer_default(o.def.target).map(str::to_owned).or_else(|| o.texture_scale.or(o.own).map(|v| o.text(v))).unwrap_or_default(),
+        // A render scale between the steps is no choice of the menu's: it stands here as a number, in the place of what is usual.
+        usual: o.between.filter(|_| o.def.target == Target::UpscalerScale).map(|v| o.text(v))
+            .or_else(|| layer_default(o.def.target).map(str::to_owned))
+            .or_else(|| o.between.or(o.own).map(|v| o.text(v)))
+            .unwrap_or_default(),
         // The camera can change just for this session while an F7 save is pending.
         pick: if o.def.target == Target::FirstPerson { o.running } else { o.pick },
         running: o.running,
@@ -1262,6 +1270,11 @@ fn texture_distance(key: &str) -> Option<(f64, f64)> {
     };
     static ON: OnceLock<bool> = OnceLock::new();
     ON.get_or_init(|| std::env::var_os("LARP_DRAW_TEXTURE_DISTANCE").is_none() || larp_core::switch::on("LARP_DRAW_TEXTURE_DISTANCE")).then_some(bounds)
+}
+
+/// The parts of the output's width that the upscaler's mode takes beside its named steps (as its environment variable does).
+fn render_scale(of: &Setting) -> Option<(f64, f64)> {
+    (of.target == Target::UpscalerScale).then_some((0.33, 1.0))
 }
 
 /// What the option for how far things are drawn makes of the engine's own value of a field; none: it does not concern this one.
@@ -1702,6 +1715,41 @@ mod tests {
         for (key, invalid) in [("color_temperature", "-101%"), ("darkening_strength", "nan"), ("nr_passes", "0"), ("nr_color_tone", "120%")] {
             assert!(named(key, invalid).is_err());
         }
+    }
+
+    #[test]
+    fn depth_of_field_reads_its_three_values() {
+        let read = |text: &str| opt(&mut opts(&format!("[picture]\ndepth_of_field = {text}\n")), "depth_of_field").value();
+        for (text, want) in [("off", Some(0.0)), ("on", Some(1.0)), ("cutscenes", Some(2.0)), ("Cutscenes", Some(2.0)), ("default", None), ("sometimes", None)] {
+            assert_eq!(read(text), want, "{text}");
+        }
+        let def = setting("depth_of_field");
+        assert_eq!(def.choices.iter().map(|c| c.text).collect::<Vec<_>>(), ["off", "cutscenes", "on"]);
+        for (text, want) in [("0", 0.0), ("1", 1.0), ("off", 0.0), ("on", 1.0), ("cutscenes", 2.0)] {
+            assert_eq!(meant(def, text), Some(want), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_render_scale_between_the_steps_counts_from_the_file() {
+        let read = |text: &str| {
+            let mut all = opts(&format!("[picture]\nupscaler_mode = {text}\n"));
+            let o = opt(&mut all, "upscaler_mode");
+            (o.pick.map(|i| o.def.choices[i].text), o.value())
+        };
+        assert_eq!(read("0.75"), (None, Some(0.75)));
+        assert_eq!(read("0.33"), (None, Some(0.33)));
+        assert_eq!(read("0.99"), (None, Some(0.99)));
+        assert_eq!(read("0.5"), (Some("performance"), Some(0.5)));
+        assert_eq!(read("1.0"), (Some("native"), Some(1.0)));
+        for bad in ["0.32", "1.01", "75", "75%", "NaN"] {
+            assert_eq!(read(bad), (None, None), "{bad}");
+        }
+        // A step picked in the menu takes its place.
+        let mut all = opts("[picture]\nupscaler_mode = 0.75\n");
+        let o = opt(&mut all, "upscaler_mode");
+        assert!(o.select(choice(o.def, "balanced").unwrap()));
+        assert_eq!(o.value(), Some(0.58));
     }
 
     #[test]

@@ -273,8 +273,8 @@ export const launchFields: LaunchFieldMeta[] = [
   },
   {
     key: 'optiscalerXefg',
-    label: 'OptiScaler + dlssg-to-xefg MFG (RTX 20/30)',
-    description: 'Experimental, off by default. Replaces DLSS Frame Generation with Intel XeSS Multi-Frame Generation (2×–6×) via OptiScaler v10 and dlssg-to-xefg on NVIDIA RTX 20 and 30 series GPUs. Reuses the Intel XeSS runtime. Automatically disables MFG-Unlocker and XeMFG while active, and restores your files cleanly when turned off.',
+    label: 'OptiScaler + dlssg-to-xefg MFG (NVIDIA / AMD / Intel)',
+    description: 'Experimental, off by default. Uses DLSS Frame Generation on NVIDIA, or an OptiScaler upscaler input with the complete Streamline runtime on AMD/Intel, to run Intel XeSS Multi-Frame Generation (2×–6×). Requires OptiScaler v10, dlssg-to-xefg, and Intel XeSS runtimes. Automatically disables MFG-Unlocker and XeMFG while active, and restores your files cleanly when turned off.',
     control: 'toggle',
   },
   {
@@ -835,6 +835,35 @@ export function resolutionForAspect(
   return fits ?? group.at(-1) ?? current
 }
 
+/** The game's own sizes (`TITLE_SIZES` in crates/larp-game/src/settings.rs), the largest first. */
+const titleSizes: readonly [number, number][] = [[3840, 2160], [2560, 1440], [1920, 1080], [1664, 936], [1280, 720]]
+
+/**
+ * What Resolution on Auto comes to (`auto_size` and `output_size` in src-tauri/src/hardware.rs); undefined while the screen is unknown.
+ * `inFile`: the Resolution chosen in the game's menu, which counts before the screen.
+ */
+export function autoResolution(
+  launch: { console: string; ultrawide: boolean; engine?: string; display?: string },
+  display?: {
+    displayWidth?: number | null
+    displayHeight?: number | null
+    monitors?: readonly { index: number; width: number; height: number }[]
+  } | null,
+  inFile?: string | null,
+): string | undefined {
+  // (Ultrawide takes the screen's size in the place of one of the game's own.)
+  if (inFile && !(launch.ultrawide && titleSizes.some(([w, h]) => `${w}x${h}` === inFile))) return inFile
+  // The screen Native is told to start on (`launch_display` in hardware.rs), else the primary one.
+  const picked = launch.engine === 'native' ? display?.monitors?.find(m => String(m.index) === launch.display) : undefined
+  const width = picked?.width ?? display?.displayWidth
+  const height = picked?.height ?? display?.displayHeight
+  if (!width || !height) return undefined
+  if (launch.ultrawide) return `${width}x${height}`
+  const most = launch.console === 'series-x' ? 3840 : 1920
+  const [w, h] = titleSizes.find(size => size[0] <= Math.min(width, most) && size[1] <= height) ?? titleSizes[titleSizes.length - 1]
+  return `${w}x${h}`
+}
+
 /** DualSense options shown on the Controls page. */
 export const dualsenseFields: string[] = [
   'dsTriggers',
@@ -884,6 +913,7 @@ export const worldFields: string[] = [
 export const cameraFields: string[] = [
   'first_person',
   'first_person_fov',
+  'third_person_fov',
   'first_person_key',
   'pad_first_person',
   'first_person_prompt',
@@ -1067,7 +1097,7 @@ export const friendlyDescriptions: Record<string, string> = {
   texture_detail: 'Lowering texture detail saves VRAM on 8 GB GPUs.',
   full_reflections: 'Reflections in water and glass look sharper. Costs some FPS.',
   motion_blur: 'Camera and object motion blur.',
-  depth_of_field: 'Experimental. Off keeps distant scenes and backgrounds sharp (applies on next launch).',
+  depth_of_field: 'Experimental. Off keeps distant scenes and backgrounds sharp. Cutscenes only blurs while a cutscene plays and not while you play (Native engine, game build 1.0.2.1).',
   vignette: 'Experimental. Off removes corner darkening; uses translated composite shader on next launch.',
   aim_vignette: 'Experimental (build 1.0.2.1). Off removes extra dark vignette when aiming or driving fast.',
   dark_edges: 'Experimental (partial). Off removes dark top/bottom/side screen gradients; re-enable if blocky artifacts appear.',
@@ -1101,6 +1131,12 @@ export interface SegmentedOption {
 }
 
 export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
+  depth_of_field: [
+    { value: 'default', label: 'Auto' },
+    { value: 'off', label: 'Off' },
+    { value: 'cutscenes', label: 'Cutscenes only' },
+    { value: 'on', label: 'On' },
+  ],
   display_mode: [
     { value: 'default', label: 'Borderless', matches: ['default', 'borderless'] },
     { value: 'windowed', label: 'Windowed' },

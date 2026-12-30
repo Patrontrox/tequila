@@ -18,6 +18,7 @@ mod notice;
 mod overlay;
 mod page;
 mod paint;
+mod quick_card;
 pub(crate) mod tequila;
 pub(crate) mod trophy;
 pub(crate) mod waiting;
@@ -31,7 +32,7 @@ use tequila_input::{Asked, mnk, pad};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VSC_TO_VK_EX, MapVirtualKeyW};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, HTCLIENT, IDC_ARROW, LoadCursorW, SetCursor, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_SETCURSOR, WM_SYSCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    GetClientRect, HTCLIENT, IDC_ARROW, LoadCursorW, SetCursor, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_SETCURSOR, WM_SYSCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN,
 };
 
 use crate::{render, rows, screenshot, settings};
@@ -73,6 +74,8 @@ enum Event {
     Changed,
     /// A key went down or up.
     Key { vk: u8, down: bool },
+    /// One of the quick card's went down.
+    Card(u8),
     /// A pad asks for the menu, or to have it closed.
     Menu,
     /// The window is no longer in front: no key is held any more as far as it hears.
@@ -202,12 +205,24 @@ pub(crate) fn asked(what: Asked) {
     }
 }
 
+fn hide_overlay_in_photo_mode() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("LARP_PHOTO_MODE_HIDE_OVERLAY").is_ok_and(|v| v.trim() == "0"))
+}
+
+fn should_hide_panes(photo_mode: bool, menu_open: bool, hide_enabled: bool) -> bool {
+    hide_enabled && photo_mode && !menu_open
+}
+
 /// What lies over a picture of this size.
 pub(crate) fn over(size: [u32; 2]) -> Vec<Arc<Pane>> {
     let picture = u64::from(size[0]) << 32 | u64::from(size[1]);
     if PICTURE.load(Relaxed) != picture {
         PICTURE.store(picture, Relaxed);
         tell(Event::Changed);
+    }
+    if should_hide_panes(tequila_input::photo_mode(), open(), hide_overlay_in_photo_mode()) {
+        return Vec::new();
     }
     if ANY.load(Acquire) { lock(&PANES).clone() } else { Vec::new() }
 }
@@ -232,6 +247,9 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
         return false;
     }
     let again = lparam & STILL_DOWN != 0;
+    if !again && leave::is_open() && matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN) {
+        tequila_input::note_keyboard_mouse();
+    }
     let key = |down| tell(Event::Key { vk: which(wparam, lparam), down });
     // (While the menu waits for a key, any may be it.)
     let ours = !mnk::capturing_rebind();
@@ -243,6 +261,16 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
             || (wparam == F4 && crate::mods::kerosene_menu()))
     {
         return false;
+    }
+    // (Behind the mods: their keys are theirs. The imported menu has no place for the card.)
+    if ours && !open() && !tequila::others()
+        && matches!(message, WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP)
+        && let Some(pressed) = quick_card::wants(wparam, matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN), !again)
+    {
+        if let Some(vk) = pressed {
+            tell(Event::Card(vk));
+        }
+        return true;
     }
     // (F1 to F4 are only the imported menu's.)
     let theirs = ours && tequila::others();
@@ -324,7 +352,15 @@ pub(crate) fn pointer(window: HWND, message: u32, wparam: usize, lparam: isize) 
         return;
     }
     use f1::base::mouse;
-    if !tequila::others() && !awards_page::is_open() {
+    let leaving = leave::is_open();
+    if leaving {
+        match message {
+            WM_MOUSEMOVE => leave::pointer_moved(),
+            WM_MOUSEWHEEL | WM_MOUSEHWHEEL | WM_MBUTTONDOWN | WM_XBUTTONDOWN => tequila_input::note_keyboard_mouse(),
+            _ => {}
+        }
+    }
+    if leaving || !tequila::others() && !awards_page::is_open() {
         if matches!(message, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_RBUTTONDOWN | WM_RBUTTONDBLCLK)
             && !mnk::capturing_rebind()
             && let Some(click) = tequila::click(window, lparam, matches!(message, WM_RBUTTONDOWN | WM_RBUTTONDBLCLK))
@@ -450,6 +486,7 @@ struct Panels {
     /// The frame rate is, while there are no figures.
     rate: Option<overlay::line::Line>,
     tequila: tequila::Tequila,
+    card: quick_card::Card,
     /// The question before the game ends, as it was painted last.
     leaving: leave::Shown,
     /// The panels as they were painted last: the menu, the figures, a notice, what limits the frames, the achievements' page or the frame rate.
@@ -521,6 +558,10 @@ impl Panels {
                 self.tequila.clicked(*click);
             }
             self.tequila.turn(picture, now);
+            if let Some(Event::Card(vk)) = event {
+                self.card.key(vk);
+            }
+            self.card.turn(now);
         }
         let limits = others && rows::limits();
         let rate = others && figures == 0 && rows::fps_line();
@@ -747,6 +788,14 @@ mod tests {
         assert!(!first_person_key());
         tequila::settings_are(Target::FirstPersonKey, None);
         assert!(first_person_key());
+    }
+
+    #[test]
+    fn hides_passive_overlay_in_photo_mode_only_when_no_menu_is_open() {
+        assert!(should_hide_panes(true, false, true));
+        assert!(!should_hide_panes(true, true, true));
+        assert!(!should_hide_panes(false, false, true));
+        assert!(!should_hide_panes(true, false, false));
     }
 
     #[test]
