@@ -167,12 +167,26 @@ static CACHE_TARGET: AtomicU64 = AtomicU64::new(u64::MAX);
 static TIGHT: AtomicBool = AtomicBool::new(false);
 static URGENT: AtomicBool = AtomicBool::new(false);
 
+/// `memory_guard` in F10 and the launcher, else `LARP_MEMORY_GOVERNOR`.
+fn asked() -> bool {
+    static SAYS: OnceLock<bool> = OnceLock::new();
+    crate::settings::trials::on(larp_game::settings::Ours::MemoryGuard, || *SAYS.get_or_init(|| crate::render::dlss_inputs::says("LARP_MEMORY_GOVERNOR")))
+}
+
 /// Called at frame end, never from the file worker.
 pub(super) fn frame(now: Instant, memory: Option<[u64; 2]>) {
     let Some(card) = super::get() else { return };
+    if !asked() {
+        // (It can go off while the game runs: nothing of its last word stays.)
+        BURST_TARGET.store(u64::MAX, Relaxed);
+        CACHE_TARGET.store(u64::MAX, Relaxed);
+        TIGHT.store(false, Relaxed);
+        URGENT.store(false, Relaxed);
+        return;
+    }
     let Some(watch) = WATCH.get_or_init(|| {
         Watch::start(
-            std::env::var("LARP_MEMORY_GOVERNOR").ok().as_deref(),
+            None,
             || {
                 card.memory != 0
                 && !crate::panels::f1::base::rig::on_wine()

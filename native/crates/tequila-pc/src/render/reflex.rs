@@ -199,7 +199,12 @@ fn many_by(value: &str) -> Many {
 
 fn many() -> Many {
     static MANY: OnceLock<Many> = OnceLock::new();
-    *MANY.get_or_init(|| many_by(&std::env::var("LARP_PC_REFLEX_MFG").unwrap_or_default()))
+    match crate::settings::trials::said(larp_game::settings::Ours::TickPacing) {
+        Some(0) => Many::Tried,
+        Some(1) => Many::Driver,
+        Some(_) => Many::Hold,
+        None => *MANY.get_or_init(|| many_by(&std::env::var("LARP_PC_REFLEX_MFG").unwrap_or_default())),
+    }
 }
 
 /// Whether nothing but who is better says whose the ticks are with `each` pictures to a frame: the rules of 2x, but for the number. `paced`:

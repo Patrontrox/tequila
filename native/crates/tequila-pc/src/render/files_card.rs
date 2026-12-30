@@ -1819,7 +1819,7 @@ impl Card {
     /// Somebody waits for room for rows. What is held for a later frame has such room: until what this gives back goes, nothing is held.
     fn starves(&self) -> Starved<'_> {
         self.starved.fetch_add(1, Relaxed);
-        if self.options.held_most.is_some() {
+        if self.turning().1.is_some() {
             // SAFETY: our event.
             let _ = unsafe { SetEvent(self.woken[0].0) };
         }
@@ -1918,10 +1918,25 @@ impl Card {
         Instant::now()
     }
 
+    /// `texture_pacing` in F10 and the launcher, else what this began with: as [`parse_turn_smooth`].
+    fn turning(&self) -> (bool, Option<Duration>) {
+        match crate::settings::trials::said(larp_game::settings::Ours::TexturePacing) {
+            Some(0) => (false, Some(HELD_MOST)),
+            Some(1) => (false, None),
+            Some(_) => (true, Some(HELD_MOST)),
+            None => (self.options.turn_smooth, self.options.held_most),
+        }
+    }
+
     /// Brings `pace` up to date: whether budgets count, the frame, the new-texture budget, and whose jobs somebody waits for. Gives back the time.
     fn look(&self, pace: &mut Pace, jobs: &VecDeque<Job>) -> Instant {
         let now = self.now();
-        if let Some(most) = self.options.held_most
+        let (smooth, held_most) = self.turning();
+        if held_most.is_none() {
+            // (The switch can change while the game runs: with nobody to end it, nothing would be held any more.)
+            (pace.relief, pace.starved) = (None, false);
+        }
+        if let Some(most) = held_most
             && pace.relieve(now, most, self.starved.load(Relaxed) > 0)
             && pace.new_budget.is_some()
         {
@@ -1931,7 +1946,7 @@ impl Card {
         pace.new_budget = self.new_budget();
         pace.budgets = self.options.budgets;
         pace.hurried.clone_from(&lock(&self.hurried));
-        pace.smooth = self.options.turn_smooth && pace.new_budget.is_some();
+        pace.smooth = smooth && pace.new_budget.is_some();
         if (self.options.skip_empty || pace.smooth) && !pace.hurried.is_empty() {
             // A waiter for a cache hit also waits for its producer, possibly on another handle.
             let mut wanted = HashSet::default();
@@ -3088,7 +3103,7 @@ impl Worker {
             let _ = unsafe { card.fence.SetEventOnCompletion(f.value, card.woken[1].0) };
         }
         let mut nap = if card::adaptive_trim() { Self::interval(card).unwrap_or(NAP).min(NAP) } else { NAP };
-        if let (Some(held), Some(most)) = (self.pace.held, card.options.held_most) {
+        if let (Some(held), Some(most)) = (self.pace.held, card.turning().1) {
             // (No frame may begin until what is held goes.)
             nap = nap.min(most.saturating_sub(card.now().saturating_duration_since(held)) + Duration::from_millis(1));
         }

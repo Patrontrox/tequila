@@ -318,7 +318,7 @@ fn tell() {
 pub(super) unsafe fn install(base: usize, report_only: bool) -> bool {
     let usual = usual_us(report_only, super::placement::frame_threads());
     let us = look_us(std::env::var("LARP_UPDATE_SPIN_US").ok().as_deref(), usual);
-    let measured = larp_core::switch::on("LARP_UPDATE_WAITS");
+    let measured = crate::settings::trials::on(larp_game::settings::Ours::DetailedLog, || false) || larp_core::switch::on("LARP_UPDATE_WAITS");
     if us == 0 && !measured {
         tracing::info!("update waits: the update thread sleeps for its jobs at once (LARP_UPDATE_SPIN_US, by itself {usual} here)");
         return false;

@@ -35,7 +35,7 @@ static LEAVES: [(u64, &[u8]); 20] = [
 fn asked() -> bool {
     static ASKED: OnceLock<bool> = OnceLock::new();
     *ASKED.get_or_init(|| {
-        let asked = std::env::var(SWITCH).is_ok_and(|v| on(&v));
+        let asked = crate::settings::trials::on(larp_game::settings::Ours::LeafShadows, || std::env::var(SWITCH).is_ok_and(|v| on(&v)));
         if asked {
             tracing::info!("PC renderer: the sun's shadows of leaves are the PS5 Pro's ({SWITCH})");
         }

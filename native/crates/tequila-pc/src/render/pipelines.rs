@@ -153,8 +153,9 @@ fn clock() -> u64 {
 struct State {
     state: ID3D12PipelineState,
     used: OnceLock<()>,
-    /// The same with another program, for the quick card's Check, and whether that was set before ([`super::renewed::other`]).
-    other: Option<(ID3D12PipelineState, OnceLock<()>)>,
+    /// The same with other programs, each with whether it was set before: a switch chooses among them while the game runs
+    /// ([`super::renewed::others`]). Made after this one, for which nobody waits.
+    others: OnceLock<Vec<(super::renewed::Light, ID3D12PipelineState, OnceLock<()>)>>,
     born: Instant,
     /// How often lists had it set, while somebody wants to know ([`slow::begins`]).
     sets: AtomicU32,
@@ -403,8 +404,12 @@ impl Made {
     /// threads that set the same new state at the same moment have brought NVIDIA's driver down; it seems to finish a state when it is
     /// first set, and not to guard that.
     pub fn set(&self, list: &ID3D12GraphicsCommandList) -> bool {
-        let Some(State { state, used, sets, other, .. }) = self.there() else { return false };
-        let (state, used) = other.as_ref().filter(|_| super::renewed::light_turned()).map_or((state, used), |(state, used)| (state, used));
+        let Some(State { state, used, sets, others, .. }) = self.there() else { return false };
+        let other = others.get().and_then(|all| {
+            let light = super::renewed::light_now();
+            all.iter().find(|other| other.0 == light)
+        });
+        let (state, used) = other.map_or((state, used), |(_, state, used)| (state, used));
         let began = slow::begins();
         // SAFETY: a live list. (It does not hold on to the state: that stays until the card is through with every list that may have it.)
         let set = || unsafe { list.SetPipelineState(state) };
@@ -472,16 +477,12 @@ impl Made {
 
     /// For whoever began to make it.
     fn finish(&self, result: Result<ID3D12PipelineState, String>) {
-        self.finish_with(result, None);
-    }
-
-    fn finish_with(&self, result: Result<ID3D12PipelineState, String>, other: Option<ID3D12PipelineState>) {
         let mut done = lock(&self.done);
         self.since.store(0, Ordering::Release);
         match result {
             Ok(state) => {
                 let state = State {
-                    state, used: OnceLock::new(), other: other.map(|other| (other, OnceLock::new())), born: Instant::now(), sets: AtomicU32::new(0),
+                    state, used: OnceLock::new(), others: OnceLock::new(), born: Instant::now(), sets: AtomicU32::new(0),
                     #[cfg(test)]
                     released: None,
                 };
@@ -1665,10 +1666,13 @@ impl Shared {
         let there = result.is_ok();
         if there { &self.made } else { &self.failed }.fetch_add(1, Ordering::AcqRel);
         self.making.fetch_sub(1, Ordering::AcqRel);
-        let other = if there { recipe.other(&self.device) } else { None };
-        made.finish_with(result, other);
+        made.finish(result);
         if there {
             lock(&self.there).push(made.clone());
+            let others = recipe.others(&self.device);
+            if !others.is_empty() && let Some(state) = made.there() {
+                _ = state.others.set(others);
+            }
         }
         // (Behind the draw's back: this may write a file.)
         if let Some(work) = work {
@@ -2170,20 +2174,21 @@ impl Recipe {
         made.ok_or_else(|| format!("{}: this driver's compiler crashes on it, so it is left out ({:032x})", self.programs, left_out.unwrap_or_default()))
     }
 
-    /// The same pipeline with the program the quick card's Check compares with. (Not kept on disk: it is one, and only there with a card.)
-    fn other(&self, device: &ID3D12Device2) -> Option<ID3D12PipelineState> {
+    /// The same pipeline with each program a switch may put in the place of its own. (Not kept on disk by us: they are two or three in all.)
+    fn others(&self, device: &ID3D12Device2) -> Vec<(super::renewed::Light, ID3D12PipelineState, OnceLock<()>)> {
         let first = &self.programs.first;
-        let code = super::renewed::other(first.hash, first.stage, &first.code)?;
-        match self.make_of(device, code, None, None) {
-            Ok(state) => {
-                super::renewed::has_other();
-                Some(state)
-            }
+        let all = super::renewed::others(first.hash, first.stage);
+        if all.is_empty() || super::only_compiles().is_some() {
+            return Vec::new();
+        }
+        let made = all.into_iter().filter_map(|(light, code)| match self.make_of(device, code, None, None) {
+            Ok(state) => Some((light, state, OnceLock::new())),
             Err(why) => {
-                tracing::warn!("PC renderer: the quick card cannot compare Steady Indirect Light: {why}");
+                tracing::warn!("PC renderer: Steady Indirect Light cannot become {light:?} while the game runs: {why}");
                 None
             }
-        }
+        });
+        made.collect()
     }
 
     /// `finished`: none where nobody knows what Windows has; then what is kept is all there is.

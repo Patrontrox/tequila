@@ -418,7 +418,8 @@ pub(crate) fn wanted() -> u32 {
     static WANTED: OnceLock<u32> = OnceLock::new();
     let says = |name| std::env::var(name).ok();
     let any = |v: String| u32::from(!matches!(v.trim(), "" | "0"));
-    *WANTED.get_or_init(|| says("LARP_PC_RENDER_TIMES").and_then(|v| v.trim().parse().ok()).or_else(|| says("LARP_CARD_TIMES").map(any)).unwrap_or(0))
+    *WANTED.get_or_init(|| says("LARP_PC_RENDER_TIMES").and_then(|v| v.trim().parse().ok()).or_else(|| says("LARP_CARD_TIMES").map(any))
+        .unwrap_or_else(|| crate::settings::trials::on(larp_game::settings::Ours::DetailedLog, || false).into()))
 }
 
 /// `LARP_PC_RENDER_TIMELINE=<folder>`: see the module.

@@ -685,6 +685,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_ASYNC_COMPUTE",
     "LARP_WEATHER_FIX",
     "LARP_STEADY_INDIRECT_LIGHT",
+    "LARP_PC_RENDER_HAIR",
     "LARP_RT_FAR_OBJECTS",
     "LARP_SHADOW_FIX",
     "LARP_PAD_MENU_CHORD",
@@ -992,6 +993,9 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if paths.data_dir.is_absolute() {
         // Preparation reads the same settings.ini (including postfx_strips) as Play.
         child.env("LARP_DATA_DIR", &paths.data_dir);
+        if native::chosen(config) && settings::fine_hair(&paths.data_dir) {
+            child.env("LARP_PC_RENDER_HAIR", "1");
+        }
     }
     if kind == Kind::Shaders && native::chosen(config) {
         child

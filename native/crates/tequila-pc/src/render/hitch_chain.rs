@@ -910,7 +910,7 @@ struct Look {
 
 /// Starts it, if it is asked for.
 fn start() -> bool {
-    if !std::env::var("LARP_PC_HITCH_CHAIN").is_ok_and(|v| v.trim() == "1") {
+    if !crate::settings::trials::on(larp_game::settings::Ours::DetailedLog, || std::env::var("LARP_PC_HITCH_CHAIN").is_ok_and(|v| v.trim() == "1")) {
         return false;
     }
     let started = std::thread::Builder::new().name("pc-hitches".into()).spawn(|| {

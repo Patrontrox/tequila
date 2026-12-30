@@ -13,7 +13,7 @@
 //!   (Beer-XOF, GPL-3.0-or-later), with rules against light that stays behind vehicles from Fidelity (808squigg, GPL-3.0-or-later) and of our own;
 //!   the source says what was changed. `steady_indirect_light` in F10 and the launcher, or `LARP_STEADY_INDIRECT_LIGHT=1` (off by default), enables it instead of the pack's own.
 //!   It keeps one round of the probes' rays (32 frames), and a thin edge keeps its light though the upscaler shifts the picture.
-//!   With Steady Indirect Light on, `LARP_STEADY_LEAVES=1` (off by default) runs the build in which leaves and whatever else sways keep a few frames too.
+//!   With Steady Indirect Light on, `steady_leaves` in the page Tests (or `LARP_STEADY_LEAVES=1`; off by default) runs the build in which leaves and whatever else sways keep a few frames too.
 //!
 //! Darner has seven more here: the five shadows of local lights (VODKA #2460) and their two filters (VODKA #4057). Tequila's packs have those
 //! already, in versions of its own that are faster, so they stay out.
@@ -66,29 +66,36 @@ fn leaves_asked(said: Option<&str>) -> bool {
     said.is_some_and(on)
 }
 
+/// What the player has now of the two switches: the steady light, and leaves with it. The file's word comes before the variables'.
+fn chosen() -> (bool, bool) {
+    static ASKED: OnceLock<(bool, bool)> = OnceLock::new();
+    let asked = || *ASKED.get_or_init(|| (std::env::var(STEADY).is_ok_and(|v| on(&v)), leaves_asked(std::env::var(LEAVES).ok().as_deref())));
+    (crate::settings::trials::on(larp_game::settings::Ours::SteadyLight, || asked().0), crate::settings::trials::on(larp_game::settings::Ours::SteadyLeaves, || asked().1))
+}
+
+/// The same as this process began: the pipelines are made with that, and are called after it.
+fn begun() -> (bool, bool) {
+    static BEGUN: OnceLock<(bool, bool)> = OnceLock::new();
+    *BEGUN.get_or_init(|| {
+        let (steady, leaves) = chosen();
+        if steady {
+            tracing::info!("PC renderer: steady indirect light is on{}", if leaves { ", and for leaves and whatever sways too" } else { "" });
+        } else {
+            tracing::info!("PC renderer: steady indirect light is off: light from other surfaces keeps as few frames as the title does");
+        }
+        (steady, leaves)
+    })
+}
+
 /// Whether [`LIGHT_LEAVES`] stands for [`LIGHT_STEADY`], where that runs at all.
 fn steady_leaves() -> bool {
-    static ASKED: OnceLock<bool> = OnceLock::new();
-    *ASKED.get_or_init(|| leaves_asked(std::env::var(LEAVES).ok().as_deref()))
+    begun().1
 }
 
 /// Whether the pack's own [`LIGHT`] runs: unless `steady_indirect_light` is on in settings.ini, or, where that says nothing,
 /// `LARP_STEADY_INDIRECT_LIGHT`.
 fn light_stays() -> bool {
-    static STAYS: OnceLock<bool> = OnceLock::new();
-    *STAYS.get_or_init(|| {
-        let chosen = crate::settings::wanted(larp_game::settings::Target::Ours(larp_game::settings::Ours::SteadyLight));
-        let enabled = chosen.map_or_else(|| std::env::var(STEADY).is_ok_and(|v| on(&v)), |v| v != 0.0);
-        if enabled {
-            tracing::info!("PC renderer: steady indirect light is on");
-            if steady_leaves() {
-                tracing::info!("PC renderer: leaves and whatever sways keep a few frames of it too ({LEAVES})");
-            }
-        } else {
-            tracing::info!("PC renderer: steady indirect light is off: light from other surfaces keeps as few frames as the title does");
-        }
-        !enabled
-    })
+    !begun().0
 }
 
 /// Which built-in [`LIGHT`] build runs: steady when requested (with `leaves`, the one that steadies what sways too), short-history with
@@ -103,41 +110,43 @@ fn light_choice(stays: bool, leaves: bool, raw: bool) -> Option<&'static [u8]> {
     }
 }
 
-/// Whether [`other`] runs in the place of the light's program: the quick card's Check compares the two in play.
-static OTHER: AtomicBool = AtomicBool::new(false);
-/// Some list has the light's program, and the other one of it is there.
-static HAS_OTHER: AtomicBool = AtomicBool::new(false);
-
-/// The light's program is to be the other one: without Steady Indirect Light where it is on, with it where it is off.
-pub(crate) fn turn_light(on: bool) {
-    OTHER.store(on, Relaxed);
+/// Which program finds the light from other surfaces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Light {
+    /// The one the pipelines were made with, which is not one of ours.
+    Packs,
+    Short,
+    Steady,
+    Leaves,
 }
 
-pub(super) fn light_turned() -> bool {
-    OTHER.load(Relaxed)
+/// `begun`: as [`begun`], with whether Max Ray Tracing is on.
+fn light_for((steady, leaves): (bool, bool), begun: (bool, bool), raw: bool) -> Light {
+    match (steady, leaves) {
+        (true, true) => Light::Leaves,
+        (true, false) => Light::Steady,
+        // (Began with the steady one, there is no pipeline with the pack's: the short one is like it, and has the same rules at a car.)
+        _ if raw || begun.0 => Light::Short,
+        _ => Light::Packs,
+    }
 }
 
-/// Whether there is something to turn ([`turn_light`]).
-pub(crate) fn light_turns() -> bool {
-    HAS_OTHER.load(Relaxed)
+/// The program that is to run now. The switches count at once: a pipeline with [`LIGHT`] has the others beside it ([`others`]).
+pub(super) fn light_now() -> Light {
+    light_for(chosen(), begun(), super::raw::wanted())
 }
 
-pub(super) fn has_other() {
-    HAS_OTHER.store(true, Relaxed);
-}
+/// The pack's own [`LIGHT`] binds the same as ours, so that each of ours may run in its place.
+static FITS: AtomicBool = AtomicBool::new(false);
 
-pub(crate) fn light_is_steady() -> bool {
-    !light_stays()
-}
-
-/// The program that stands for [`LIGHT`] with the switch the other way round, if `code` runs now. Only with a quick card, as nobody else can turn it.
-pub(super) fn other(hash: u64, stage: Stage, code: &[u8]) -> Option<&'static [u8]> {
-    (hash == LIGHT && crate::panels::has_quick_card()).then(|| other_of(stage, code, light_stays(), steady_leaves())).flatten()
-}
-
-fn other_of(stage: Stage, code: &[u8], stays: bool, leaves: bool) -> Option<&'static [u8]> {
-    // (Off, it is the short one also where the pack's own would run: that is what it is like, and it has the same rules at a car.)
-    light_of(stage, code, !stays, leaves, true)
+/// What may stand in the place of program `hash` later on, but for the one that does now.
+pub(super) fn others(hash: u64, stage: Stage) -> Vec<(Light, &'static [u8])> {
+    if hash != LIGHT || stage != Stage::Compute || !FITS.load(Relaxed) {
+        return Vec::new();
+    }
+    let now = light_for(begun(), begun(), super::raw::wanted());
+    let all = [(Light::Short, LIGHT_SHORT), (Light::Steady, LIGHT_STEADY), (Light::Leaves, LIGHT_LEAVES)];
+    all.into_iter().filter(|(light, _)| *light != now).collect()
 }
 
 /// The choice for a process that reads no settings.ini.
@@ -226,6 +235,7 @@ pub(super) fn of(hash: u64, stage: Stage, code: &[u8]) -> Option<&'static [u8]> 
         return signed_cones(stage, code, use_signed_cones());
     }
     if hash == LIGHT {
+        FITS.fetch_or(light_of(stage, code, false, false, false).is_some(), Relaxed);
         return light_of(stage, code, light_stays(), steady_leaves(), super::raw::wanted());
     }
     of_with(hash, stage, code, true)
@@ -339,14 +349,35 @@ mod tests {
     }
 
     #[test]
-    fn the_other_light_is_the_one_with_the_switch_the_other_way_round() {
-        let of = |code, stays, leaves| other_of(Stage::Compute, code, stays, leaves).map(<[u8]>::as_ptr);
-        assert_eq!(of(LIGHT_STEADY, false, false), Some(LIGHT_SHORT.as_ptr()));
-        assert_eq!(of(LIGHT_LEAVES, false, true), Some(LIGHT_SHORT.as_ptr()));
-        assert_eq!(of(LIGHT_SHORT, true, false), Some(LIGHT_STEADY.as_ptr()));
-        assert_eq!(of(LIGHT_SHORT, true, true), Some(LIGHT_LEAVES.as_ptr()));
-        assert!(other_of(Stage::Pixel, LIGHT_STEADY, false, false).is_none());
-        assert!(other_of(Stage::Compute, &[], false, false).is_none(), "one that binds something else has none");
+    fn the_switches_choose_among_all_programs_of_the_light_at_once() {
+        let (off, on, leaves) = ((false, false), (true, false), (true, true));
+        for (raw, begun) in [(false, off), (false, on), (true, off), (true, leaves)] {
+            assert_eq!(light_for(on, begun, raw), Light::Steady);
+            assert_eq!(light_for(leaves, begun, raw), Light::Leaves);
+            let without = if !raw && begun == off { Light::Packs } else { Light::Short };
+            assert_eq!(light_for(off, begun, raw), without, "{raw} {begun:?}");
+            assert_eq!(light_for((false, true), begun, raw), without, "leaves alone do nothing");
+        }
+        // What a pipeline begins with is what these say too.
+        for (raw, begun) in [(false, off), (true, off), (false, on), (true, leaves)] {
+            let code = light_choice(!begun.0, begun.1, raw).map(<[u8]>::as_ptr);
+            let named = match light_for(begun, begun, raw) {
+                Light::Packs => None,
+                Light::Short => Some(LIGHT_SHORT),
+                Light::Steady => Some(LIGHT_STEADY),
+                Light::Leaves => Some(LIGHT_LEAVES),
+            };
+            assert_eq!(code, named.map(<[u8]>::as_ptr));
+        }
+    }
+
+    #[test]
+    fn the_light_has_its_others_once_the_packs_own_is_known_to_fit() {
+        assert!(others(RENEWED[0].0, Stage::Compute).is_empty());
+        _ = of(LIGHT, Stage::Compute, LIGHT_STEADY);
+        let all = others(LIGHT, Stage::Compute);
+        assert!(all.len() >= 2 && all.iter().all(|(_, code)| declared(code) == declared(LIGHT_STEADY)));
+        assert!(others(LIGHT, Stage::Pixel).is_empty());
     }
 
     #[test]

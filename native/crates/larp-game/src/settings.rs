@@ -219,6 +219,26 @@ pub enum Ours {
     CutsceneBars,
     /// Light from walls and floors is kept from more frames, and steadier (`render::renewed`): 0 the title's own way, 1 on.
     SteadyLight,
+    /// [`Self::SteadyLight`] for what sways too (`render::renewed`).
+    SteadyLeaves,
+    /// Whose the ticks are with three pictures to a frame or more: 0 both in turns, then the better one, 1 the driver, 2 Tequila (`render::reflex`).
+    TickPacing,
+    /// What a frame may make of the files' textures: 0 as usual, 1 what is new waits as long as it takes, 2 finer levels count too (`render::files_card`).
+    TexturePacing,
+    /// Looks at what Windows has left on the card, and gives stored textures up early (`render::governor`).
+    MemoryGuard,
+    /// Ray Reconstruction gets the water's surface (`render::rr_reflections`).
+    RrWater,
+    /// The sun's shadows of leaves as on the PS5 Pro (`render::renewed::leaves`).
+    LeafShadows,
+    /// Our programs for facades and layered surfaces in the place of the pack's (`render::pack`).
+    FacadePrograms,
+    /// Functions of the engine in a version of ours (`engine::hot_functions`).
+    EngineFunctions,
+    /// Finer strands of hair. The launcher tells it to whoever makes the pack, too (`LARP_PC_RENDER_HAIR`).
+    FineHair,
+    /// The card's clock and the way through long frames, for the log (`render::clock`, `render::hitch_chain`).
+    DetailedLog,
     /// Threads that compile pipelines before play (0: all but two).
     PreloadWorkers,
     /// The light of the finished picture on a screen in HDR, times this.
@@ -385,6 +405,10 @@ impl Ours {
     pub const fn usual(self) -> &'static str {
         match self {
             Self::DolbyVision | Self::SteadyLight => "off",
+            Ours::SteadyLeaves | Ours::LeafShadows | Ours::EngineFunctions | Ours::FineHair | Ours::DetailedLog => "off",
+            Ours::MemoryGuard | Ours::RrWater | Ours::FacadePrograms => "on",
+            Ours::TickPacing => "try",
+            Ours::TexturePacing => "usual",
             Ours::PadFirstPerson | Ours::AntiLag2 => "off",
             Ours::Adapter => "Windows' choice",
             Ours::DarkTitle => "auto",
@@ -2349,8 +2373,100 @@ pub const SETTINGS: &[Setting] = &[
         "Keeps light reflected from walls and floors steady, so soft spots and dots do not flash with DLSS or while the camera turns. Turn it off if trees flicker, or if light or shade trails behind vehicles.",
         Ours::SteadyLight,
         SWITCH,
-        When::Start("the program for it is chosen before the pipelines are made"),
+        When::Now,
         Some("LARP_STEADY_INDIRECT_LIGHT"),
+    ),
+    // What is still being tried: a page of its own in F10 and in the launcher ("Tests"). None has a variable that would lock its row: where the file
+    // says nothing, the older variable of the same thing counts (`tequila-pc`'s `settings/trials.rs`).
+    ours(
+        "steady_leaves",
+        "Steady light on leaves",
+        "With steady indirect light: leaves and other things that sway keep their light for a few frames too, so trees flicker less.",
+        Ours::SteadyLeaves,
+        SWITCH,
+        When::Now,
+        None,
+    ),
+    ours(
+        "tick_pacing",
+        "Pacing at 3x to 6x",
+        "Who times the frames with frame generation at 3x or more. try: both take turns, and the better one stays.",
+        Ours::TickPacing,
+        &[c("try", 0.0), c("driver", 1.0), c("tequila", 2.0)],
+        When::Now,
+        None,
+    ),
+    ours(
+        "texture_pacing",
+        "Textures while you turn",
+        "usual: new textures are spread over frames, for 0.1 s at most. patient: for as long as it takes. strict: sharper versions count too.",
+        Ours::TexturePacing,
+        &[c("usual", 0.0), c("patient", 1.0), c("strict", 2.0)],
+        When::Now,
+        None,
+    ),
+    ours(
+        "memory_guard",
+        "Video memory guard",
+        "Gives up stored textures before the card runs out of memory. Off: more stays on the card, but it stutters once that is full.",
+        Ours::MemoryGuard,
+        SWITCH,
+        When::Now,
+        None,
+    ),
+    ours(
+        "rr_water",
+        "Water in Ray Reconstruction",
+        "Tells Ray Reconstruction where the surface of the water is, for clearer reflections. Only with Ray Reconstruction.",
+        Ours::RrWater,
+        SWITCH,
+        When::Now,
+        None,
+    ),
+    ours(
+        "leaf_shadows",
+        "PS5 Pro leaf shadows",
+        "The sun's ray-traced shadows of leaves as on the PS5 Pro.",
+        Ours::LeafShadows,
+        SWITCH,
+        When::Start("the programs are chosen before the pipelines are made"),
+        None,
+    ),
+    ours(
+        "facade_programs",
+        "Our facade shaders",
+        "Our own shaders for building fronts and layered surfaces. Turn it off if walls turn black: the game's own run then.",
+        Ours::FacadePrograms,
+        SWITCH,
+        When::Start("the programs are chosen before the pipelines are made"),
+        None,
+    ),
+    ours(
+        "engine_functions",
+        "Faster engine functions",
+        "Some of the engine's functions run in a version made for your processor (AVX2 or AVX-512).",
+        Ours::EngineFunctions,
+        SWITCH,
+        When::Start("the title's code is patched for it once, before it runs"),
+        None,
+    ),
+    ours(
+        "fine_hair",
+        "Fine hair",
+        "Thinner strands and less blur in hair. Only with DLSS or DLAA. The next start converts two shaders again.",
+        Ours::FineHair,
+        SWITCH,
+        When::Start("its two programs are made before the title starts"),
+        None,
+    ),
+    ours(
+        "detailed_log",
+        "Detailed log for tests",
+        "The log says what the card spends its time on and what holds long frames up. A little slower: turn it off after the test.",
+        Ours::DetailedLog,
+        SWITCH,
+        When::Start("the clocks are set up with the card"),
+        None,
     ),
     ours(
         "preload_workers",

@@ -478,7 +478,7 @@ impl Builtins {
         let road_normals = !std::env::var("LARP_PC_ROAD_NORMALS").is_ok_and(|v| v.trim() == "0");
         let mesh_2ee0 = opt_in(std::env::var("LARP_PC_MESH_2EE0").ok().as_deref());
         let hair_search = !opt_out(std::env::var("LARP_PC_HAIR_SEARCH").ok().as_deref());
-        let layered = super::dlss_inputs::says("LARP_PC_LAYERED_GBUFFER");
+        let layered = crate::settings::trials::on(larp_game::settings::Ours::FacadePrograms, || super::dlss_inputs::says("LARP_PC_LAYERED_GBUFFER"));
         let mesh_twins = !std::env::var("LARP_PC_MESH_TWINS").is_ok_and(|v| v.trim() == "0");
         Self {
             enabled: !off, shaders: if off { &[] } else { shaders }, nvidia, road_normals, mesh_2ee0, hair_search, layered, mesh_twins,

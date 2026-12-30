@@ -45,7 +45,11 @@ fn asked(said: Option<&str>, name: &str) -> bool {
 
 /// Call before the game runs.
 pub(super) fn install(base: usize) {
-    let said = std::env::var("LARP_PC_HOT_FUNCTIONS").ok();
+    // (The switch is for all of them; the variable may name some.)
+    let said = match crate::settings::trials::said(larp_game::settings::Ours::EngineFunctions) {
+        Some(on) => Some(on.to_string()),
+        None => std::env::var("LARP_PC_HOT_FUNCTIONS").ok(),
+    };
     let avx512 = is_x86_feature_detected!("avx512f");
     if !is_x86_feature_detected!("avx2") {
         return;
@@ -55,7 +59,7 @@ pub(super) fn install(base: usize) {
         // SAFETY: the mapped program of the build, of which nothing runs yet. The bytes there are compared, ours takes the same arguments and does
         // the same, and the processor was asked for what it needs.
         match unsafe { place(base, function, ours) } {
-            Ok(()) => tracing::info!("the engine: `{}` is ours (LARP_PC_HOT_FUNCTIONS)", function.name),
+            Ok(()) => tracing::info!("the engine: `{}` is ours (engine_functions)", function.name),
             Err(why) => tracing::warn!("the engine: `{}` stays the game's: {why}", function.name),
         }
     }

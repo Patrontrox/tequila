@@ -169,6 +169,17 @@ export const nativeOnlyFields: string[] = [
   'audio_latency',
   'audio_cores',
   'audio_realtime',
+  // Tests (Native)
+  'steady_leaves',
+  'leaf_shadows',
+  'fine_hair',
+  'facade_programs',
+  'rr_water',
+  'tick_pacing',
+  'texture_pacing',
+  'memory_guard',
+  'engine_functions',
+  'detailed_log',
 ]
 
 /** Keys that display a compact `Native` badge beside their label (includes those with bespoke dim hints). */
@@ -480,7 +491,7 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'steadyLight',
     label: 'Steady Indirect Light',
-    description: 'Keeps light reflected from walls and floors steady, so soft spots do not flash with DLSS or while the camera turns. Turn it off if trees flicker, or if light or shade trails behind vehicles (applies on next launch).',
+    description: 'Keeps light reflected from walls and floors steady, so soft spots do not flash with DLSS or while the camera turns. Turn it off if trees flicker, or if light or shade trails behind vehicles. Changes at once, also while you play.',
     control: 'toggle',
   },
   {
@@ -655,6 +666,7 @@ export const settingsTabs: { id: SettingsTab; label: string }[] = [
   { id: 'keybinds', label: 'Controls' },
   { id: 'game', label: 'Game & Paths' },
   { id: 'advanced', label: 'Advanced' },
+  { id: 'tests', label: 'Tests' },
   { id: 'debug', label: 'Debug' },
 ]
 
@@ -1043,6 +1055,23 @@ export const gameTabLaunchFields: string[] = [
   'weatherFix',
 ]
 export const gameTabPathKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'bindings']
+
+/** The Tests tab. F10 has the same rows on a page of its own. */
+export const testPictureFields: string[] = [
+  'steady_leaves',
+  'leaf_shadows',
+  'fine_hair',
+  'facade_programs',
+  'rr_water',
+]
+export const testSpeedFields: string[] = [
+  'tick_pacing',
+  'texture_pacing',
+  'memory_guard',
+  'engine_functions',
+  'detailed_log',
+]
+export const testFields: string[] = [...testPictureFields, ...testSpeedFields]
 
 /** Advanced tuning fields moved cleanly out of everyday tabs. */
 export const advancedEngineFields: string[] = [

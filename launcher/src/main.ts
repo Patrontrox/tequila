@@ -43,6 +43,9 @@ import {
   nativeBadgeKeys,
   nativeNotes,
   nativeOnlyFields,
+  testFields,
+  testPictureFields,
+  testSpeedFields,
   neuralRenderingFields,
   pathFields,
   postfxFields,
@@ -4011,6 +4014,27 @@ function settingsTabHtml(id: SettingsTab, filter = ''): string {
 
   if (id === 'keybinds') return renderKeybindsTab()
 
+  if (id === 'tests') {
+    return `
+      <div class="callout" role="note">
+        <div class="callout-body">
+          <span class="callout-icon">${icons.info}</span>
+          <p class="callout-text">
+            <strong>New things that are still being tried</strong><br>
+            <span>Change one at a time, so you know what made the difference. Half of them change in the game at once, from here or from F10 › Tests; the others say that they wait for the next launch.</span>
+          </p>
+        </div>
+      </div>
+      <div class="adv-section">
+        <h3 class="adv-section-title">Picture</h3>
+        <div class="flat-rows">${testPictureFields.map(renderFieldByKey).join('')}</div>
+      </div>
+      <div class="adv-section">
+        <h3 class="adv-section-title">Smoothness &amp; Speed</h3>
+        <div class="flat-rows">${testSpeedFields.map(renderFieldByKey).join('')}</div>
+      </div>`
+  }
+
   if (id === 'debug') return debugTab.render()
 
   if (id === 'game') {
@@ -5767,6 +5791,9 @@ async function resetActiveSettingsTab(): Promise<void> {
     tabLabel = 'Sound'
     resetKeys(soundTabFields)
     keepAudioDeviceName('default')
+  } else if (settingsTab === 'tests') {
+    tabLabel = 'Tests'
+    launchChanged = resetKeys(testFields)
   } else if (settingsTab === 'advanced') {
     tabLabel = 'Advanced'
     launchChanged = resetKeys(advancedResetFields())

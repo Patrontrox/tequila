@@ -1720,9 +1720,15 @@ row at which a fault is gone. A row has the engine's own frames a second without
 End measures by itself while the player stands still: three seconds to settle and six that count for each turn, the player's picture before, between and after the rows, and
 each row held against the mean of the two turns beside it. The log has the result (`quick card: check: ..`) then, and when the page is left.
 
-Steady Indirect Light is chosen before the pipelines are made, so its switch waits for the next start. With a quick card its program is made both ways, the second with
-`_short` in the place of the steady one or the other way round (`renewed::other`), and the page turns between the two. What one of them left in the history the
-other goes on from, so the first second after a turn says nothing.
+Steady Indirect Light changes at once, on this page and with its own switch. The program each choice runs is made beside the first one, after it (`renewed::others`), and a
+pipeline takes the one that is chosen now when it is set. What one of them left in the history the other goes on from, so the first second after a change says nothing.
+
+### The page Tests
+
+What is still being tried has settings of its own, in the launcher's tab Tests and on a page of F10: `steady_leaves`, `tick_pacing`, `texture_pacing`, `memory_guard` and
+`rr_water` change at once; `leaf_shadows`, `facade_programs`, `engine_functions`, `fine_hair` and `detailed_log` at the next start. The line in `settings.ini` has the first
+word, then the variable there was before (`settings/trials.rs`), then what is usual. `settings/follow.rs` looks at the file twice a second: a line that somebody else changed,
+as the launcher does, counts as if it had been chosen in F10.
 
 ## Switches
 
@@ -1824,7 +1830,7 @@ other goes on from, so the first second after a turn says nothing.
 | `LARP_RDNA2_BENT_CONES=0` | Radeon RX 6000 with ray tracing: the pack's own program for the bent cones runs instead of the one that keeps a negative tilt (`renewed.rs`) |
 | `LARP_RDNA2_NIGHT_SHADOWS=0` | Radeon RX 6000 with ray tracing: the pack's own upscaled pixel pass runs instead of the dark-shadow exposure compensation (`pack/night.rs`) |
 | `LARP_STEADY_INDIRECT_LIGHT=1` | opts into the updated indirect light program (`renewed.rs`) to reduce flashing soft spots on small surfaces, and dots of light and patches that jump on far ceilings beside small lamps. Leaves and twigs keep the title's own light: they sway, and held light made patches of a tree flicker. Off by default from 0.8.1; Steady Indirect Light in the launcher |
-| `LARP_STEADY_LEAVES=1` | with the light above, and off by default: leaves, twigs and whatever else sways keep up to eight frames of it, are looked for around and averaged with their neighbours like all else, but are still not held for the 32 frames. It calms thin cover; where neighbouring pixels share one grain it changes little (`34fb51b8a0312e82_leaves.dxil`). Read at the start |
+| `LARP_STEADY_LEAVES=1` | with the light above, and off by default: leaves, twigs and whatever else sways keep up to eight frames of it, are looked for around and averaged with their neighbours like all else, but are still not held for the 32 frames. It calms thin cover; where neighbouring pixels share one grain it changes little (`34fb51b8a0312e82_leaves.dxil`). `steady_leaves` in the page Tests |
 | `LARP_PC_RENDER_LEAN_LISTS=0` | a list for graphics begins with a wait for everything again, though the one before it ended with one, and textures go home and back where the engine only splits a list |
 | `LARP_PC_RENDER_EXACT_WAITS=0` | every wait the engine asks for is one for everything |
 | `LARP_PAIRED_GROUPS=0` | a group of the card does one of the engine's everywhere |
