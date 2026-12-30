@@ -6,6 +6,8 @@
 //!
 //! While it shows, the arrows, Page Up, Page Down, Home and End are the card's and kept from the game. All others stay the game's.
 //!
+//! Its third page tells which effect a fault comes from, and what each costs ([`check`]).
+//!
 //! What a look, the clock, the frame rate, a slot or the comparison changes counts until the game ends. `settings.ini` gets only what the player
 //! changes in a row, and with End all of the card's values, which go into the chosen slot as well (`dlss5_slots.ini`).
 use std::path::Path;
@@ -13,11 +15,14 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
+use larp_core::i18n;
 use larp_game::settings::{SETTINGS, Setting, When};
 use tequila_overlay::overlay::{self, Band, Panel, Row, Span, Tone};
 
 use crate::render::frames;
 use crate::settings;
+
+mod check;
 
 type Pick = Option<usize>;
 
@@ -213,6 +218,8 @@ const TARGETS: [u32; 7] = [0, 30, 35, 40, 45, 50, 60];
 const NR: &str = "neural_rendering";
 const NR_SCALE: &str = "neural_rendering_scale";
 const SLOTS: usize = 3;
+/// The page of [`check`].
+const CHECK: usize = 2;
 
 static OPEN: AtomicBool = AtomicBool::new(false);
 
@@ -221,6 +228,11 @@ fn key_named(text: &str) -> Option<u8> {
     let def = SETTINGS.iter().find(|def| def.key == "overlay_key")?;
     let choice = def.choices.iter().find(|c| c.text.eq_ignore_ascii_case(text.trim()))?;
     Some(choice.value as u8).filter(|&vk| vk != 0)
+}
+
+/// Whether the player asked for the card.
+pub(super) fn there() -> bool {
+    own_key().is_some()
 }
 
 fn own_key() -> Option<u8> {
@@ -379,6 +391,8 @@ pub(super) struct Card {
     slot: usize,
     /// What the comparison put aside.
     aside: Option<Vec<(&'static str, Pick)>>,
+    /// The third page, while it shows.
+    check: Option<check::Check>,
     looked: Option<(Instant, u64)>,
     fps: f64,
     note: &'static str,
@@ -405,8 +419,9 @@ impl Card {
             return self.close();
         } else {
             match vk {
-                PAGE_UP => (self.tab, self.cursor) = (0, 0),
-                PAGE_DOWN => (self.tab, self.cursor) = (1, 0),
+                PAGE_UP => self.page(self.tab.saturating_sub(1)),
+                PAGE_DOWN => self.page((self.tab + 1).min(CHECK)),
+                _ if self.check.is_some() => self.checks(vk),
                 UP => self.cursor = (self.cursor + rows - 1) % rows,
                 DOWN => self.cursor = (self.cursor + 1) % rows,
                 LEFT => self.step(false),
@@ -419,7 +434,35 @@ impl Card {
         self.paint();
     }
 
+    fn page(&mut self, tab: usize) {
+        if self.tab == tab {
+            return;
+        }
+        self.back();
+        if let Some(check) = self.check.take() {
+            check.end();
+        }
+        (self.tab, self.cursor) = (tab, 0);
+        self.check = (tab == CHECK).then(|| check::Check::begin(Instant::now()));
+    }
+
+    fn checks(&mut self, vk: u8) {
+        let Some(check) = &mut self.check else { return };
+        let at = Instant::now();
+        match vk {
+            UP | DOWN => check.go(vk == DOWN, at),
+            LEFT | RIGHT => check.blink(at),
+            HOME => check.mark(),
+            END => check.measure(at),
+            _ => {}
+        }
+    }
+
     fn close(&mut self) {
+        // (The page is one to look at: the card opens with the first again.)
+        if self.check.is_some() {
+            self.page(0);
+        }
         // (Nobody is to play on with the comparison and wonder where it went.)
         self.back();
         show(false);
@@ -445,7 +488,9 @@ impl Card {
         self.looked = Some((at, drawn));
         let new = drawn.saturating_sub(count);
         self.fps = new as f64 / took.as_secs_f64();
-        if self.aside.is_none() {
+        if let Some(check) = &mut self.check {
+            check.turn(at);
+        } else if self.aside.is_none() {
             if let Some(last) = self.clock {
                 let look = look_at(hour());
                 if look != last {
@@ -596,6 +641,10 @@ impl Card {
     }
 
     fn panel(&self) -> Panel {
+        let tabs = vec!["DLSS 5".into(), "PRO / RT".into(), i18n::text("quick.check.tab").to_owned()];
+        if let Some(check) = &self.check {
+            return check.panel(tabs, self.tab);
+        }
         let rows = self.items().iter().enumerate().map(|(i, &(key, label))| Row {
             band: if i == self.cursor { Band::Selected } else { Band::Plain },
             spans: vec![
@@ -603,7 +652,7 @@ impl Card {
                 Span { column: 1, tone: Tone::Value, text: self.value(key) },
             ],
         });
-        Panel { columns: 52, rows: rows.collect(), tabs: vec!["DLSS 5".into(), "PRO / RT".into()], active_tab: self.tab }
+        Panel { columns: 52, rows: rows.collect(), tabs, active_tab: self.tab }
     }
 
     fn paint(&self) {
@@ -677,6 +726,19 @@ mod tests {
         assert_eq!(slot_of(&both, 1), []);
         assert_eq!(slot_of(&both, 2), [("gamma", "18")]);
         assert_eq!(slot_of("[slot1]\nweather=rain\n[slotx]\ngamma=1\n", 0), [], "nothing the card does not have");
+    }
+
+    #[test]
+    fn the_pages_come_one_after_the_other_and_a_closed_card_checks_nothing() {
+        let mut card = Card::default();
+        for (key, tab) in [(PAGE_UP, 0), (PAGE_DOWN, 1), (PAGE_DOWN, 2), (PAGE_DOWN, 2), (PAGE_UP, 1), (PAGE_DOWN, 2)] {
+            let to = if key == PAGE_UP { card.tab.saturating_sub(1) } else { (card.tab + 1).min(CHECK) };
+            card.page(to);
+            assert_eq!((card.tab, card.check.is_some()), (tab, tab == CHECK));
+        }
+        assert_eq!(card.panel().tabs.len(), 3);
+        card.close();
+        assert!(card.check.is_none() && card.tab == 0);
     }
 
     #[test]

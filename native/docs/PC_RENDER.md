@@ -1342,7 +1342,7 @@ long each time. On a loading screen or in the front end that says nothing of the
 `holdtrial.rs`: where DLSS itself makes two pictures or more to a frame (3x to 6x on an RTX 50) nobody has measured whether that hold or the driver's sleep does
 better, and the ticks were always the driver's. Now both take turns in play, 200 frames each and in pairs, so that a scene that slowly changes speaks for nobody. After
 three to eight comparisons of four turns (one to three minutes at 35 frames a second) the hold keeps the ticks if the engine's frames came at least 2 % faster with it, by more than chance, and were not done
-over 8 % later after their tick. Otherwise, and where presents stand or the rate halves, they stay the driver's. The log has the answer (`Reflex with 3 pictures to a
+over 8 % later after their tick. Otherwise, and where the rate halves, they stay the driver's. (Standing presents end neither the trial nor a hold that won it: each generated picture waits for its place, whoever has the ticks.) The log has the answer (`Reflex with 3 pictures to a
 frame: ...`), which is looked at again after 20,000 frames, then twice as many. Menus, loading screens, a frame limit that holds and an unlocker's
 pictures are left out, and so is V-Sync where the pictures, the generated ones counted, take more than 80 % of the screen's refreshes (90 % once it runs; `LARP_TICK_HOLD_VSYNC=0`: V-Sync
 always). In the game it got as far as one comparison (RTX 5070 Ti, 6x, V-Sync off): -6.4 % time per frame, +13.2 % from the tick to the end; then presents stood and the driver kept the ticks. `LARP_PC_REFLEX_MFG`: `driver` as before, `hold` without the trial.
@@ -1711,6 +1711,18 @@ Milliseconds for the draws of a frame by day, without their pixels (RTX 4080), a
   this itself already was not looked into.
 * `VW=56` or `72` for `replay.exe`: words a vertex, as `probe.py` made them (more than 28 values). `LOW=19,21`: words with a single half in them, whose
   upper bits nobody reads (the translation leaves something there). `synth_touched.py` is `synth.py` for `df4b2c7798c14c90`.
+
+### Which effect draws a fault
+
+The quick card (`LARP_QUICK_CARD_KEY=f6`) has a third page (`panels/quick_card/check.rs`). The row the cursor is on is the one effect that is off; all else is as the
+player has it, and nothing is written to `settings.ini`. Up and Down go through the effects, Left and Right take one back in and out in the same place, and Home marks the
+row at which a fault is gone. A row has the engine's own frames a second without that effect, and how much shorter a frame is, against what there is of the player's picture.
+End measures by itself while the player stands still: three seconds to settle and six that count for each turn, the player's picture before, between and after the rows, and
+each row held against the mean of the two turns beside it. The log has the result (`quick card: check: ..`) then, and when the page is left.
+
+Steady Indirect Light is chosen before the pipelines are made, so its switch waits for the next start. With a quick card its program is made both ways, the second with
+`_short` in the place of the steady one or the other way round (`renewed::other`), and the page turns between the two. What one of them left in the history the
+other goes on from, so the first second after a turn says nothing.
 
 ## Switches
 
