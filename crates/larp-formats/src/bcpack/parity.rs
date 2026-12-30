@@ -1,3 +1,4 @@
+// Adapted from VODKA v0.8.0 / larp-more-better v0.7.0, GPL-3.0-or-later
 use super::*;
 use fast_bcpack::encode::{self, Fragment, Rng};
 
@@ -92,7 +93,7 @@ fn history_boundaries_fragmentation_and_padding() {
                 let bytes = blocks * mode.block_bytes();
                 let frag = [1, 7, 64, 1024][blocks % 4];
                 let (mut src, _) =
-                    encode::synthetic(mode, blocks as u64 * 17, blocks, frag, &pair.fast.0);
+                    encode::synthetic(mode, blocks as u64 * 17, blocks, frag, &pair.fast.base);
                 assert!(pair.check(bc, &src, bytes));
                 assert!(!pair.check(bc, &src[..src.len() - 1], bytes));
                 src.extend([0xff, 0, 0x10, 1, 0, 0xff, 0]);
@@ -109,7 +110,7 @@ fn every_cut_and_single_bit_flip_and_random_garbage() {
     for mode in MODES {
         let bc = mode.codec() / 4;
         let len = mode.block_bytes() * 3;
-        let (mut src, _) = encode::synthetic(mode, rng.next_u64(), 3, 17, &pair.fast.0);
+        let (mut src, _) = encode::synthetic(mode, rng.next_u64(), 3, 17, &pair.fast.base);
         for i in 0..src.len() {
             assert!(!pair.check(bc, &src[..i], len));
             for bit in 0..8 {
@@ -142,7 +143,7 @@ fn all_control_pairs_including_reserved_bits_and_invalid_prefixes() {
             0
         } else {
             pair.fast
-                .0
+                .base
                 .bc7
                 .control
                 .iter()
@@ -162,7 +163,7 @@ fn all_control_pairs_including_reserved_bits_and_invalid_prefixes() {
             let valid = if bc == 6 {
                 code & 31 < 14
             } else {
-                pair.fast.0.bc7.control[usize::from(code & 511)].is_some()
+                pair.fast.base.bc7.control[usize::from(code & 511)].is_some()
             };
             assert_eq!(pair.check(bc, &src, 48), valid, "control {code}");
         }
@@ -173,7 +174,7 @@ fn all_control_pairs_including_reserved_bits_and_invalid_prefixes() {
 fn large_bc7_exceeds_retained_scratch_then_decodes_a_small_request() {
     let pair = Pair::new(false);
     for blocks in [262_145, 7] {
-        let (src, _) = encode::synthetic(Mode::Bc7, 0xbca7, blocks, 1024, &pair.fast.0);
+        let (src, _) = encode::synthetic(Mode::Bc7, 0xbca7, blocks, 1024, &pair.fast.base);
         assert!(pair.check(7, &src, blocks * 16));
     }
 }
@@ -403,4 +404,109 @@ fn fnv(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
         (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
     })
+}
+
+#[test]
+fn streaming_decoder_matches_frozen_output_and_rejection_writes() {
+    for old in [false, true] {
+        let mut pair = Pair::new(old);
+        pair.fast.stream = Some(Box::new(stream::Tables::parse_with(BUILTIN, old).unwrap()));
+        for mode in MODES {
+            if old && mode != Mode::Bc7 {
+                continue;
+            }
+            let bc = mode.codec() / 4;
+            for blocks in [63, 64, 65, 128, 257, 4096] {
+                let len = blocks * mode.block_bytes();
+                let (src, _) = encode::synthetic(mode, 12345, blocks, 1024, &pair.fast.base);
+                // Also exercise the core directly, so a retry cannot mask a rejection.
+                let mut out = vec![0; len];
+                stream::decode(bc, &src, &mut out, pair.fast.stream.as_ref().unwrap()).unwrap();
+                let mut expected = vec![0; len];
+                reference::decode(bc, &src, &mut expected, &pair.original).unwrap();
+                assert_eq!(out, expected, "BC{bc} {blocks} blocks");
+                assert!(pair.check(bc, &src, len));
+                assert!(!pair.check(bc, &src[..src.len() - 1], len));
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "release benchmark"]
+fn compare_decoders() {
+    use stream::Path;
+    let pair = Pair::new(false);
+    let stream = stream::Tables::parse_with(BUILTIN, false).unwrap();
+    let mut paths = vec![Path::Avx2];
+    if Path::best() != Path::Avx2 {
+        paths.push(Path::best());
+    }
+    for mode in MODES {
+        let bc = mode.codec() / 4;
+        let blocks = 65536;
+        let (src, _) = encode::synthetic(mode, 12345, blocks, 1024, &pair.fast.base);
+        let mut base = vec![0; blocks * mode.block_bytes()];
+        fast_bcpack::decode(bc, &src, &mut base, &pair.fast.base).unwrap();
+        let mut dst = base.clone();
+        // The best of many short runs in turn: the machine may be busy.
+        let mut best = vec![std::time::Duration::MAX; 1 + paths.len()];
+        for _ in 0..60 {
+            for (i, time) in best.iter_mut().enumerate() {
+                let start = std::time::Instant::now();
+                match i {
+                    0 => fast_bcpack::decode(bc, &src, &mut dst, &pair.fast.base).unwrap(),
+                    i => assert!(decode_stream(bc, &src, &mut dst, &stream, paths[i - 1])),
+                }
+                *time = (*time).min(start.elapsed());
+                assert_eq!(base, dst);
+            }
+        }
+        let rate = |t: std::time::Duration| base.len() as f64 / t.as_secs_f64() / 1e6;
+        eprint!("BC{bc} MB/s: fast-bcpack {:.0}", rate(best[0]));
+        for (path, &time) in paths.iter().zip(&best[1..]) {
+            eprint!(
+                ", {path:?} {:.0} (x{:.2})",
+                rate(time),
+                rate(time) / rate(best[0])
+            );
+        }
+        eprintln!();
+    }
+}
+
+/// Core cycles per block through the public decoder, on a machine whose clock
+/// may drift: each pass is scaled by a chain of multiplications (3 cycles
+/// each) timed right before and after it. The median of the passes.
+#[test]
+#[ignore = "release benchmark"]
+fn cycles_per_block() {
+    fn cycle() -> f64 {
+        let start = std::time::Instant::now();
+        let mut x = std::hint::black_box(3u64);
+        for _ in 0..20_000 {
+            x = std::hint::black_box(x.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        }
+        std::hint::black_box(x);
+        start.elapsed().as_secs_f64()
+    }
+    let tables = Tables::builtin().unwrap();
+    for mode in MODES {
+        let bc = mode.codec() / 4;
+        let blocks = 16384;
+        let (src, _) = encode::synthetic(mode, 12345, blocks, 1024, &tables.base);
+        let mut dst = vec![0; blocks * mode.block_bytes()];
+        let mut passes: Vec<f64> = (0..301)
+            .map(|_| {
+                let before = cycle();
+                let start = std::time::Instant::now();
+                decode(bc, &src, &mut dst, &tables).unwrap();
+                let took = start.elapsed().as_secs_f64();
+                std::hint::black_box(&dst);
+                took / (before + cycle()) / blocks as f64
+            })
+            .collect();
+        passes.sort_by(f64::total_cmp);
+        eprintln!("BC{bc} {:.6}", passes[passes.len() / 2] * 1e6);
+    }
 }

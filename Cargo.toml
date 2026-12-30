@@ -7,7 +7,7 @@ exclude = ["native"]
 [workspace.package]
 version = "0.8.3-rc2"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 license = "GPL-3.0-or-later"
 publish = false
 
