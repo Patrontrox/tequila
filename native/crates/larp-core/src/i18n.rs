@@ -300,9 +300,10 @@ fn parse_override_json(src: &str) -> Option<BTreeMap<String, String>> {
                 if b < 0x20 {
                     return None;
                 }
-                let ch = std::str::from_utf8(&self.src[self.pos..]).ok()?.chars().next()?;
-                out.push(ch);
-                self.pos += ch.len_utf8();
+                // (Up to the next byte that means something. All of them are ASCII, so none stands inside a letter.)
+                let end = self.src[self.pos..].iter().position(|b| matches!(b, b'"' | b'\\' | 0..0x20)).map_or(self.src.len(), |n| self.pos + n);
+                out.push_str(std::str::from_utf8(&self.src[self.pos..end]).ok()?);
+                self.pos = end;
             }
             None
         }

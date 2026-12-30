@@ -3,10 +3,9 @@
 # By itself: a push to `experimental` that changes more than documents makes the next test build, v<next version>-test.<number of the run>.
 # By hand: Actions, "Release Windows x64", Run workflow. Without a version it is a test build too.
 #
-# Made to be quick. Native, launcher and classic are built at once, each on a machine of its own. tequila.exe carries the native files, so the
-# classic job makes everything else first and takes them when they are there; it packs and publishes as well, which saves two machines and
-# carrying some hundred megabytes between them. What did not change comes from the caches: the crates of others from rust-cache, ours and the
-# C and C++ from sccache, by content and not by time.
+# Made to be quick. Native, launcher and classic are built at once, each on a machine of its own; classic packs and publishes as well, which saves a
+# machine. What did not change comes from the caches, by content and not by time: the crates of others from rust-cache, ours and the C and C++ from
+# sccache, the shaders from crates/larp-pack/dxc_cache.rs.
 name: Release Windows x64
 
 on:
@@ -189,6 +188,7 @@ jobs:
     needs: prepare
     runs-on: windows-latest
     env:
+      TEQUILA_DXC_CACHE: 'C:\dxc-cache'
       TEQUILA_BUILD_ID: ${{ needs.prepare.outputs.build_id }}
       LTO: ${{ needs.prepare.outputs.lto }}
     steps:
@@ -225,22 +225,13 @@ jobs:
             throw "Unexpected D3D12Core.dll SHA256: $hash"
           }
 
-      # apps/larp/build.rs compiles what is older than its source, and a checkout makes every source new.
-      - name: Clear old replacement shaders
-        shell: bash
-        run: rm -rf target/shader-replace
-
-      - name: Cache the replacement shaders
-        id: shaders
+      # Our HLSL by content (crates/larp-pack/dxc_cache.rs): a changed program is compiled, the others come from here.
+      - name: Cache the compiled shaders
         uses: actions/cache@v4
         with:
-          path: target/shader-replace
-          key: shader-replace-${{ hashFiles('shaders/**', 'apps/larp/build.rs', 'apps/larp/build_support/**') }}
-
-      - name: Take them as they are
-        if: steps.shaders.outputs.cache-hit == 'true'
-        shell: bash
-        run: find target/shader-replace -type f -exec touch {} +
+          path: ${{ env.TEQUILA_DXC_CACHE }}
+          key: dxc-${{ hashFiles('shaders/**', 'apps/larp/build.rs', 'crates/larp-pack/**') }}
+          restore-keys: dxc-
 
       - name: Unpack the list of pipelines
         shell: pwsh
@@ -255,23 +246,41 @@ jobs:
           } finally { $packed.Dispose() }
           "TEQUILA_NATIVE_LIST=$list" >> $env:GITHUB_ENV
 
-      # tequila.exe's own build script ends at the native files that are not there yet. All else is made by then.
-      - name: Build all but tequila.exe itself
+      # Without TEQUILA_NATIVE_DIR: the native files are in the package, beside tequila.exe, and with a second copy inside it would have to wait for them.
+      - name: Build tequila.exe
         id: compile
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
-          $env:TEQUILA_NATIVE_DIR = Join-Path $env:GITHUB_WORKSPACE 'target\native\x86_64-pc-windows-msvc\release'
+          # (What an earlier build left here is not this one's.)
+          Remove-Item -Recurse -Force target\shader-replace -ErrorAction SilentlyContinue
           $env:TEQUILA_NATIVE_D3D12 = Join-Path $env:GITHUB_WORKSPACE 'D3D12\D3D12Core.dll'
-          "TEQUILA_NATIVE_DIR=$env:TEQUILA_NATIVE_DIR", "TEQUILA_NATIVE_D3D12=$env:TEQUILA_NATIVE_D3D12" >> $env:GITHUB_ENV
-          cargo build --release --locked -p larp --features native-pack --target x86_64-pc-windows-msvc --keep-going --timings *> prebuild.log
-          Get-Content prebuild.log -Tail 60
-          $failed = @(Select-String -Path prebuild.log -Pattern '^\s*error: (could not compile|failed to run custom build command for) `([^` ]+)' | ForEach-Object { $_.Matches[0].Groups[2].Value } | Select-Object -Unique)
-          if ($failed.Count -ne 1 -or $failed[0] -ne 'larp') { throw "Expected larp alone to wait for the native files, got: $($failed -join ', ')." }
+          cargo build --release --locked -p larp --features native-pack --target x86_64-pc-windows-msvc --timings
+          if ($LASTEXITCODE -ne 0) { throw "Classic build failed with exit code $LASTEXITCODE." }
           python scripts/build-timings.py target/cargo-timings/cargo-timing.html
           sccache --show-stats
           sccache --stop-server | Out-Null
-          exit 0
+
+          $ErrorActionPreference = 'Stop'
+          $targetDir = Join-Path $env:GITHUB_WORKSPACE 'target'
+          $targetTriple = 'x86_64-pc-windows-msvc'
+          $exe = Join-Path $targetDir "$targetTriple\release\tequila.exe"
+
+          # The build's packed copy of the list (apps/larp/build.rs) unpacks to the list and stands in tequila.exe.
+          $latin = [Text.Encoding]::GetEncoding(28591)
+          $program = $latin.GetString([IO.File]::ReadAllBytes($exe))
+          $carried = $false
+          $copies = Get-ChildItem -Path (Join-Path $targetDir "$targetTriple\release\build\larp-*\out\render.pipelines.z") -File -ErrorAction SilentlyContinue
+          foreach ($copy in $copies) {
+            $bytes = [IO.File]::ReadAllBytes($copy.FullName)
+            if (-not $bytes.Length -or $program.IndexOf($latin.GetString($bytes), [StringComparison]::Ordinal) -lt 0) { continue }
+            $unzip = [IO.Compression.DeflateStream]::new([IO.MemoryStream]::new($bytes), [IO.Compression.CompressionMode]::Decompress)
+            $list = [IO.MemoryStream]::new()
+            try { $unzip.CopyTo($list) } finally { $unzip.Dispose() }
+            if ($list.Length -ge (Get-Item -LiteralPath $env:TEQUILA_NATIVE_LIST).Length) { $carried = $true }
+          }
+          if (-not $carried) { throw 'tequila.exe does not carry the list of pipelines.' }
+          Write-Host 'tequila.exe carries the list of pipelines.'
 
       - name: Keep what was compiled
         if: always() && steps.compile.outcome == 'success'
@@ -303,35 +312,6 @@ jobs:
           }
           take native-bin native target/native/x86_64-pc-windows-msvc/release
           take launcher-bin launcher target/launcher/release
-
-      - name: Build tequila.exe
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Continue'
-          cargo build --release --locked -p larp --features native-pack --target x86_64-pc-windows-msvc --timings
-          if ($LASTEXITCODE -ne 0) { throw "Classic build failed with exit code $LASTEXITCODE." }
-          python scripts/build-timings.py target/cargo-timings/cargo-timing.html
-
-          $ErrorActionPreference = 'Stop'
-          $targetDir = Join-Path $env:GITHUB_WORKSPACE 'target'
-          $targetTriple = 'x86_64-pc-windows-msvc'
-          $exe = Join-Path $targetDir "$targetTriple\release\tequila.exe"
-
-          # The build's packed copy of the list (apps/larp/build.rs) unpacks to the list and stands in tequila.exe.
-          $latin = [Text.Encoding]::GetEncoding(28591)
-          $program = $latin.GetString([IO.File]::ReadAllBytes($exe))
-          $carried = $false
-          $copies = Get-ChildItem -Path (Join-Path $targetDir "$targetTriple\release\build\larp-*\out\render.pipelines.z") -File -ErrorAction SilentlyContinue
-          foreach ($copy in $copies) {
-            $bytes = [IO.File]::ReadAllBytes($copy.FullName)
-            if (-not $bytes.Length -or $program.IndexOf($latin.GetString($bytes), [StringComparison]::Ordinal) -lt 0) { continue }
-            $unzip = [IO.Compression.DeflateStream]::new([IO.MemoryStream]::new($bytes), [IO.Compression.CompressionMode]::Decompress)
-            $list = [IO.MemoryStream]::new()
-            try { $unzip.CopyTo($list) } finally { $unzip.Dispose() }
-            if ($list.Length -ge (Get-Item -LiteralPath $env:TEQUILA_NATIVE_LIST).Length) { $carried = $true }
-          }
-          if (-not $carried) { throw 'tequila.exe does not carry the list of pipelines.' }
-          Write-Host 'tequila.exe carries the list of pipelines.'
 
       - name: Package portable Windows x64 release
         shell: pwsh
