@@ -61,6 +61,8 @@ pub mod sync;
 pub mod tables;
 #[cfg(windows)]
 pub mod tupdate;
+#[cfg(all(windows, test))]
+mod tupdate_places;
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};

@@ -124,6 +124,11 @@ const CHANGED: &[(usize, &str)] = &[
     (0x016E_FAB6, "RT scene fill for path traced plant shadows"),
     (0x01DF_5040, "the start of the levels of detail"),
     (0x0235_6CC2, "whether the pause menu has Exit Game"),
+    (0x00A1_C6C9, "the corners of the view, the first of eight"),
+    (0x00A1_C914, "the corners of the view, the last of eight"),
+    (0x017C_1B25, "the phone's photo"),
+    (0x04D9_EE10, "a bit of the streaming"),
+    (0x04EE_AA03, "the loop before a frame is drawn"),
 ];
 
 /// Check the full instruction ranges even when the retail image is unavailable.
