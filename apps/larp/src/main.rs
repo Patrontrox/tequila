@@ -14,6 +14,7 @@ mod heap_events;
 mod hooks;
 mod inspect;
 mod jobpool;
+mod long_noise;
 mod mips;
 mod mods;
 mod native;
