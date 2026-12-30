@@ -95,12 +95,15 @@ export function createDebugTab(host: Host) {
     el('debug-vars')?.setAttribute('aria-invalid', String(problems.length > 0))
   }
 
+  /** Lower case and without accents: "camara" finds "cámara". */
+  const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
   function drawList(): void {
     const box = el('debug-list')
     if (!box || !list) return
-    const words = query.toLowerCase().replace(/=.*$/, '').trim().split(/\s+/).filter(Boolean)
+    const words = plain(query).replace(/=.*$/, '').trim().split(/\s+/).filter(Boolean)
     const found = list.filter(v => {
-      const hay = `${v.name} ${v.about ?? ''} ${explained(v.name) ?? ''} ${ENGINES[v.in]}`.toLowerCase()
+      const hay = plain(`${v.name} ${v.about ?? ''} ${explained(v.name) ?? ''} ${ENGINES[v.in]}`)
       return words.every(word => hay.includes(word))
     })
     // What has the words in its name goes first.
