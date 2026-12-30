@@ -46,6 +46,7 @@ pub mod spatial_fallback;
 pub mod vehicle;
 pub mod viewwatch;
 // From larp-more-better v0.8.1 (GPL-3.0-or-later): the ripples and foam of small waters in order.
+pub mod title_view;
 pub mod water_order;
 
 pub use host::HostPolicy;

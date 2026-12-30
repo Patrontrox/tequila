@@ -19,6 +19,7 @@ pub mod color_filter;
 mod command_pages;
 mod crashguard;
 mod crit_path_opt;
+mod drawn_steps;
 mod vehicleguard;
 pub mod crowds;
 mod csm_tuning;
@@ -138,6 +139,13 @@ mod view_guard;
 mod view_watch;
 mod visible;
 mod watchdog_table;
+/// The classic version's own file: the same places in the same program.
+#[path = "../../../../../crates/larp-hle/src/title_view.rs"]
+mod title_view;
+/// The same.
+#[path = "../../../../../crates/larp-recomp/src/tupdate.rs"]
+#[allow(dead_code, reason = "what only the classic version asks for")]
+mod tupdate;
 mod water_order;
 mod weather;
 mod weathers;
@@ -239,6 +247,7 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         steady_reflections::install(crate::title::BUILD, base);
         photo_mode::install(crate::title::BUILD, base);
         streamed_geom_eh::install(crate::title::BUILD, base)?;
+        drawn_steps::install(base);
         phone_exposure::install(crate::title::BUILD, base)?;
         pipeline_eh::install(crate::title::BUILD, base)?;
         ranges::install(base, hooks)?;
@@ -338,6 +347,11 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     // (Foam and ripples of small waters, on unless `LARP_WATER_DISTURBER_ORDER=0`. It compares the lock `spins` replaces in `finish`.)
     // SAFETY: by contract.
     unsafe { water_order::install(crate::title::BUILD, base) };
+    // SAFETY: by contract, and the image is as long as its header says.
+    unsafe {
+        title_view::install(base);
+        tupdate::install(base, image::BYTES, |at, old, new| larp_loader::patch(at, old, new));
+    }
     // (More of the kind, from Suspect Native and Darner: each compares its places first, and is left out where one of them differs.)
     event_pool::install(base);
     vehicle_lod_distances::install(base);

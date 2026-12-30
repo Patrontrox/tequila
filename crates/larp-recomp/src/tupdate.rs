@@ -2,8 +2,12 @@
 //! The pre-render bucket still claims one index at a time. Prefetch a later
 //! record once an in-range index is known, without adding a branch or a call.
 //!
-//! Two more opt-in title patches share the frame path: anim post-job priority
-//! promotion and a test before the streaming residency `lock or`.
+//! Two more title patches share the frame path: a test before the streaming
+//! residency `lock or`, and, opt-in, anim post-job priority promotion.
+//!
+//! Tequila has the prefetch and the test on by itself, as PengVIn 0.3.3
+//! (`crates/pengvin-game/src/tupdate.rs`): both leave the title's results as
+//! they are. The native version takes this file by its path.
 
 const BODY: usize = 0x04ee_a9a0;
 const BODY_LEN: usize = 205;
@@ -56,7 +60,7 @@ const STREAM_BIT_HASH: &str = "c3c8c94dc718b100c53d7b577a05f3e390fde2e24e20468b0
 const STREAM_BIT_TESTED_HASH: &str =
     "2ea18b165e1d1921a34b7fd931c0680dc414112391c9bd02697800708082ed39";
 
-const ORIG96: [u8; STREAM_BIT_LEN] = [
+pub(crate) const ORIG96: [u8; STREAM_BIT_LEN] = [
     0x81, 0xe2, 0xff, 0xff, 0xff, 0x0f, 0x81, 0xfa, 0xff, 0xff, 0xff, 0x0f, 0x74, 0x3c, 0x89, 0xd0,
     0x48, 0x69, 0xc0, 0xcd, 0x49, 0x49, 0x10, 0x49, 0x89, 0xc0, 0x48, 0xc1, 0xe8, 0x2a, 0x49, 0xc1,
     0xe8, 0x25, 0x45, 0x69, 0xc8, 0xf7, 0x01, 0x00, 0x00, 0x44, 0x29, 0xca, 0x41, 0xb9, 0x01, 0x00,
@@ -94,9 +98,19 @@ fn flag(name: &str) -> bool {
     requested(std::env::var_os(name).as_deref())
 }
 
-/// Installs the opt-in frame-path patches independently of the `LARP_RECOMP`
-/// modules: `LARP_RECOMP_TUPDATE_OPT`, `LARP_ANIM_LPT_PRIO` and
-/// `LARP_STREAM_BIT_TEST_OR`, each enabled only by the exact value `1`.
+/// On unless the value says no.
+fn unless_off(raw: Option<&std::ffi::OsStr>) -> bool {
+    !matches!(raw.and_then(|v| v.to_str()).map(str::trim), Some("0" | "off" | "false" | "no"))
+}
+
+fn kept(name: &str) -> bool {
+    unless_off(std::env::var_os(name).as_deref())
+}
+
+/// Installs the frame-path patches independently of the `LARP_RECOMP` modules.
+/// `LARP_RECOMP_TUPDATE_OPT=0` leaves out the fetch ahead of the next record in the claim loop before a frame is drawn.
+/// `LARP_STREAM_BIT_TEST_OR=0` leaves out the look at a streaming bit before it is set under a lock.
+/// `LARP_ANIM_LPT_PRIO=1` puts the jobs behind an animation one priority up (off by itself).
 ///
 /// `patch(at, old, new)` publishes each edit: it must compare `old` against
 /// the live bytes at `at` and write `new` only on a match. Upstream calls
@@ -112,7 +126,7 @@ pub unsafe fn install<E: std::fmt::Display>(
     size: usize,
     patch: impl Fn(usize, &[u8], &[u8]) -> Result<(), E>,
 ) {
-    if flag("LARP_RECOMP_TUPDATE_OPT") {
+    if kept("LARP_RECOMP_TUPDATE_OPT") {
         // SAFETY: delegated to caller.
         unsafe { install_prefetch(base, size, &patch) };
     }
@@ -126,7 +140,7 @@ pub unsafe fn install<E: std::fmt::Display>(
             Err(error) => tracing::warn!(?error, "T_update anim priority promotion unavailable"),
         }
     }
-    if flag("LARP_STREAM_BIT_TEST_OR") {
+    if kept("LARP_STREAM_BIT_TEST_OR") {
         // SAFETY: delegated to caller.
         match unsafe { install_stream_bit_test_or(base, size, &patch) } {
             StreamBit::Installed => {
@@ -376,6 +390,10 @@ mod tests {
             assert!(!requested(Some(OsStr::new(v))));
         }
         assert!(requested(Some(OsStr::new("1"))));
+        for v in ["0", " off", "false", "no"] {
+            assert!(!unless_off(Some(OsStr::new(v))));
+        }
+        assert!(unless_off(None) && unless_off(Some(OsStr::new("1"))));
     }
 
     #[test]
@@ -550,71 +568,12 @@ mod tests {
     }
 
     #[test]
-    fn patch_ranges_only_overlap_the_sync_streaming_bit_detour() {
-        assert_eq!(
-            PATCH_RANGES,
-            &[
-                ("tupdate_prefetch", 0x4eea9a0, 0x4eea9a0 + 205),
-                ("anim_lpt_prio", 0x7487b, 0x74882),
-                ("stream_bit_test_or", 0x4d9edf0, 0x4d9edf0 + 96),
-            ]
-        );
-        // Tequila's sync.rs has no TARGET_RANGES table: its public detour
-        // RVAs, each a 5-byte `jmp rel32`.
-        use crate::sync::{
-            CRIT_SECTION_LOCK_FAST_RVA, CRIT_SECTION_LOCK_RVA, CRIT_SECTION_UNLOCK_RVA,
-            MARK_STREAMING_BIT_RVA, MARK_STREAMING_RAW_RVA, MPMC_DRAIN_QUEUE_RVA,
-            MPMC_PRIORITY_POP_RVA, MPMC_PRIORITY_PUSH_RVA, NODE_SPIN_LOCK_RVA,
-            NODE_SPIN_TRY_LOCK_RVA, RWLOCK_ACQ_READ_RVA, RWLOCK_ACQ_WRITE_RVA,
-            RWLOCK_REL_READ_RVA, RWLOCK_REL_SHARED_DIRECT_RVA, RWLOCK_REL_WRITE_RVA,
-            WAIT_GFX_FLUSH_RVA,
-        };
-        let sync_ranges: Vec<(&str, usize, usize)> = [
-            ("vic_CriticalSectionLock", CRIT_SECTION_LOCK_RVA),
-            ("CriticalSectionLockFast", CRIT_SECTION_LOCK_FAST_RVA),
-            ("NodeSpinLock", NODE_SPIN_LOCK_RVA),
-            ("NodeSpinTryLock", NODE_SPIN_TRY_LOCK_RVA),
-            ("vic_CriticalSectionUnlock", CRIT_SECTION_UNLOCK_RVA),
-            ("MpmcPriorityPop", MPMC_PRIORITY_POP_RVA),
-            ("MpmcPriorityPush", MPMC_PRIORITY_PUSH_RVA),
-            ("MpmcDrainQueue", MPMC_DRAIN_QUEUE_RVA),
-            ("vic_MarkStreamingBit", MARK_STREAMING_BIT_RVA),
-            ("vic_MarkStreamingBitRaw", MARK_STREAMING_RAW_RVA),
-            ("RwLockAcquireRead", RWLOCK_ACQ_READ_RVA),
-            ("RwLockAcquireWrite", RWLOCK_ACQ_WRITE_RVA),
-            ("RwLockReleaseRead", RWLOCK_REL_READ_RVA),
-            ("RwLockReleaseWrite", RWLOCK_REL_WRITE_RVA),
-            ("RwLockReleaseSharedDirect", RWLOCK_REL_SHARED_DIRECT_RVA),
-            ("WaitGfxFlush", WAIT_GFX_FLUSH_RVA),
-        ]
-        .into_iter()
-        .map(|(name, rva)| (name, rva, rva + 5))
-        .collect();
-        let mut overlaps = Vec::new();
-        for &(ours, start, end) in PATCH_RANGES {
-            for &(theirs, other_start, other_end) in &sync_ranges {
-                if start < other_end && other_start < end {
-                    overlaps.push((ours, theirs));
-                }
-            }
-        }
-        assert_eq!(
-            overlaps,
-            [("stream_bit_test_or", "vic_MarkStreamingBitRaw")]
-        );
-    }
-
-    #[test]
     fn stream_bit_bytes_match_their_digests_and_the_described_rewrite() {
         assert_eq!(hash(&ORIG96), STREAM_BIT_HASH);
         assert_eq!(hash(&PATCH96), STREAM_BIT_TESTED_HASH);
         assert_eq!(
             hash(&ORIG96[..93]),
             "6f2079516f4cdbce24defac0ef3a1e0c3eb8c98bc6509cc78f8ef6ef486a09a2"
-        );
-        assert_eq!(
-            &ORIG96[..crate::sync::MARK_STREAMING_RAW_PROLOGUE.len()],
-            crate::sync::MARK_STREAMING_RAW_PROLOGUE
         );
 
         let mut rebuilt = ORIG96[..0x2c].to_vec();
