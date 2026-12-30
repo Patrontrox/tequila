@@ -41,10 +41,12 @@ runs:
         $user = $env:USERPROFILE
         $flags = @("--remap-path-prefix=$user=~", "--remap-path-prefix=$repo=tequila",
           "--remap-path-prefix=$user\.rustup=rustup", "--remap-path-prefix=$user\.cargo=cargo")
-        $lines = @("CARGO_NET_RETRY=5")
+        # What runs while building (packing the native files and the launcher's pictures) is compiled to be quick.
+        $lines = @("CARGO_NET_RETRY=5", "CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_OPT_LEVEL=3")
         if ('${{ inputs.cache }}' -ne 'launcher') {
+          # (With a dash: sccache takes a slash here for one more source file, and compiles all C anew.)
           $flags = @('-C', 'target-cpu=x86-64-v3') + $flags
-          $lines += "DXC=$dxc", 'CC_SHELL_ESCAPED_FLAGS=1', "CFLAGS='/d1trimfile:$repo\'",
+          $lines += "DXC=$dxc", 'CC_SHELL_ESCAPED_FLAGS=1', "CFLAGS='-d1trimfile:$repo\'",
             "TEQUILA_VERSION=$('${{ inputs.tag }}'.TrimStart('v'))", "CARGO_PROFILE_RELEASE_LTO=$env:LTO", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=$(if ($env:LTO -eq 'fat') { 1 } else { 16 })"
         }
         $lines += "CARGO_ENCODED_RUSTFLAGS=$($flags -join [string][char]0x1F)"

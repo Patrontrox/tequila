@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 #[path = "dxc_path.rs"]
 #[allow(dead_code, reason = "Darner's own build uses all of it")]
 mod dxc_path;
+mod dxc_cache;
 
 // The replacements the classic version ships no more, each with its reason: `RETIRED`.
 include!("../larp-gpu/src/retired_shaders.rs");
@@ -102,6 +103,8 @@ fn main() {
         jobs.push((out.join(format!("{name}.native-packed.dxil")), name, from, "PACKED_HALVES=1"));
     }
     let (next, failed) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
+    println!("cargo:rerun-if-changed=dxc_cache.rs");
+    let cache = dxc_cache::Cache::new(&dxc, &shaders);
     std::thread::scope(|s| {
         for _ in 0..4 {
             s.spawn(|| {
@@ -109,33 +112,40 @@ fn main() {
                     // What the ray programs count for the classic version's log: nobody binds a place for that here.
                     let text = std::fs::read_to_string(from).expect("a source");
                     let counts = |l: &str| l.trim_start().starts_with("rt_counts.") || l.contains("rt_counts : register(u252");
-                    let mut source = from.to_path_buf();
+                    let (mut source, mut given) = (from.to_path_buf(), None);
                     if *with == "NO_RAYS" || text.lines().any(counts) {
                         source = to.with_extension("hlsl");
                         let kept: String = text.lines().filter(|l| !counts(l)).map(|l| l.to_owned() + "\n").collect();
                         let kept = if *with == "NO_RAYS" { include_str!("no_rays.hlsli").to_owned() + "\n" + &kept } else { kept };
-                        std::fs::write(&source, kept).expect("a source without its counts");
+                        std::fs::write(&source, &kept).expect("a source without its counts");
+                        given = Some(kept);
                     }
                     // (As `apps/larp/build.rs` compiles them.)
-                    let run = Command::new(&dxc)
-                        .args(["-nologo", "-T", profile(name), "-E", "main", "-HV", "2021", "-O3", "-Qstrip_reflect"])
-                        // (The sun's shadow blocks written whole: `sun_block.hlsli`. The classic version is built without.)
-                        .args(["-D", "LARP_SUN_BLOCK=1"])
-                        .args(if with.is_empty() { vec![] } else { vec!["-D", with] })
-                        .arg("-I")
-                        .arg(from.parent().expect("a folder"))
-                        .arg("-I")
-                        .arg(&native_replace)
-                        .arg("-I")
-                        .arg(&root)
-                        .arg(&source)
-                        .arg("-Fo")
-                        .arg(to)
-                        .output();
-                    match run {
-                        Ok(run) if run.status.success() => {}
-                        Ok(run) => failed.lock().unwrap().push(format!("{name}: {}", String::from_utf8_lossy(&run.stderr))),
-                        Err(e) => failed.lock().unwrap().push(format!("{}: {e}; name the compiler in DXC", dxc.display())),
+                    let folder = from.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy();
+                    let made = cache.make(given.as_ref().unwrap_or(&text), &[include_str!("build.rs"), &folder, profile(name), with], to, || {
+                        let run = Command::new(&dxc)
+                            .args(["-nologo", "-T", profile(name), "-E", "main", "-HV", "2021", "-O3", "-Qstrip_reflect"])
+                            // (The sun's shadow blocks written whole: `sun_block.hlsli`. The classic version is built without.)
+                            .args(["-D", "LARP_SUN_BLOCK=1"])
+                            .args(if with.is_empty() { vec![] } else { vec!["-D", with] })
+                            .arg("-I")
+                            .arg(from.parent().expect("a folder"))
+                            .arg("-I")
+                            .arg(&native_replace)
+                            .arg("-I")
+                            .arg(&root)
+                            .arg(&source)
+                            .arg("-Fo")
+                            .arg(to)
+                            .output();
+                        match run {
+                            Ok(run) if run.status.success() => Ok(()),
+                            Ok(run) => Err(format!("{name}: {}", String::from_utf8_lossy(&run.stderr))),
+                            Err(e) => Err(format!("{}: {e}; name the compiler in DXC", dxc.display())),
+                        }
+                    });
+                    if let Err(why) = made {
+                        failed.lock().unwrap().push(why);
                     }
                 }
             });

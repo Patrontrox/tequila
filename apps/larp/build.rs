@@ -31,10 +31,13 @@ use std::time::SystemTime;
 
 #[path = "build_support/shader_output.rs"]
 mod shader_output;
+#[path = "../../crates/larp-pack/dxc_cache.rs"]
+mod dxc_cache;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build_support/shader_output.rs");
+    println!("cargo:rerun-if-changed=../../crates/larp-pack/dxc_cache.rs");
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKVersion,DATA");
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKPath,DATA");
@@ -244,10 +247,16 @@ fn compile_pending(jobs: Vec<(&Path, PathBuf, &str, &str)>, failed: &mut Vec<Str
         .unwrap_or(1)
         .clamp(1, 4)
         .min(jobs.len());
+    let package = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("Cargo sets CARGO_MANIFEST_DIR"));
+    let cache = dxc_cache::Cache::new(&compiler, &package.join("../../shaders"));
     let queue = std::sync::Mutex::new(jobs.into_iter());
     let worker = || {
         std::iter::from_fn(|| queue.lock().unwrap().next())
-            .filter_map(|(from, to, profile, opt)| compile(&compiler, from, &to, profile, opt).err())
+            .filter_map(|(from, to, profile, opt)| {
+                let folder = from.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy();
+                let source = std::fs::read_to_string(from).unwrap_or_else(|e| panic!("{}: {e}", from.display()));
+                cache.make(&source, &[include_str!("build.rs"), &folder, profile, opt], &to, || compile(&compiler, from, &to, profile, opt)).err()
+            })
             .collect::<Vec<_>>()
     };
     std::thread::scope(|scope| {
