@@ -936,7 +936,8 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         match saved_settings.get("frame_generation").map(String::as_str) {
             Some("2x") => Some("2"),
             Some("3x") => Some("3"),
-            Some("4x") => Some("4"),
+            // (Intel makes no more; 5x and 6x are DLSS's.)
+            Some("4x" | "5x" | "6x") => Some("4"),
             _ => None,
         }
     } else {

@@ -1087,7 +1087,7 @@ export default {
   "Info": "資訊",
   "Initializing…": "正在初始化…",
   "Ink": "墨色",
-  "Inserts generated frames between rendered frames for smoother motion (FSR is 2×; XeSS is 2× on NVIDIA/AMD and up to 4× on Intel Arc).": "在實際渲染的影格之間插入生成的影格，讓運動更流暢（FSR 為 2×；XeSS 在 NVIDIA/AMD 上為 2×，在 Intel Arc 上最高 4×）。",
+  "Inserts generated frames between rendered frames for smoother motion (5× and 6× need DLSS on an RTX 50; FSR is 2×; XeSS is 2× on NVIDIA/AMD and up to 4× on Intel Arc).": "在實際渲染的影格之間插入生成的影格，讓運動更流暢（FSR 為 2×；XeSS 在 NVIDIA/AMD 上為 2×，在 Intel Arc 上最高 4×）。",
   "Inserts generated frames between rendered frames for smoother motion.": "在渲染影格之間插入生成影格，使動作更流暢。",
   "Inserts generated frames between rendered ones.": "在實際渲染的影格之間插入生成的影格。",
   "Install": "安裝",

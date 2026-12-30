@@ -19,8 +19,9 @@ use windows::core::Interface;
 use super::textures::Tex;
 use crate::d3d::err;
 
-/// The most there are to each of the engine's frames.
-pub(super) const MOST: u32 = 3;
+/// The most there are to each of the engine's frames: 6x, which DLSS makes on an RTX 50 where driver and library say so. What a card, a library or
+/// another generator offers is less as a rule ([`wanted_by`]).
+pub(super) const MOST: u32 = 5;
 
 fn held<T>(lock: &'static Mutex<T>) -> MutexGuard<'static, T> {
     lock.lock().unwrap_or_else(|e| e.into_inner())
