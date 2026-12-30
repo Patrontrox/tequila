@@ -15,7 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'launcher', 'src', 'debug-variables.json')
 NAME = r'(?:LARP|TEQUILA)_[A-Z0-9_]*[A-Z0-9]'
 # Between the launcher, the game and the build: nobody sets these by hand.
-INSIDE = {'TEQUILA_BUILD_ID', 'TEQUILA_CLASSIC', 'TEQUILA_HOME', 'TEQUILA_NATIVE_DIR', 'TEQUILA_NATIVE_EMBED_DIR'}
+INSIDE = {'TEQUILA_DXC_CACHE', 'TEQUILA_VERSION', 'TEQUILA_BUILD_ID', 'TEQUILA_CLASSIC', 'TEQUILA_HOME', 'TEQUILA_NATIVE_DIR', 'TEQUILA_NATIVE_EMBED_DIR'}
 SKIP = {'target', 'tests', 'examples', 'benches', 'node_modules', 'third-party'}
 
 
