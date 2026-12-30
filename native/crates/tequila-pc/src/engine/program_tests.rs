@@ -138,6 +138,12 @@ const CHANGED: &[(usize, &str)] = &[
     (0x0202_6FD2, "a foot without a physical body"),
     (0x04F0_1507, "what swings on a body"),
     (0x0086_95C3, "what swings on a body, one more"),
+    (0x0008_FAA3, "how far a thing drawn beside its entity went"),
+    (0x00A1_C6C9, "the corners of the view, the first of eight"),
+    (0x00A1_C914, "the corners of the view, the last of eight"),
+    (0x017C_1B25, "the phone's photo"),
+    (0x04D9_EE10, "a bit of the streaming"),
+    (0x04EE_AA03, "the loop before a frame is drawn"),
 ];
 
 /// Check the full instruction ranges even when the retail image is unavailable.

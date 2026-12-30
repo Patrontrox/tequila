@@ -455,6 +455,10 @@ pub fn run(
     unsafe { larp_hle::recguard::install(image.base(), image.info().size_of_image as usize, known_build) };
     // SAFETY: the mapped title image; no title thread runs yet.
     unsafe { larp_hle::viewwatch::install(&hash, image.base()) };
+    if known_build {
+        // SAFETY: the mapped title image of the known build; no title thread runs yet.
+        unsafe { larp_hle::title_view::install(image.base()) };
+    }
     // SAFETY: the mapped title image; no title thread runs yet.
     unsafe { larp_hle::exit_game::install(&hash, image.base()) };
     // RT Ultra (larp-more-better v0.6.3): always-on Q3 ray-tracing guards plus the opt-in
@@ -546,6 +550,14 @@ pub fn run(
     // larp-more-better v0.6.3 (GPL-3.0-or-later): after all detours, before title threads.
     if title_opt_requested(|key| std::env::var(key).ok()) {
         crate::title_opt::install(&hash, image.base(), image.info());
+    }
+    if known_build {
+        // SAFETY: the mapped title image of that size; each place is compared first, and no title thread runs yet.
+        unsafe {
+            larp_recomp::tupdate::install(image.base(), image.info().size_of_image as usize, |at, old, new| {
+                larp_loader::patch(at, old, new)
+            });
+        }
     }
     let late = LateDlls {
         host: resolver.host.clone(),
