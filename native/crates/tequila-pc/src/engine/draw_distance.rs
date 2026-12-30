@@ -232,22 +232,27 @@ extern "system" fn started() {
     let original: extern "system" fn() = unsafe { std::mem::transmute(ORIGINAL.load(Acquire)) };
     original();
     SCALE.hold();
+    // START also rebuilt the model table. Share this hook and leave the draw scale independent.
+    super::model_detail::started();
 }
 
+/// Returns whether the table can be updated immediately after the engine initializes it.
+///
 /// # Safety
 /// The program of this build is mapped at `base` and nothing of it runs yet.
-pub(super) unsafe fn install(base: usize, hooks: &Hooks) -> Result<(), String> {
+pub(super) unsafe fn install(base: usize, hooks: &Hooks) -> Result<bool, String> {
     SCALE.at.store(base + super::known(hooks.lod_scale, "the scale of its distances")?, Release);
     if !super::enabled(AT_START) {
         tracing::info!("the engine: the scale of its distances is the player's from the first frame on ({AT_START})");
-        return Ok(());
+        return Ok(false);
     }
     // SAFETY: by contract; the function takes nothing and nobody looks at what it returns.
     if let Err(why) = unsafe { super::before(base, &START, started as *const () as usize, &ORIGINAL, "the start of its distances") } {
         // (Every frame puts the scale back all the same.)
         tracing::warn!("{why}; the player's distance counts from the first frame on");
+        return Ok(false);
     }
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]

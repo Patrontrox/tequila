@@ -34,3 +34,19 @@ test('livePlaytime advances smoothly from sessionStartedAtMs without double-coun
   )
   assert.deepEqual(active, { totalSeconds: 545, sessionSeconds: 45 })
 })
+
+test('playtime visibility defaults to shown unless explicitly disabled', () => {
+  const isVisible = cfg => cfg?.showPlaytime !== false
+  assert.equal(isVisible(undefined), true)
+  assert.equal(isVisible({}), true)
+  assert.equal(isVisible({ showPlaytime: true }), true)
+  assert.equal(isVisible({ showPlaytime: false }), false)
+})
+
+test('livePlaytime clears active sessionSeconds once sessionStartedAtMs is null', () => {
+  const ended = livePlaytime(
+    { totalSeconds: 600, activeSessionSeconds: 45, sessionStartedAtMs: null },
+    1_700_000_999_000,
+  )
+  assert.deepEqual(ended, { totalSeconds: 600, sessionSeconds: null })
+})

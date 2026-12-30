@@ -642,6 +642,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_OPTISCALER_XEFG_MULT",
     "LARP_FG_CAMERA",
     "LARP_FRAME_CAP",
+    "LARP_DISPLAY",
     "LARP_DLSS_PRESET",
     "LARP_DLSS_RR_PRESET",
     "LARP_RR_PRESET",
@@ -795,7 +796,143 @@ fn shader_fixture(root: &Path) {
     fs::write(root.join("shader-replace/0123456789abcdef.compute.dxil"), b"x").unwrap();
 }
 
+thread_local! {
+    static PREVIEW_DRY_RUN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+struct DryRunGuard(bool);
+
+impl DryRunGuard {
+    fn enter() -> Self {
+        Self(PREVIEW_DRY_RUN.with(|flag| flag.replace(true)))
+    }
+}
+
+impl Drop for DryRunGuard {
+    fn drop(&mut self) {
+        PREVIEW_DRY_RUN.with(|flag| flag.set(self.0));
+    }
+}
+
+fn is_dry_run() -> bool {
+    PREVIEW_DRY_RUN.with(std::cell::Cell::get)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchCommandPreview {
+    pub executable: String,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+    pub formatted: String,
+}
+
+fn quote_cli_arg(value: &str) -> String {
+    let needs_quotes = value.is_empty()
+        || value.bytes().any(|b| {
+            b.is_ascii_whitespace()
+                || matches!(
+                    b,
+                    b'"' | b'\'' | b'&' | b'|' | b'<' | b'>' | b'^' | b'%' | b'$' | b'`' | b'(' | b')' | b';'
+                )
+        });
+    if !needs_quotes {
+        return value.to_owned();
+    }
+    // Windows CommandLineToArgvW quoting: backslashes immediately preceding a quote
+    // or the closing quote must be doubled so they stay literal.
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('"');
+    let mut backslashes = 0usize;
+    for ch in value.chars() {
+        if ch == '\\' {
+            backslashes += 1;
+        } else if ch == '"' {
+            for _ in 0..(backslashes * 2 + 1) {
+                out.push('\\');
+            }
+            out.push('"');
+            backslashes = 0;
+        } else {
+            for _ in 0..backslashes {
+                out.push('\\');
+            }
+            backslashes = 0;
+            if ch == '\r' || ch == '\n' {
+                out.push(' ');
+            } else {
+                out.push(ch);
+            }
+        }
+    }
+    for _ in 0..(backslashes * 2) {
+        out.push('\\');
+    }
+    out.push('"');
+    out
+}
+
+/// Builds a side-effect-free preview of the exact executable, CLI arguments, and sorted `LARP_*`
+/// environment variables that Play would spawn with the supplied configuration.
+pub fn preview_launch_command(config: &Config, base: &Path) -> Result<LaunchCommandPreview> {
+    config.validate()?;
+    let root = runtime_dir(&config.paths.larp_exe)?;
+    let _dry_run = DryRunGuard::enter();
+    let mut cmd = prepare_command(config, &root, Kind::Play)?;
+    if native::chosen(config) {
+        let debug = debug_vars(&config.launch.debug_vars).active;
+        let inherited = crate::debug_vars::given(&debug, "LARP_LOG_FILE")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
+        cmd.envs(native::environment(config, &base.join("logs"), inherited));
+    }
+    let executable = cmd.get_program().to_string_lossy().into_owned();
+    let args: Vec<String> = cmd
+        .get_args()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    // Deduplicate case-insensitively (matching Windows env semantics) while sorting canonically.
+    let mut env_map = std::collections::BTreeMap::<String, (String, String)>::new();
+    for (key, value) in cmd.get_envs() {
+        let name = key.to_string_lossy().into_owned();
+        let upper = name.to_ascii_uppercase();
+        if !upper.starts_with("LARP_") {
+            continue;
+        }
+        match value {
+            Some(val) => {
+                env_map.insert(upper, (name, val.to_string_lossy().into_owned()));
+            }
+            None => {
+                env_map.remove(&upper);
+            }
+        }
+    }
+    let env: Vec<(String, String)> = env_map.into_values().collect();
+    let mut lines = Vec::with_capacity(env.len() + 4);
+    for (k, v) in &env {
+        let clean_v = v.replace(['\r', '\n'], " ");
+        lines.push(format!("{k}={clean_v}"));
+    }
+    if !lines.is_empty() {
+        lines.push(String::new());
+    }
+    let mut cmdline = quote_cli_arg(&executable);
+    for arg in &args {
+        cmdline.push(' ');
+        cmdline.push_str(&quote_cli_arg(arg));
+    }
+    lines.push(cmdline);
+    Ok(LaunchCommandPreview {
+        executable,
+        args,
+        env,
+        formatted: lines.join("\n"),
+    })
+}
+
 fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> {
+    let dry_run = is_dry_run();
     let paths = &config.paths;
     ensure!(
         !config::is_launcher_exe(&paths.larp_exe),
@@ -820,7 +957,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     let debug = debug_vars(&config.launch.debug_vars).active;
     child.envs(debug.iter().map(|(name, value)| (name, value)));
     child.env("LARP_LOG", "info").env("NO_COLOR", "1");
-    if kind == Kind::Play {crate::mods::library::prepare(&mut child,root)?;}
+    if kind == Kind::Play && !dry_run {crate::mods::library::prepare(&mut child,root)?;}
     if kind == Kind::Profile {
         return Ok(child);
     }
@@ -828,7 +965,9 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     config::validate_path("gameDir", &paths.game_dir)?;
     config::validate_path("cacheDir", &paths.cache_dir)?;
 
-    fs::create_dir_all(&paths.cache_dir).context("Creating the shader cache directory")?;
+    if !dry_run {
+        fs::create_dir_all(&paths.cache_dir).context("Creating the shader cache directory")?;
+    }
     child
         .env("LARP_GAME_DIR", &paths.game_dir)
         .env("LARP_CACHE_DIR", &paths.cache_dir);
@@ -868,7 +1007,11 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             return Ok(child);
         }
     } else {
-        config::data_dir(&paths.data_dir)?;
+        if dry_run {
+            config::validate_path("dataDir", &paths.data_dir)?;
+        } else {
+            config::data_dir(&paths.data_dir)?;
+        }
         config::validate_path("bindings", &paths.bindings)?;
         let bindings_file = if !paths.bindings.as_os_str().is_empty() {
             Some(paths.bindings.clone())
@@ -876,15 +1019,16 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             let candidate = paths.game_dir.join("bindings.ini");
             if candidate.is_file() {
                 Some(candidate)
-            } else if crate::bindings::save(&candidate, crate::bindings::Bindings::default())
-                .is_ok()
+            } else if !dry_run
+                && crate::bindings::save(&candidate, crate::bindings::Bindings::default()).is_ok()
             {
                 Some(candidate)
             } else {
                 let fallback = paths.data_dir.join("bindings.ini");
                 if fallback.is_file()
-                    || crate::bindings::save(&fallback, crate::bindings::Bindings::default())
-                        .is_ok()
+                    || (!dry_run
+                        && crate::bindings::save(&fallback, crate::bindings::Bindings::default())
+                            .is_ok())
                 {
                     Some(fallback)
                 } else {
@@ -957,9 +1101,11 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if launch.optiscaler_xefg {
         // Strict mutual exclusion: OptiScaler + dlssg-to-xefg completely suppresses MFG-Unlocker and XeMFG standalone.
         if kind == Kind::Play {
-            clean_xemfg();
-            if let Some(warning) = sync_optiscaler_xefg(root, config) {
-                eprintln!("OptiScaler XeFG: {warning}");
+            if !dry_run {
+                clean_xemfg();
+                if let Some(warning) = sync_optiscaler_xefg(root, config) {
+                    eprintln!("OptiScaler XeFG: {warning}");
+                }
             }
             child
                 .env("LARP_OPTISCALER_XEFG", "1")
@@ -973,13 +1119,16 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         }
     } else {
         if kind == Kind::Play
+            && !dry_run
             && let Some(warning) = sync_optiscaler_xefg(root, config)
         {
             eprintln!("OptiScaler XeFG cleanup: {warning}");
         }
         if let Some(mult) = xess_fg_mult {
             if kind == Kind::Play {
-                clean_xemfg();
+                if !dry_run {
+                    clean_xemfg();
+                }
                 child.env("LARP_XESS_FG", mult);
             }
         } else if !own_int8 {
@@ -989,25 +1138,31 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
                 Ok(Some(mfg)) => {
                     child.env("LARP_MFG_UNLOCKER", &mfg);
                     if kind == Kind::Play {
-                        let dirs = dirs_for_mfg();
-                        for dir in &dirs {
-                            settle_mfg_ui(dir);
-                        }
-                        let xess = xemfg_parts.as_ref().map(|(_, xess)| xess.as_path());
-                        if xemfg::settle(&dirs, &mfg, xess, xemfg::multiplier(&saved_settings)) {
-                            child.env("LARP_XEMFG", "1");
+                        if dry_run {
+                            if xemfg_parts.is_some() {
+                                child.env("LARP_XEMFG", "1");
+                            }
+                        } else {
+                            let dirs = dirs_for_mfg();
+                            for dir in &dirs {
+                                settle_mfg_ui(dir);
+                            }
+                            let xess = xemfg_parts.as_ref().map(|(_, xess)| xess.as_path());
+                            if xemfg::settle(&dirs, &mfg, xess, xemfg::multiplier(&saved_settings)) {
+                                child.env("LARP_XEMFG", "1");
+                            }
                         }
                     }
                 }
                 Ok(None) => {
-                    if kind == Kind::Play {
+                    if kind == Kind::Play && !dry_run {
                         clean_xemfg();
                     }
                 }
                 Err(error) if kind == Kind::Play => return Err(error),
                 _ => {}
             }
-        } else if kind == Kind::Play {
+        } else if kind == Kind::Play && !dry_run {
             clean_xemfg();
         }
     }
@@ -1059,6 +1214,9 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if launch.frame_cap != config::FRAME_CAP_OFF {
         child.env("LARP_FRAME_CAP", &launch.frame_cap);
     }
+    if launch.display != DEFAULT {
+        child.env("LARP_DISPLAY", &launch.display);
+    }
     let owned = [
         (launch.ultimate_edition, "9PN4LLBR8RCH"),
         (launch.vice_city_pack, "9PLVSSH8849X"),
@@ -1075,11 +1233,13 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     let (workers, async_compute) =
         match crate::cpu_profile::resolve(&launch.cpu_profile, &crate::cpu_profile::detect()) {
             Some(values) => {
-                eprintln!(
-                    "launcher: CPU profile {}: {}",
-                    launch.cpu_profile,
-                    crate::cpu_profile::describe(values)
-                );
+                if !dry_run {
+                    eprintln!(
+                        "launcher: CPU profile {}: {}",
+                        launch.cpu_profile,
+                        crate::cpu_profile::describe(values)
+                    );
+                }
                 (values.workers, values.async_compute)
             }
             None => (launch.subrender_workers, launch.async_compute),
@@ -1124,7 +1284,9 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if !launch.keyboard_mouse {
         child.env("LARP_MNK", "0");
     }
-    if apply_truekeys_compat(&mut child, kind, &paths.game_dir, crate::debug_vars::given(&debug, RAW_MOUSE_THREAD).as_deref()) {
+    if apply_truekeys_compat(&mut child, kind, &paths.game_dir, crate::debug_vars::given(&debug, RAW_MOUSE_THREAD).as_deref())
+        && !dry_run
+    {
         eprintln!("launcher: TrueKeys found in the game folder; Tequila's raw-mouse thread stays off");
     }
     if !launch.allow_tearing {
@@ -1138,7 +1300,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if !async_compute {
         child.env("LARP_ASYNC_COMPUTE", "0");
     }
-    if async_compute && workers > 5 {
+    if async_compute && workers > 5 && !dry_run {
         // Never silent: the engine log says it too (`subrender.rs`).
         eprintln!(
             "launcher: {} subrender workers turn the game's async compute OFF (1 + {}x2 > 12 context slots) \
@@ -2691,9 +2853,11 @@ mod tests {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let Ok(controls) = fs::read_to_string(repo.join("launcher/src/controls.ts")) else { return };
         let Ok(native) = fs::read_to_string(repo.join("native/crates/larp-game/src/settings.rs")) else { return };
+        let reno4 = fs::read_to_string(repo.join("crates/larp-game/src/reno4_rows.rs")).unwrap_or_default();
         for def in SETTINGS {
             let noted = controls.contains(&format!("  {}: noNativeEffect,", def.key));
-            let there = native.contains(&format!("\"{}\"", def.key));
+            let key = format!("\"{}\"", def.key);
+            let there = native.contains(&key) || (native.contains("reno4_rows.rs") && reno4.contains(&key));
             assert_eq!(noted, !there, "{}: noted in controls.ts {noted}, in native's table {there}", def.key);
         }
     }
@@ -3857,6 +4021,7 @@ mod tests {
         launch.dstorage_cache_gb = Some(4);
         launch.fg_camera = config::FG_CAMERA_PROJECTION.into();
         launch.frame_cap = "120".into();
+        launch.display = "2".into();
         launch.rr_force = true;
         let child = prepare_command(&config, &root, Kind::Play).unwrap();
         let set: Vec<String> = child
@@ -3865,7 +4030,7 @@ mod tests {
             .map(|(key, _)| key.to_string_lossy().to_ascii_uppercase())
             .filter(|key| key.starts_with("LARP_"))
             .collect();
-        for key in ["LARP_RESOLUTION", "LARP_NO_TEARING", "LARP_HIDE_PIPELINE_BANNER", "LARP_SHADOW_FIX", "LARP_ACHIEVEMENTS", "LARP_ACHIEVEMENT_SIZE", "LARP_ACHIEVEMENT_PLACE", "LARP_ACHIEVEMENT_VOLUME", "LARP_MNK", "LARP_MIP_BIAS", "LARP_DSTORAGE_CACHE_GB", "LARP_TEXTURE_POLICY", "LARP_QUAD_PREWARM", "LARP_RAIN_BARRIERS", "LARP_DS_SPEAKER", "LARP_DS_PS5_FEEL", "LARP_HAPTICS_GAIN_DB", "LARP_DS_SPEAKER_GAIN_DB", "LARP_HAPTICS_LOG", "LARP_FG_CAMERA", "LARP_FRAME_CAP", "LARP_RR_FORCE", "LARP_DLSS_INT8_FG_ENGINE", "LARP_IMPULSE_TRIGGERS"] {
+        for key in ["LARP_RESOLUTION", "LARP_DISPLAY", "LARP_NO_TEARING", "LARP_HIDE_PIPELINE_BANNER", "LARP_SHADOW_FIX", "LARP_ACHIEVEMENTS", "LARP_ACHIEVEMENT_SIZE", "LARP_ACHIEVEMENT_PLACE", "LARP_ACHIEVEMENT_VOLUME", "LARP_MNK", "LARP_MIP_BIAS", "LARP_DSTORAGE_CACHE_GB", "LARP_TEXTURE_POLICY", "LARP_QUAD_PREWARM", "LARP_RAIN_BARRIERS", "LARP_DS_SPEAKER", "LARP_DS_PS5_FEEL", "LARP_HAPTICS_GAIN_DB", "LARP_DS_SPEAKER_GAIN_DB", "LARP_HAPTICS_LOG", "LARP_FG_CAMERA", "LARP_FRAME_CAP", "LARP_RR_FORCE", "LARP_DLSS_INT8_FG_ENGINE", "LARP_IMPULSE_TRIGGERS"] {
             assert!(set.iter().any(|k| k == key), "{key} not set by the test launch");
         }
         for key in &set {
@@ -4111,5 +4276,104 @@ mod tests {
         assert_eq!(rr_force_env(&config), None);
         config.launch.rr_force = true;
         assert_eq!(rr_force_env(&config).as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn display_env_and_preview_launch_command_are_sorted_and_side_effect_free() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        shader_fixture(&root);
+        fs::write(root.join("tequila.exe"), b"exe").unwrap();
+        let game = temp.path().join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        let cache = temp.path().join("cache-not-created");
+        let data = temp.path().join("data-not-created");
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game.clone(),
+                larp_exe: root.join("tequila.exe"),
+                data_dir: data.clone(),
+                cache_dir: cache.clone(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        config.launch.resolution = "2560x1080".into();
+        config.launch.display = DEFAULT.into();
+        let base_preview = preview_launch_command(&config, temp.path()).unwrap();
+        assert!(!cache.exists(), "preview must not create cache_dir");
+        assert!(!data.exists(), "preview must not create data_dir");
+        assert!(!game.join("bindings.ini").exists(), "preview must not create bindings.ini");
+        assert!(!base_preview.env.iter().any(|(k, _)| k == "LARP_DISPLAY"));
+        assert!(base_preview.env.iter().any(|(k, v)| k == "LARP_RESOLUTION" && v == "2560x1080"));
+        let keys: Vec<&str> = base_preview.env.iter().map(|(k, _)| k.as_str()).collect();
+        let mut sorted = keys.clone();
+        sorted.sort();
+        assert_eq!(keys, sorted);
+
+        config.launch.display = "2".into();
+        config.launch.engine = config::ENGINE_NATIVE.into();
+        let multi = preview_launch_command(&config, temp.path()).unwrap();
+        assert!(!data.exists(), "native preview must not create data_dir");
+        assert!(multi.env.iter().any(|(k, v)| k == "LARP_DISPLAY" && v == "2"));
+        assert!(multi.env.iter().any(|(k, v)| k == "LARP_ENGINE" && v == "native"));
+        assert!(multi.formatted.contains("LARP_DISPLAY=2"));
+        assert!(multi.formatted.contains("tequila.exe"));
+        assert!(multi.args.iter().any(|a| a == "--execute"));
+    }
+
+    #[test]
+    fn quote_cli_arg_handles_spaces_trailing_backslashes_quotes_and_metacharacters() {
+        assert_eq!(quote_cli_arg("--execute"), "--execute");
+        assert_eq!(quote_cli_arg(""), "\"\"");
+        assert_eq!(quote_cli_arg(r"C:\My Games\tequila.exe"), r#""C:\My Games\tequila.exe""#);
+        assert_eq!(quote_cli_arg(r"C:\My Games\"), r#""C:\My Games\\""#);
+        assert_eq!(quote_cli_arg(r#"a\"b"#), r#""a\\\"b""#);
+        assert_eq!(quote_cli_arg("$env:PATH&whoami"), r#""$env:PATH&whoami""#);
+        assert_eq!(quote_cli_arg("a\nb"), "\"a b\"");
+    }
+
+    #[test]
+    fn ps_single_quote_preserves_quotes_typographic_quotes_dollars_backticks_and_unicode() {
+        assert_eq!(ps_single_quote("$env:USERPROFILE`n"), "'$env:USERPROFILE`n'");
+        assert_eq!(
+            ps_single_quote("C:\\Users\\O'Neil \u{2018}Test\u{2019} \u{201a}日本語\u{201b}\\$a`b"),
+            "'C:\\Users\\O''Neil \u{2018}\u{2018}Test\u{2019}\u{2019} \u{201a}\u{201a}日本語\u{201b}\u{201b}\\$a`b'"
+        );
+    }
+
+    #[test]
+    fn preview_launch_command_deduplicates_larp_env_case_insensitively() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        shader_fixture(&root);
+        fs::write(root.join("tequila.exe"), b"exe").unwrap();
+        let game = temp.path().join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("tequila.exe"),
+                data_dir: temp.path().join("data-unused"),
+                cache_dir: temp.path().join("cache-unused"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        config.launch.display = "3".into();
+        config.launch.debug_vars = "larp_log=debug\nLARP_DISPLAY=2".into();
+        let preview = preview_launch_command(&config, temp.path()).unwrap();
+        assert_eq!(
+            preview.env.iter().filter(|(k, _)| k.eq_ignore_ascii_case("LARP_DISPLAY")).count(),
+            1
+        );
+        assert_eq!(
+            preview.env.iter().filter(|(k, _)| k.eq_ignore_ascii_case("LARP_LOG")).count(),
+            1
+        );
+        assert!(!temp.path().join("data-unused").exists());
+        assert!(!temp.path().join("cache-unused").exists());
     }
 }

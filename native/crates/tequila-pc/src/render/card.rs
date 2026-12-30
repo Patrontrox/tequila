@@ -19,6 +19,11 @@ use crate::d3d::err;
 use cvv::probe::{cards, check, in_turn, listed, name_of, named};
 pub(super) use cvv::probe::{ADAPTER_LUID, luid};
 
+#[path = "governor.rs"]
+pub(super) mod governor;
+#[path = "residency.rs"]
+mod residency;
+
 // Darner 667a533 and f45d664 (GPL-3.0-or-later).
 /// AMD's cards by their kind: what their driver is spared goes by that ([`radeon`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,7 +200,9 @@ pub(super) fn look() {
     static CACHE: OnceLock<bool> = OnceLock::new();
     let cache = *CACHE.get_or_init(|| super::dlss_inputs::says("LARP_PC_CARD_POLL_CACHE"));
     // Apply changes to the player's limit and run the pressure and RR policies every frame, even on a cache hit.
-    let memory = LOOK_CACHE.poll(Instant::now(), cache, || memory_of(DXGI_MEMORY_SEGMENT_GROUP_LOCAL)).map(limited);
+    let now = Instant::now();
+    let memory = LOOK_CACHE.poll(now, cache, || memory_of(DXGI_MEMORY_SEGMENT_GROUP_LOCAL)).map(limited);
+    governor::frame(now, memory);
     let refused = {
         let until = REFUSED.lock().unwrap_or_else(PoisonError::into_inner);
         let refused = until.is_some_and(|until| Instant::now() < until);
@@ -269,7 +276,7 @@ pub(super) const KEPT: Duration = Duration::from_secs(5);
 /// Whether memory nothing has been in since then goes back to the card. (By the clock and not by frames alone: those are longest when there is not
 /// enough memory.)
 pub(super) fn is_done_with(since: Instant) -> bool {
-    short() || TRIM_EARLY.load(Relaxed) || since.elapsed() >= KEPT
+    short() || TRIM_EARLY.load(Relaxed) || governor::urgent() || since.elapsed() >= KEPT
 }
 
 /// This memory of the card's is to stay there when there is not enough for everybody. Windows puts away what counts least, and what it put away lies
@@ -281,8 +288,8 @@ pub(super) fn stays(device: &ID3D12Device, heap: &ID3D12Heap, above: bool) {
     let _ = unsafe { device.cast::<ID3D12Device1>().and_then(|d| d.SetResidencyPriority(1, &heap.cast().ok(), &how)) };
 }
 
-/// The bytes in the card's memory, how many there is room for, and how many lie beside it: ordinary memory the card reads, slowly. Some are there on
-/// purpose, and what was put away for want of room comes on top.
+/// DXGI local usage, the effective budget, and DXGI non-local usage. The last
+/// includes intentional allocations and is not a count of demoted local heaps.
 pub(super) fn memory() -> Option<[u64; 3]> {
     let ([used, room], [beside, _]) = (memory_used()?, memory_of(DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL)?);
     Some([used, room, beside])
@@ -330,6 +337,9 @@ pub(super) fn is_uma() -> bool {
 
 /// The same in a few words, for the log.
 pub(super) fn memory_line([used, room, beside]: [u64; 3]) -> String {
+    if let Some(line) = governor::line() {
+        return format!("{} of {} MiB on the card, {} beside it (DXGI); {line}", used >> 20, room >> 20, beside >> 20);
+    }
     let strayed = super::strayed::bytes();
     let moved = if strayed < super::strayed::WORTH_A_WORD { String::new() } else { format!(" ({} MiB of the card's moved out by Windows)", strayed >> 20) };
     format!("{} of {} MiB on the card, {} beside it{moved}", used >> 20, room >> 20, beside >> 20)

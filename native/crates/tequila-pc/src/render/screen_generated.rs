@@ -801,7 +801,14 @@ impl State {
         let picture = if beside.is_some() { &pictures.real } else { &of.picture.resource };
         // SAFETY: the caller's.
         unsafe {
+            let opened = beside.is_none() && super::super::neural::asked();
+            if opened {
+                super::super::layouts::lay_open(list, of.picture, true);
+            }
             let worked = super::super::neural::over(&self.device, list, picture, white, beside, keeps);
+            if opened {
+                super::super::layouts::lay_open(list, of.picture, false);
+            }
             // (Neural rendering's has the format of the engine's, or a kin the card copies.)
             let made = worked.as_ref().map(|w| (&w.0, &pictures.real));
             let copies: Vec<_> = if beside.is_some() {

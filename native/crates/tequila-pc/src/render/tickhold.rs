@@ -50,6 +50,13 @@
 //! tick is held until the later of the two, for the card and for the render
 //! thread: whichever is behind would only have it wait.
 //!
+//! Where a limit of the frame rate holds the pictures the card says nothing
+//! either: it is done early, and the title's threads wait for the limit's clock
+//! with a frame that was begun as soon as the card seemed to need it, each a
+//! little older than the last until the whole line stands there. That wait is
+//! known for every frame ([`Hold::flipped`]), so a tick begins that much later
+//! ([`Hold::clocked`]; `LARP_TICK_HOLD_CAP=0`: not).
+//!
 //! With V-Sync on the ticks are the hold's only while the screen takes pictures
 //! faster than they come ([`roomy`]): 42 frames a second on a screen of 150 Hz
 //! wait for no refresh. With frames generated they are lent to the driver for a
@@ -114,6 +121,12 @@ const FAR: i64 = 6;
 /// A tick that is ready this much after its time sets a new beat, in
 /// microseconds; before that the next ones keep to the old one.
 const OFF_BEAT: i64 = 6_000;
+
+/// The pictures whose waits for the limit's clock count, and how long the
+/// shortest of them is to be, in microseconds: what the title's threads differ
+/// by from frame to frame must not make a picture late.
+const CLOCKED: usize = 8;
+const SPARE: i64 = 2_000;
 
 /// The share of a synced screen's refreshes the pictures may take, in
 /// hundredths, for the ticks to become the hold's, and to stay so. The driver
@@ -227,6 +240,10 @@ struct Hold {
     /// the last frame was: the render thread stood waiting for it.
     rooms: VecDeque<i64>,
     missed: bool,
+    /// How long the last pictures waited for the limit's clock.
+    waits: VecDeque<i64>,
+    /// Whether a tick goes by that.
+    by_clock: bool,
     /// How long the last presents took, by their frames.
     presents: VecDeque<(u64, i64)>,
     /// From one frame's end on the card to the next, and the last end.
@@ -427,6 +444,7 @@ impl Hold {
             ready: Some(READY_US),
             keep: true,
             by_frame: true,
+            by_clock: true,
             steady: Some(STEP),
             pauses: PAUSES[0],
             ..Self::default()
@@ -435,7 +453,7 @@ impl Hold {
 
     /// The title stood still or the mode changed: nothing before counts.
     fn forget(&mut self) {
-        let Self { margin, ready, keep, by_frame, steady, counts, free, room, turned, .. } = *self;
+        let Self { margin, ready, keep, by_frame, by_clock, steady, counts, free, room, turned, .. } = *self;
         let Self { useful, looks, long, pause, pauses, kept, each, lend, .. } = *self;
         let (strays, trial) = (std::mem::take(&mut self.strays), std::mem::take(&mut self.trial));
         *self = Self {
@@ -444,6 +462,7 @@ impl Hold {
             ready,
             keep,
             by_frame,
+            by_clock,
             steady,
             counts,
             free,
@@ -557,9 +576,27 @@ impl Hold {
         self.aim.filter(|&at| at > now).map(|at| at.min(now + self.most()))
     }
 
-    /// The later of [`Hold::latest`] and [`Hold::turn`].
+    /// The latest of [`Hold::latest`], [`Hold::turn`] and [`Hold::clocked`].
     fn target(&mut self, frame: u64) -> Option<i64> {
-        self.latest(frame).max(self.turn(frame))
+        self.latest(frame).max(self.turn(frame)).max(self.clocked(frame))
+    }
+
+    /// When the tick of `frame` should begin for its picture to wait no longer
+    /// than [`SPARE`] for the limit's clock; `None` where the limit does not
+    /// hold the pictures.
+    fn clocked(&self, frame: u64) -> Option<i64> {
+        let (before, was) = self.beat.filter(|_| self.by_clock && self.interval != 0)?;
+        let held = self.waits.iter().filter(|&&w| w > 0).count();
+        if before + 1 != frame || self.waits.len() < CLOCKED || held <= CLOCKED / 2 {
+            return None;
+        }
+        let least = self.waits.iter().min()?;
+        Some(was + i64::from(self.interval) + least - SPARE)
+    }
+
+    /// The title's threads wait `wait` for the limit's clock with a picture.
+    fn flipped(&mut self, wait: i64) {
+        keep(&mut self.waits, wait, CLOCKED);
     }
 
     /// When the tick of `frame` should begin for the render thread to find its
@@ -870,7 +907,7 @@ fn hold() -> std::sync::MutexGuard<'static, Hold> {
         let margin = std::env::var("LARP_TICK_HOLD_MARGIN_US").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(MARGIN_US);
         let on = by_default;
         let mut hold = Hold::new(margin.clamp(0, 20_000));
-        (hold.keep, hold.by_frame) = (on("LARP_TICK_HOLD_KEEP"), on("LARP_TICK_HOLD_BY_FRAME"));
+        (hold.keep, hold.by_frame, hold.by_clock) = (on("LARP_TICK_HOLD_KEEP"), on("LARP_TICK_HOLD_BY_FRAME"), by_clock());
         hold.steady = std::env::var("LARP_TICK_HOLD_STEADY").map_or(Some(STEP), |v| steps(&v));
         hold.ready = match std::env::var("LARP_TICK_HOLD_TURN").ok().and_then(|v| v.trim().parse().ok()) {
             Some(0) => None,
@@ -1125,6 +1162,17 @@ pub(super) fn presented(frame: u64, number: u64) {
     }
 }
 
+/// Whether the hold goes by the clock of the frame rate's limit, so that nobody else has to where that is what holds the pictures.
+pub(super) fn by_clock() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| by_default("LARP_TICK_HOLD_CAP"))
+}
+
+/// A picture waits `wait` for the clock of the frame rate's limit.
+pub(super) fn flipped(wait: Duration) {
+    hold().flipped(wait.as_micros() as i64);
+}
+
 /// The swap chain's present of `frame` returned after `us` microseconds.
 pub(super) fn blocked(frame: u64, us: u64) {
     if frame != 0 {
@@ -1327,13 +1375,16 @@ mod tests {
         air: Vec<(u64, i64, i64)>,
         shown: Vec<i64>,
         begun: Vec<i64>,
+        /// The limit's shortest frame (0: none), and when its clock last ticked.
+        limit: i64,
+        clock: i64,
     }
 
     const PIECES: i64 = 10;
 
     impl Title {
         fn new(margin: i64) -> Self {
-            Self { hold: Hold::new(margin), free: [1; 4], number: 0, air: Vec::new(), shown: Vec::new(), begun: Vec::new() }
+            Self { hold: Hold::new(margin), free: [1; 4], number: 0, air: Vec::new(), shown: Vec::new(), begun: Vec::new(), limit: 0, clock: 0 }
         }
 
         /// Everything the relay saw up to `now`.
@@ -1366,13 +1417,28 @@ mod tests {
                 self.free[3] = done;
                 self.air.push((self.number, sent, done));
             }
-            self.hold.presented(frame, self.number);
+            if self.limit == 0 {
+                self.hold.presented(frame, self.number);
+            }
             // The submit thread is in a present until the card is done with
             // the frame before; the render thread ends a frame once the
             // present before it was made.
             let ahead = self.shown.last().copied().unwrap_or(0);
-            let call = (built + render).max(self.free[2]);
-            self.free[1] = call;
+            let mut call = (built + render).max(self.free[2]);
+            // The render thread is a picture ahead of the one that waits for the clock.
+            let handed = call;
+            if self.limit != 0 {
+                let due = self.clock + self.limit;
+                self.hold.flipped((due - call).max(0));
+                call = call.max(due);
+                self.clock = call;
+                // The present is sent once the clock ticks.
+                self.number += 1;
+                self.free[3] = self.free[3].max(call);
+                self.air.push((self.number, call, self.free[3]));
+                self.hold.presented(frame, self.number);
+            }
+            self.free[1] = handed;
             self.free[2] = call.max(ahead);
             self.hold.returned(frame, self.free[2] - call);
             self.shown.push(self.free[3]);
@@ -1418,6 +1484,48 @@ mod tests {
         assert!((free.0 - 26_000).abs() < 50, "{free:?}");
         assert!((held.0 - 26_000).abs() < 50, "{held:?}");
         assert!(held.1 + 12_000 < free.1, "{held:?} {free:?}");
+    }
+
+    /// A limit holds the pictures while the card has time to spare: the frames do
+    /// not line up before its clock, and none is late for it.
+    #[test]
+    fn frames_do_not_line_up_before_a_limit() {
+        for card in [15_000, 20_000, 23_000, 25_000, 26_000] {
+            let run = |by_clock: bool| {
+                let mut t = Title::new(2_000);
+                (t.hold.by_clock, t.hold.interval, t.limit) = (by_clock, 26_316, 26_316);
+                for i in 0..900 {
+                    t.frame(11_000 + jitter(i, 800), 9_000 + jitter(i * 3, 800), card, true);
+                }
+                (t.period(400), t.age(400))
+            };
+            let (before, now) = (run(false), run(true));
+            assert!((now.0 - 26_316).abs() < 60, "{card}: {before:?} {now:?}");
+            assert!(now.1 < card + 14_000 && now.1 + 20_000 < before.1, "{card}: {before:?} {now:?}");
+        }
+        // The scene gets heavy and light again, and the card's work differs from frame to frame.
+        let mut t = Title::new(2_000);
+        (t.hold.interval, t.limit) = (26_316, 26_316);
+        for round in 0..4 {
+            for (card, period) in [(22_000, 26_316), (29_000, 29_000)] {
+                for i in 0..300 {
+                    t.frame(11_000 + jitter(i, 1_500), 9_000 + jitter(i * 3, 1_500), card + jitter(i * 7, 1_000), true);
+                }
+                assert!((t.period(150) - period).abs() < 150, "{round} {card}: {}", t.period(150));
+                assert!(t.age(150) < card + 17_000, "{round} {card}: {}", t.age(150));
+            }
+        }
+        // A limit the card does not reach changes nothing.
+        let run = |by_clock: bool| {
+            let mut t = Title::new(3_000);
+            (t.hold.by_clock, t.hold.interval, t.limit) = (by_clock, 26_316, 26_316);
+            for i in 0..900 {
+                t.frame(11_000 + jitter(i, 800), 9_000 + jitter(i * 3, 800), 29_000, true);
+            }
+            (t.period(400), t.age(400))
+        };
+        let (before, now) = (run(false), run(true));
+        assert!((now.0 - 29_000).abs() < 60 && (now.1 - before.1).abs() < 1_500, "{before:?} {now:?}");
     }
 
     /// The title's threads take longer or shorter from frame to frame, now and

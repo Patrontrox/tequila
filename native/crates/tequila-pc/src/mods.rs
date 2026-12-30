@@ -18,6 +18,8 @@
 //! - When VISE is NOT present and non-VISE classic mods are about to load, `LARP_MOD_PE_COMPAT` (default `auto`) restores the
 //!   original title `OptionalHeader.SizeOfImage` and `AddressOfEntryPoint` in memory so classic 1.0.2.1 scanners match the native process.
 //!   (`LARP_MOD_PE_COMPAT=1` forces; `LARP_MOD_PE_COMPAT=0` disables.)
+//! - Before the first library is loaded, the headers' import directory is the original's again, so mods find `GameInputCreate` there
+//!   (`LARP_MOD_PE_COMPAT=0` disables).
 //!
 //! A mod that waits to be told of the title's load is told of it once it has loaded ([`title_watch`]; `LARP_MODS_TITLE_WATCH=0` turns that off).
 //!
@@ -37,13 +39,13 @@
 //! `LARP_MODS_DISABLE_JOB_HOOKS=<name>,..` leaves out only those, to find the one that clashes.
 //!
 //! The game's program is there already when a mod loads. If one changes a place in it that we change too, ours finds other bytes there and the game does
-//! not start: then [`blamed`] names the proxies and the mods.
+//! not start: then [`blamed`] names the proxies and the mods, and what VISE loaded from `native\plugins`.
 //! Classic proxy and VISE compatibility adapted from Ememas07/tequila (GPL-3.0-or-later).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(crate) mod bbc;
 mod homestead;
@@ -204,6 +206,59 @@ fn gameinput_rva(imports: &[larp_pe::ImportModule], size: u32) -> Option<u32> {
     (slot != 0 && slot.is_multiple_of(8) && slot.checked_add(8)? <= size).then_some(slot)
 }
 
+/// The size of an import directory of `modules` libraries at `rva`, its empty last row included, if all of it lies in a readable section.
+fn import_directory_size(rva: u32, modules: usize, sections: &[larp_pe::SectionInfo]) -> Option<u32> {
+    /// Bytes of one `IMAGE_IMPORT_DESCRIPTOR`.
+    const DESCRIPTOR: u32 = 20;
+    const READABLE: u32 = 0x4000_0000;
+    let size = u32::try_from(modules).ok()?.checked_add(1)?.checked_mul(DESCRIPTOR)?;
+    let end = rva.checked_add(size)?;
+    let inside = sections.iter().any(|section| {
+        section.characteristics & READABLE != 0 && rva >= section.rva
+            && section.rva.checked_add(section.virtual_size).is_some_and(|last| end <= last)
+    });
+    (rva != 0 && inside).then_some(size)
+}
+
+/// Points the import directory of a PE32+ image, whose first page is `head`, at `size` bytes at `rva`.
+fn set_import_directory(head: &mut [u8], rva: u32, size: u32) -> Result<(), &'static str> {
+    use larp_pe::layout::{self, dir};
+    let lfanew = layout::read_u32(head, layout::DOS_E_LFANEW).ok_or("header too small")? as usize;
+    if lfanew.checked_add(4).and_then(|end| head.get(lfanew..end)) != Some(b"PE\0\0".as_slice()) {
+        return Err("missing PE signature");
+    }
+    let optional = layout::optional_header_offset(head).ok_or("OptionalHeader out of bounds")?;
+    if optional.checked_add(2).and_then(|end| head.get(optional..end)) != Some([0x0B, 0x02].as_slice()) {
+        return Err("not a PE32+ image");
+    }
+    let at = layout::data_directory_offset(head, dir::IMPORT).ok_or("no import directory entry")?;
+    let entry = at.checked_add(layout::DATA_DIRECTORY_SIZE).and_then(|end| head.get_mut(at..end)).ok_or("import directory entry out of bounds")?;
+    entry[..4].copy_from_slice(&rva.to_le_bytes());
+    entry[4..].copy_from_slice(&size.to_le_bytes());
+    Ok(())
+}
+
+/// Some mods find `GameInput.dll` ordinal 1 (`GameInputCreate`) through the import directory in the mapped title's headers and patch the
+/// interfaces it returns. The table Windows was given leaves that library out, so show the original's. Its slots for the console's libraries
+/// hold no addresses until [`crate::system::install`] fills them.
+#[cfg(windows)]
+fn expose_import_directory(base: usize, rva: u32, size: u32) -> Result<(), String> {
+    use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
+    let mut old = 0u32;
+    // SAFETY: the first page of the mapped program holds its headers; no mod is loaded yet, and the protection is put back at once.
+    unsafe {
+        if VirtualProtect(base as *const _, 0x1000, PAGE_READWRITE, &mut old) == 0 {
+            return Err(format!("VirtualProtect failed: {}", std::io::Error::last_os_error()));
+        }
+        let head = std::slice::from_raw_parts_mut(base as *mut u8, 0x1000);
+        let result = set_import_directory(head, rva, size);
+        if VirtualProtect(base as *const _, 0x1000, old, &mut old) == 0 {
+            tracing::warn!(error = %std::io::Error::last_os_error(), "mods: could not restore PE header protection");
+        }
+        result.map_err(str::to_owned)
+    }
+}
+
 /// A mod can chain GameInputCreate in its DLL initializer, before system::install.
 /// Resolve and bind it once, without touching the IAT when no library is loaded.
 #[cfg(windows)]
@@ -230,6 +285,18 @@ fn prepare_gameinput() {
     // before the first library is loaded and before the title starts.
     if let Err(error) = unsafe { tequila_input::bind_gameinput((base + rva as usize) as *mut usize) } {
         tracing::warn!(%error, "mods: could not bind GameInput before loading mods");
+        return;
+    }
+    if !compat_enabled() || !should_patch_pe_compat(std::env::var("LARP_MOD_PE_COMPAT").ok().as_deref(), false) {
+        return;
+    }
+    let Some(size) = import_directory_size(own.import_table, info.imports.len(), &info.sections) else {
+        tracing::warn!("mods: original import directory outside a readable title section");
+        return;
+    };
+    match expose_import_directory(base, own.import_table, size) {
+        Ok(()) => tracing::info!("mods: exposed original import directory for GameInput discovery (LARP_MOD_PE_COMPAT=0 disables)"),
+        Err(why) => tracing::warn!(error = %why, "mods: could not expose original import directory"),
     }
 }
 
@@ -795,6 +862,11 @@ impl HostTrace {
     }
 
     fn poll(&mut self) -> std::io::Result<bool> {
+        Ok(fmp_result(&self.read()?))
+    }
+
+    /// What the host has logged since this launch began.
+    fn read(&mut self) -> std::io::Result<String> {
         use std::io::{Read, Seek, SeekFrom};
         let mut file = std::fs::File::open(&self.path)?;
         if self.start != 0 {
@@ -809,11 +881,13 @@ impl HostTrace {
         file.seek(SeekFrom::Start(self.start))?;
         let mut bytes = Vec::new();
         file.take(256 * 1024).read_to_end(&mut bytes)?;
-        if bytes.is_empty() { return Ok(false); }
-        let text = String::from_utf8_lossy(&bytes);
-        Ok(["host: installed", "host: not installed", "host: existing mod API", "mods: first tick"]
-            .iter().any(|needle| text.contains(needle)))
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
+}
+
+fn fmp_result(log: &str) -> bool {
+    ["host: installed", "host: not installed", "host: existing mod API", "mods: first tick"]
+        .iter().any(|needle| log.contains(needle))
 }
 
 // FasterMP's DLL starts a worker. Give it time to find the original dimensions
@@ -847,8 +921,106 @@ fn classic_window(base: usize, original_size_of_image: u32, original_entry_rva: 
     restore
 }
 
+/// Whether the host knows Tequila Native: it then names `tequila_native.dll` (UTF-16) and, in that process, wants the header as
+/// mapped (`SizeOfImage` above the title's). Older hosts want the title's own size. `false` if the file cannot be read.
+fn native_aware_host(host: &Path) -> bool {
+    let name: Vec<u8> = "tequila_native.dll".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    std::fs::read(host).is_ok_and(|bytes| bytes.windows(name.len()).any(|part| part == name))
+}
+
+/// When the classic header goes in around the FasterMP pair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FmpHeader {
+    /// Compatibility is off.
+    AsMapped,
+    BeforeLoad,
+    /// Once a Native-aware host has checked the mapped header. Its client wants the title's size, and starts after that check.
+    AfterHostCheck,
+}
+
+fn fmp_header(compat: bool, native_process: bool, host: &Path) -> FmpHeader {
+    if !compat {
+        FmpHeader::AsMapped
+    } else if native_process && native_aware_host(host) {
+        FmpHeader::AfterHostCheck
+    } else {
+        FmpHeader::BeforeLoad
+    }
+}
+
+/// Puts the classic header in when the host says it has found the title image, and returns at the host's result.
+/// The host starts its client some tens of ms after that line, so the log is read every 2 ms.
+fn watch_fmp<G>(log: &mut HostTrace, budget: std::time::Duration, cancel: &AtomicBool, window: impl FnOnce() -> G) -> (Option<G>, bool) {
+    let start = std::time::Instant::now();
+    let mut window = Some(window);
+    let mut guard = None;
+    loop {
+        let text = log.read().unwrap_or_default();
+        if text.contains("host: executable title image found")
+            && !text.contains("host: not installed")
+            && let Some(window) = window.take()
+        {
+            guard = Some(window());
+        }
+        if fmp_result(&text) {
+            return (guard, true);
+        }
+        if cancel.load(Ordering::Acquire) || start.elapsed() >= budget {
+            return (guard, false);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+/// Loads the pair with the header as `header` says, and waits for the host before anything else is loaded.
+/// What `window` returns is dropped, which undoes it, when the wait ends.
+fn run_fmp<G: Send>(
+    header: FmpHeader,
+    log: &mut HostTrace,
+    budget: std::time::Duration,
+    window: impl FnOnce() -> G + Send,
+    load: impl FnOnce() -> Vec<String>,
+) -> Vec<String> {
+    let start = std::time::Instant::now();
+    let done = |result_seen: bool| {
+        tracing::info!(result_seen, elapsed_ms = start.elapsed().as_millis() as u64,
+            "FasterMP: initial host wait complete, loading remaining mods");
+    };
+    if header != FmpHeader::AfterHostCheck {
+        let _window = (header == FmpHeader::BeforeLoad).then(window);
+        let loaded = load();
+        if fastermp_pair(&loaded) {
+            done(wait_for_fmp(log, budget));
+        }
+        return loaded;
+    }
+    tracing::info!("FasterMP: Native-aware host, classic PE header held back until it has checked the mapped one");
+    let cancel = AtomicBool::new(false);
+    let running = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        // Already running before the loads: the host can answer while the client is still loading.
+        let watcher = scope.spawn(|| {
+            running.wait();
+            watch_fmp(log, budget, &cancel, window)
+        });
+        running.wait();
+        let loaded = load();
+        let pair = fastermp_pair(&loaded);
+        if !pair {
+            cancel.store(true, Ordering::Release);
+        }
+        if let Ok((_window, result_seen)) = watcher.join()
+            && pair
+        {
+            done(result_seen);
+        }
+        loaded
+    })
+}
+
 // The standalone host needs the original title dimensions until its own worker
-// has identified the game. Tequila's regular proxy / plugin loading follows it.
+// has identified the game (a Native-aware one checks the mapped header first, see
+// [`fmp_header`]). Tequila's regular proxy / plugin loading follows it.
 fn load_fmp_pair(dir: &Path, mut load: impl FnMut(&Path) -> Result<(), u32>) -> Vec<String> {
     let mut loaded = Vec::new();
     for file in fmp_files(dir) {
@@ -937,18 +1109,15 @@ fn start_fmp(dir: &Path, compat: bool, base: usize, size: u32, entry: u32) -> Ve
     }
     let path = std::env::var_os("SIXM_HOST_LOG").map(PathBuf::from).unwrap_or_else(|| dir.join("sixm-host.log"));
     let mut log = HostTrace::before(path);
-    let window = if base != 0 && compat && should_patch_pe_compat(std::env::var("LARP_MOD_PE_COMPAT").ok().as_deref(), false) {
-        classic_window(base, size, entry)
-    } else { None };
-    let loaded = load_fmp_pair(dir, |p| load_library_ex(p, compat));
-    if fastermp_pair(&loaded) {
-        let start = std::time::Instant::now();
-        let result_seen = wait_for_fmp(&mut log, std::time::Duration::from_secs(12));
-        tracing::info!(result_seen, elapsed_ms = start.elapsed().as_millis() as u64,
-            "FasterMP: initial host wait complete, loading remaining mods");
-    }
-    drop(window);
-    loaded
+    let patch = base != 0 && compat && should_patch_pe_compat(std::env::var("LARP_MOD_PE_COMPAT").ok().as_deref(), false);
+    let header = fmp_header(patch, module_loaded("tequila_native.dll"), &dir.join("sixm_host.dll"));
+    run_fmp(
+        header,
+        &mut log,
+        std::time::Duration::from_secs(12),
+        || classic_window(base, size, entry),
+        || load_fmp_pair(dir, |p| load_library_ex(p, compat)),
+    )
 }
 
 pub(crate) fn kerosene_menu() -> bool {
@@ -1164,10 +1333,38 @@ pub(crate) fn load_mods(original_size_of_image: u32, original_entry_rva: u32) ->
 
 /// To an error while the game starts: what of others' was loaded before it, if anything. (It need not be behind it.)
 pub fn blamed(why: String) -> String {
-    match LOADED.get() {
+    let loaded = LOADED.get();
+    let plugins = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("plugins")));
+    let plugins = plugins.map_or_else(Vec::new, |dir| others_plugins(&dir, loaded.map_or(&[], |loaded| &loaded.mods), module_loaded));
+    let why = match loaded {
         Some(loaded) => with_mods(why, loaded),
         None => why,
+    };
+    with_plugins(why, &plugins)
+}
+
+/// The files of `dir` that are in this process (`there`) and that none of our loaders brought: VISE, where it lies beside this program, loads what is in
+/// `native\plugins` by itself, also when our mods are off. Without those that come with VISE (`vise-luau.asi`), as the game starts with them.
+fn others_plugins(dir: &Path, ours: &[String], there: impl Fn(&str) -> bool) -> Vec<String> {
+    let mut names: Vec<String> = larp_modman::mod_files(dir).unwrap_or_default().iter().map(|path| file_name(path)).collect();
+    names.retain(|name| !name.to_ascii_lowercase().starts_with("vise") && !ours.iter().any(|mine| mine.eq_ignore_ascii_case(name)) && there(name));
+    names.sort_unstable();
+    names
+}
+
+/// What [`larp_loader::DetourError::OtherCode`] says: somebody was at that place of the game's program before us.
+const CHANGED_BEFORE: &str = "is not the code the hook was written for";
+
+/// With such a plugin no start works until it is out of there, so that is what the player reads first.
+fn with_plugins(why: String, plugins: &[String]) -> String {
+    if plugins.is_empty() || !why.contains(CHANGED_BEFORE) {
+        return why;
     }
+    format!(
+        "what lies in native\\plugins ({}) has probably changed the game's code first. Turn it off on the launcher's Mods page or move it out of there, and \
+         start again. An .asi that does not need VISE belongs in the mods folder beside tequila.exe. What failed: {why}",
+        plugins.join(", ")
+    )
 }
 
 fn with_mods(why: String, loaded: &Loaded) -> String {
@@ -1427,6 +1624,28 @@ mod tests {
         assert_eq!(said(&[], &["a.dll"]), "it is another at +1. Loaded before failure (mods: a.dll)");
     }
 
+    #[test]
+    fn a_plugin_that_changed_the_code_first_is_named_first() {
+        let folder = std::env::temp_dir().join(format!("tequila-others-plugins-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("Kerosene")).unwrap();
+        for name in ["zebra.asi", "Kerosene.asi", "VISE-luau.asi", "both.asi", "idle.asi", "Kerosene.ini"] {
+            std::fs::write(folder.join(name), "").unwrap();
+        }
+        // Not what comes with VISE, what our own loader brought, or what nobody loaded.
+        let plugins = super::others_plugins(&folder, &["BOTH.asi".into()], |name| name != "idle.asi");
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(plugins, ["Kerosene.asi", "zebra.asi"]);
+        assert!(super::others_plugins(&folder, &[], |_| true).is_empty(), "there is no such folder");
+
+        let other = format!("the game's files, paths at +11348f0: {}", larp_loader::DetourError::OtherCode(0x1_4113_48F0));
+        let said = super::with_plugins(other.clone(), &plugins);
+        assert!(said.starts_with("what lies in native\\plugins (Kerosene.asi, zebra.asi) has probably changed the game's code first."), "{said}");
+        assert!(said.ends_with(&format!("What failed: {other}")), "{said}");
+        // Without one of them, and for whatever else keeps the game from starting, all is as it was.
+        assert_eq!(super::with_plugins(other.clone(), &[]), other);
+        assert_eq!(super::with_plugins("there is no render.pack".into(), &plugins), "there is no render.pack");
+    }
+
     fn run(folders: Vec<Vec<&str>>, fail: &[&str]) -> Vec<ModEvent> {
         let folders = folders.into_iter().map(|f| (Vec::new(), f.into_iter().map(PathBuf::from).collect())).collect();
         let mut events = Vec::new();
@@ -1638,6 +1857,89 @@ mod tests {
     }
 
     #[test]
+    fn native_awareness_is_read_from_the_host() {
+        use super::{FmpHeader, fmp_header, native_aware_host};
+        let temp = Temp::new("fmp-aware");
+        let wide: String = "tequila_native.dll".chars().flat_map(|c| [c, '\0']).collect();
+        let new = temp.write("new.dll", &format!("MZ..{wide}.."));
+        let odd = temp.write("odd.dll", &format!("MZ.{wide}."));
+        let old = temp.write("old.dll", "MZ..tequila_native.dll..larp.exe");
+        assert!(native_aware_host(&new) && native_aware_host(&odd));
+        assert!(!native_aware_host(&old));
+        assert!(!native_aware_host(&temp.0.join("missing.dll")));
+        assert_eq!(fmp_header(true, true, &new), FmpHeader::AfterHostCheck);
+        assert_eq!(fmp_header(true, true, &old), FmpHeader::BeforeLoad);
+        assert_eq!(fmp_header(true, false, &new), FmpHeader::BeforeLoad);
+        // `LARP_MOD_PE_COMPAT=0` arrives here as `compat == false`.
+        let off = super::should_patch_pe_compat(Some("0"), false);
+        assert_eq!(fmp_header(off, true, &new), FmpHeader::AsMapped);
+    }
+
+    /// The order of events of one run of the pair, for a host that logs `after_load` while it loads and `later` afterwards.
+    fn fmp_run(header: super::FmpHeader, after_load: &str, later: Option<&str>) -> Vec<&'static str> {
+        use std::sync::Mutex;
+        struct Undo<'a>(&'a Mutex<Vec<&'static str>>);
+        impl Drop for Undo<'_> {
+            fn drop(&mut self) {
+                self.0.lock().unwrap().push("restored");
+            }
+        }
+        static RUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let temp = Temp::new(&format!("fmp-run-{}", RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        let mut log = super::HostTrace::before(temp.0.join("sixm-host.log"));
+        let events = Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            super::run_fmp(
+                header,
+                &mut log,
+                std::time::Duration::from_secs(2),
+                || {
+                    events.lock().unwrap().push("classic");
+                    Undo(&events)
+                },
+                || {
+                    events.lock().unwrap().push("load");
+                    temp.write("sixm-host.log", after_load);
+                    if let Some(later) = later {
+                        let (temp, events) = (&temp, &events);
+                        scope.spawn(move || {
+                            std::thread::sleep(std::time::Duration::from_millis(200));
+                            events.lock().unwrap().push("host result");
+                            temp.write("sixm-host.log", later);
+                        });
+                    }
+                    vec!["sixm_host.dll".into(), "sixm.dll".into()]
+                },
+            );
+        });
+        events.into_inner().unwrap()
+    }
+
+    #[test]
+    fn an_older_host_gets_the_classic_header_before_it_loads() {
+        let events = fmp_run(super::FmpHeader::BeforeLoad, "host: installed", None);
+        assert_eq!(events, ["classic", "load", "restored"]);
+    }
+
+    #[test]
+    fn a_native_aware_host_checks_the_mapped_header_before_the_classic_one_goes_in() {
+        let events = fmp_run(
+            super::FmpHeader::AfterHostCheck,
+            "host: title verified; looking for its executable image\nhost: executable title image found at 0x1",
+            Some("host: executable title image found at 0x1\nhost: installed"),
+        );
+        assert_eq!(events, ["load", "classic", "host result", "restored"]);
+    }
+
+    #[test]
+    fn a_refused_image_or_compat_off_leaves_the_header_alone() {
+        for header in [super::FmpHeader::AfterHostCheck, super::FmpHeader::AsMapped] {
+            let events = fmp_run(header, "host: not installed: unsupported native Tequila image", None);
+            assert_eq!(events, ["load"]);
+        }
+    }
+
+    #[test]
     fn only_a_current_host_result_ends_the_wait() {
         let temp = Temp::new("fmp-log");
         let p = temp.write("sixm-host.log", "previous run host: installed");
@@ -1760,6 +2062,44 @@ mod tests {
         assert!(!super::should_watch_generic_data_rpf(false, true, true));
         assert!(!super::should_watch_generic_data_rpf(true, false, true));
         assert!(!super::should_watch_generic_data_rpf(true, true, false));
+    }
+
+    #[test]
+    fn import_directory_size_counts_the_empty_row_and_stays_in_a_readable_section() {
+        let section = |characteristics| {
+            [larp_pe::SectionInfo { name: ".rdata".into(), virtual_size: 0x1000, rva: 0x2000, file_size: 0x1000, file_offset: 0x400, characteristics }]
+        };
+        let readable = section(0x4000_0040);
+        assert_eq!(super::import_directory_size(0x2000, 0, &readable), Some(20));
+        assert_eq!(super::import_directory_size(0x2000, 3, &readable), Some(80));
+        assert_eq!(super::import_directory_size(0x2FB0, 3, &readable), Some(80), "ends with the section");
+        assert_eq!(super::import_directory_size(0x2FB4, 3, &readable), None, "past its end");
+        assert_eq!(super::import_directory_size(0x1FFC, 3, &readable), None, "before it");
+        assert_eq!(super::import_directory_size(0x2000, 3, &section(0x40)), None, "not readable");
+        assert_eq!(super::import_directory_size(0x2000, usize::MAX, &readable), None);
+        assert_eq!(super::import_directory_size(0x2000, u32::MAX as usize / 20, &readable), None);
+        assert_eq!(super::import_directory_size(u32::MAX - 8, 3, &readable), None);
+    }
+
+    #[test]
+    fn set_import_directory_writes_only_its_entry_of_a_pe32_plus_header() {
+        let mut head = vec![0u8; 0x400];
+        head[0x3c..0x40].copy_from_slice(&0x100u32.to_le_bytes());
+        head[0x100..0x104].copy_from_slice(b"PE\0\0");
+        head[0x118..0x11a].copy_from_slice(&0x20Bu16.to_le_bytes());
+        head[0x118 + 108..0x118 + 112].copy_from_slice(&16u32.to_le_bytes());
+        let mut wanted = head.clone();
+        wanted[0x190..0x194].copy_from_slice(&0x1234_5678u32.to_le_bytes());
+        wanted[0x194..0x198].copy_from_slice(&80u32.to_le_bytes());
+        super::set_import_directory(&mut head, 0x1234_5678, 80).unwrap();
+        assert_eq!(head, wanted);
+        head[0x118 + 108..0x118 + 112].copy_from_slice(&1u32.to_le_bytes());
+        assert!(super::set_import_directory(&mut head, 1, 20).is_err(), "no such entry");
+        head[0x118..0x11a].copy_from_slice(&0x10Bu16.to_le_bytes());
+        assert!(super::set_import_directory(&mut head, 1, 20).is_err(), "PE32");
+        assert!(super::set_import_directory(&mut head[..0x102], 1, 20).is_err());
+        head[0x3c..0x40].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(super::set_import_directory(&mut head, 1, 20).is_err());
     }
 
     #[test]

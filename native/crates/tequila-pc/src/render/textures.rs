@@ -41,8 +41,9 @@ const PC_FLAGS: u32 = 0xf;
 const LONG: Duration = Duration::from_millis(5);
 /// Frames after which no list uses a texture that was let go.
 const FRAMES: u64 = 6;
-/// So many frames nobody wrote the twins of a depth texture before they may go ([`Textures::trim`]); twice as many each time they came back, up to
-/// this many times twice.
+/// Under pressure, retire unused depth twins sooner on their first stay. Once recreated,
+/// keep the original exponential backoff so recurring writes do not churn allocations.
+const FIRST_IDLE: u64 = 600;
 const IDLE: u64 = 1800;
 const DOUBLED: u32 = 4;
 /// They are looked through once in so many frames, and so many bytes go at a time.
@@ -376,6 +377,8 @@ impl InPlace {
 /// A texture of ours.
 pub(crate) struct Tex {
     pub(crate) resource: ID3D12Resource,
+    /// At home it is in `DIRECT_QUEUE_COMMON`, not in `COMMON`: a target or depth, where nothing runs but on the graphics queue.
+    pub(crate) near: bool,
     /// Told apart for good (an object's address is used again).
     pub(crate) id: u32,
     /// The title's description it was made from.
@@ -473,7 +476,9 @@ impl Beside {
 
     /// Nobody was to write them for so long that they may go.
     fn is_idle(&self, now: u64) -> bool {
-        now.saturating_sub(self.used.load(SeqCst)) >= IDLE << self.went.load(Relaxed).min(DOUBLED)
+        let went = self.went.load(Relaxed).min(DOUBLED);
+        let wait = if went == 0 { FIRST_IDLE } else { IDLE << went };
+        now.saturating_sub(self.used.load(SeqCst)) >= wait
     }
 }
 
@@ -752,6 +757,8 @@ impl Tex {
 struct Cards {
     /// Of [`STAND_INS`]: whether the other one is needed.
     stand_in: [bool; 3],
+    /// See [`Textures::on_one_queue`].
+    one_queue: bool,
     device: ID3D12Device10,
     share_casts: bool,
     sizes: AllocationSizes,
@@ -778,6 +785,7 @@ fn description(title: &Shape, format: u32, flags: u32) -> D3D12_RESOURCE_DESC1 {
 fn committed(
     device: &ID3D12Device10,
     desc: &D3D12_RESOURCE_DESC1,
+    layout: D3D12_BARRIER_LAYOUT,
     list: &[DXGI_FORMAT],
     clear: Option<&D3D12_CLEAR_VALUE>,
     ahead: bool,
@@ -791,7 +799,7 @@ fn committed(
                 &D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
                 D3D12_HEAP_FLAG_NONE,
                 desc,
-                D3D12_BARRIER_LAYOUT_COMMON,
+                layout,
                 value.map(std::ptr::from_ref),
                 None,
                 (!list.is_empty()).then_some(list),
@@ -871,7 +879,7 @@ impl Copies {
                     if pool.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|s| s.desc == desc).count() >= 3 {
                         break;
                     }
-                    let resource = match committed(&device, &desc, &casts, None, true) {
+                    let resource = match committed(&device, &desc, D3D12_BARRIER_LAYOUT_COMMON, &casts, None, true) {
                         Ok(Some(resource)) => resource,
                         other => {
                             tracing::warn!("PC renderer: could not make a copy destination ahead: {other:?}");
@@ -1296,7 +1304,7 @@ impl Textures {
         let share_casts = on("LARP_PC_TEXTURES_CASTS");
         let copies = if on("LARP_PC_TEX_HITCH_OPT") { Copies::new(device.clone(), share_casts) } else { None };
         Ok(Textures {
-            cards: Cards { stand_in, device, share_casts, sizes: AllocationSizes::default(), copies },
+            cards: Cards { stand_in, one_queue: false, device, share_casts, sizes: AllocationSizes::default(), copies },
             opt2: on("LARP_PC_TEXTURES_OPT2"),
             trackers: None,
             live: RwLock::new(Live { by_object: Map::default(), index: on("LARP_PC_TEXTURES_INDEX").then(Index::default) }),
@@ -1426,9 +1434,12 @@ impl Textures {
             (Cow::default(), Cow::default())
         };
         let desc = |format: u32, flags: u32| description(&title, format, flags);
+        // (Not the twins of depth, which are neither.)
+        let near = |flags: u32| self.cards.one_queue && flags & (TARGET | DEPTH) != 0;
         let create = |format, flags, list: &[DXGI_FORMAT]| {
             let cv = value.and_then(|v| clear_format(format, flags, list).map(|fmt| D3D12_CLEAR_VALUE { Format: fmt, Anonymous: v }));
-            committed(&self.cards.device, &desc(format, flags), list, cv.as_ref(), false)
+            let layout = if near(flags) { D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON } else { D3D12_BARRIER_LAYOUT_COMMON };
+            committed(&self.cards.device, &desc(format, flags), layout, list, cv.as_ref(), false)
         };
         let copies = self.cards.copies.as_ref().filter(|_| flags == 0 && title.samples == 1);
         let original = desc(format, flags);
@@ -1486,6 +1497,7 @@ impl Textures {
         super::listing::made(id, title.width, title.height, format);
         let tex = Tex {
             resource,
+            near: near(flags),
             id,
             title: Shape { mips, ..title },
             format: used,
@@ -1509,6 +1521,13 @@ impl Textures {
             self.name(&tex, twins.all());
         }
         Ok(tex)
+    }
+
+    /// `one`: everything that uses these textures runs on the graphics queue. Targets and depth then rest in its own layout ([`Tex::near`]): on an
+    /// RX 6600 it takes 1 to 4 us to put one of 2560x1440 there and take it back, and 47 to 51 us by way of `COMMON` (`barriers_cost.rs`).
+    pub(crate) fn on_one_queue(mut self, one: bool) -> Textures {
+        self.cards.one_queue = one;
+        self
     }
 
     /// Names resources of a texture, for whoever looks for what was lost with the card.
@@ -1550,7 +1569,7 @@ impl Textures {
         for (plane, twin) in twins.planes.iter_mut().enumerate().take(planes as usize) {
             let format = family(twin_format(format, plane as u32));
             let desc = description(title, format, UNORDERED);
-            let made = card::again(|| committed(&self.cards.device, &desc, &[], None, false), || self.give_back());
+            let made = card::again(|| committed(&self.cards.device, &desc, D3D12_BARRIER_LAYOUT_COMMON, &[], None, false), || self.give_back());
             *twin = Some(made.map_err(|e| e.to_string()).and_then(|r| r.ok_or("nothing came back".into())).map_err(|e| format!("{title:?}, the one shaders write: {e}"))?);
             twins.bytes += self.size(title, format, UNORDERED);
         }
@@ -3700,13 +3719,13 @@ mod tests {
             watch_release(&a.viewed(true, 0).unwrap(), &send);
 
             // Too early, not short enough, between two looks.
-            at(IDLE - LOOKS, Pressure::Tight);
-            at(IDLE, Pressure::Normal);
-            at(IDLE, Pressure::Small);
-            at(IDLE + 1, Pressure::Tight);
+            at(FIRST_IDLE - LOOKS, Pressure::Tight);
+            at(FIRST_IDLE, Pressure::Normal);
+            at(FIRST_IDLE, Pressure::Small);
+            at(FIRST_IDLE + 1, Pressure::Tight);
             assert_eq!((said(), all.bytes_there()), (vec![], 2 * both));
             // The first one's go. Nobody wrote the other's for a little less.
-            at(IDLE, Pressure::Tight);
+            at(FIRST_IDLE, Pressure::Tight);
             assert_eq!(said(), [1]);
             assert!(a.twins().is_none() && b.twins().is_some() && Arc::ptr_eq(&a, &all.get(1).unwrap()));
             assert_eq!((a.bytes(), all.bytes_there(), all.counts.given_up.load(Relaxed)), (own, own + both, both - own));
@@ -3723,9 +3742,11 @@ mod tests {
             all.frame.store(2 * IDLE, Relaxed);
             assert!(all.to_write(1, &a) && all.to_write(1, &a) && all.to_write(2, &b));
             assert_eq!((said(), all.bytes_there(), all.counts.twins_again.load(Relaxed)), (vec![1], 2 * both, 1));
-            // They stay twice as long, the other's do not.
+            // Recreated twins keep the original 2 * IDLE wait.
             at(3 * IDLE, Pressure::Tight);
             assert_eq!((said(), a.twins().is_some()), (vec![2], true));
+            at(4 * IDLE - LOOKS, Pressure::Tight);
+            assert!(a.twins().is_some());
             at(4 * IDLE, Pressure::Tight);
             assert_eq!((said(), all.bytes_there()), (vec![1], 2 * own));
             assert_eq!(all.counts.bytes.load(Relaxed) - all.counts.given_up.load(Relaxed), all.bytes_there());

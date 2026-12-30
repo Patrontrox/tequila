@@ -492,18 +492,49 @@ fn sweep_with<T>(others: &Mutex<Vec<(Instant, T)>>, ngx: Option<&Ngx>, through: 
             }
         }
     }
-    if held(&LEFT).is_empty() {
-        return;
-    }
-    let Ok(_one) = ONE.try_lock() else { return };
-    let done: Vec<_> = held(&LEFT).extract_if(.., |(since, ..)| through(*since)).collect();
-    for (_, handle, params) in done {
+    sweep_features(ngx, through);
+}
+
+fn sweep_features(ngx: &Ngx, through: impl Fn(Instant) -> bool) {
+    release_ready(&LEFT, &ONE, through, |handle, params| {
         // SAFETY: made by the library for us, with all referencing lists complete.
         unsafe {
             (ngx.release)(handle as *mut c_void);
             (ngx.destroy)(params as *mut Params);
         }
+    });
+}
+
+fn release_ready(left: &Mutex<Vec<(Instant, usize, usize)>>, one: &Mutex<()>, through: impl Fn(Instant) -> bool, mut release: impl FnMut(usize, usize)) {
+    if held_here(left).is_empty() {
+        return;
     }
+    let Ok(_one) = one.try_lock() else { return };
+    let done: Vec<_> = held_here(left).extract_if(.., |(since, ..)| through(*since)).collect();
+    for (_, handle, params) in done {
+        release(handle, params);
+    }
+}
+
+/// The engine rebuilds the targets and starts the next feature in the same frame.
+/// Try at teardown, then again before creation: making room for targets in between
+/// can finish the last lists. Leave busy features to the normal frame-end sweep.
+fn sweep_on_reset() {
+    let Some(renderer) = super::hooks::pt_renderer() else { return };
+    sweep_on_reset_with(&renderer.device, |when| renderer.lists.through(when));
+}
+
+fn sweep_on_reset_with(device: &ID3D12Device, through: impl Fn(Instant) -> bool) {
+    static ON: OnceLock<bool> = OnceLock::new();
+    if !*ON.get_or_init(|| says("LARP_PC_DLSS_RESET_RETIRE")) {
+        return;
+    }
+    let Some(ngx) = NGX.get() else { return };
+    sweep_features(ngx, |when| {
+        // As in rr::poll, removal can signal all fences without completing work.
+        // SAFETY: a plain query of the installed device.
+        through(when) && unsafe { device.GetDeviceRemovedReason() }.is_ok()
+    });
 }
 
 /// # Safety
@@ -522,6 +553,7 @@ extern "system" fn create(context: *mut usize, desc: *const u8, _memory: usize) 
         if field::<u64>(desc, 0) != 0x1_0000 {
             return UNKNOWN;
         }
+        sweep_on_reset();
         let mut asked = Asked { flags: field(desc, 0x10), most: [field(desc, 0x14), field(desc, 0x18)], ..Asked::default() };
         // (The engine begins anew with every reset, which is when another upscaler counts.)
         let who = upscaler::who();
@@ -569,6 +601,8 @@ extern "system" fn destroy(context: *mut usize, _memory: usize) -> u32 {
         }
         None => return WRONG,
     }
+    // The context lock is gone and any unclaimed prewarmed handles have been queued.
+    sweep_on_reset();
     DONE
 }
 
@@ -1829,6 +1863,46 @@ mod tests {
     }
 
     #[test]
+    fn reset_releases_completed_sr_and_rr_before_replacement_without_waiting_a_frame() {
+        let one = Mutex::new(());
+        let at = Instant::now();
+        let left = Mutex::new(vec![(at, 1, 11), (at, 2, 22)]);
+        let mut freed = Vec::new();
+        let mut release = |handle, params| {
+            assert!(left.try_lock().is_ok(), "NGX may call back into the renderer");
+            assert!(one.try_lock().is_err(), "serialize against NGX creation and evaluation");
+            freed.push((handle, params));
+        };
+        // The engine destroys the context before the last list lands.
+        release_ready(&left, &one, |_| false, &mut release);
+        assert_eq!(held_here(&left).len(), 2);
+        // Target teardown drained the queues. Creation can reclaim both immediately.
+        release_ready(&left, &one, |when| when == at, &mut release);
+        assert!(held_here(&left).is_empty());
+        release_ready(&left, &one, |_| true, &mut release);
+        assert_eq!(freed, [(1, 11), (2, 22)]);
+    }
+
+    #[test]
+    fn reset_leaves_busy_ngx_and_unfinished_lists_for_the_frame_sweep() {
+        let one = Mutex::new(());
+        let latest = Instant::now();
+        let first = latest - GONE * 2;
+        let left = Mutex::new(vec![(first, 1, 11), (latest, 2, 22)]);
+        let busy = held_here(&one);
+        release_ready(&left, &one, |_| true, |_, _| panic!("NGX is busy"));
+        assert_eq!(held_here(&left).len(), 2);
+        drop(busy);
+
+        let mut freed = Vec::new();
+        release_ready(&left, &one, |when| when < latest, |h, p| freed.push((h, p)));
+        assert_eq!(freed, [(1, 11)]);
+        assert_eq!(*held_here(&left), [(latest, 2, 22)]);
+        release_ready(&left, &one, |_| true, |h, p| freed.push((h, p)));
+        assert_eq!(freed, [(1, 11), (2, 22)]);
+    }
+
+    #[test]
     fn an_other_retired_before_first_evaluation_is_polled_with_the_installed_lists() {
         // A local stand-in for the renderer's lists and the once-installed monitor.
         let renderer = Arc::new(AtomicBool::new(false));
@@ -2174,6 +2248,48 @@ mod tests {
         assert!(!newer.into_iter().any(is_older));
         let asked = |model| [(false, true), (true, true), (true, false)].map(|(performance, has_f)| rays_model(model, performance, has_f));
         assert_eq!([asked(0), asked(RAYS_F), asked(4)], [[5, 6, 5], [6, 6, 5], [4, 4, 4]]);
+    }
+
+    /// Run alone with LARP_PC_DLSS_RESET_RETIRE=0 and 1. Measure the two reported
+    /// SR transitions at creation, before the first frame-end sweep can run.
+    #[test]
+    #[ignore = "needs an NVIDIA card, driver and DLSS model files"]
+    fn memory_during_dlss_mode_changes() {
+        use super::super::testgpu::Gpu;
+        use windows::Win32::Graphics::Dxgi::*;
+        let gpu = Gpu::get().expect("a card");
+        prepare(&gpu.device, &super::super::nvidia_files::folders()).unwrap();
+        let ngx = NGX.get().unwrap();
+        // SAFETY: query the adapter of this test's device.
+        let adapter: IDXGIAdapter3 = unsafe { CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0)).unwrap().EnumAdapterByLuid(gpu.device.GetAdapterLuid()) }.unwrap();
+        let usage = || [DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL].map(|group| {
+            let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+            // SAFETY: a plain query into the test's own structure.
+            unsafe { adapter.QueryVideoMemoryInfo(0, group, &mut info) }.unwrap();
+            info.CurrentUsage >> 20
+        });
+        let early = says("LARP_PC_DLSS_RESET_RETIRE");
+        let mut current = None;
+        for render in [[1488, 832], [1280, 720], [848, 480]].into_iter().cycle().take(6) {
+            let replacing = current.is_some();
+            leave(current.take());
+            // Every private creation list has already completed on its own fence.
+            sweep_on_reset_with(&gpu.device, |_| true);
+            assert_eq!(held(&LEFT).len(), usize::from(replacing && !early));
+            let request = Request::of(HDR | DEPTH_INVERTED | AUTO_EXPOSURE, render, render, [2560, 1440], true);
+            current = Some(on_a_list_of_ours(&gpu.device, |list| {
+                let _one = held(&ONE);
+                feature_with(ngx, list.as_raw(), request, false, Some(PRESET_K), PRESET_K, [PRESET_K; 6])
+            }).unwrap());
+            let during = usage();
+            sweep_features(ngx, |_| true);
+            assert!(held(&LEFT).is_empty());
+            println!("reset retirement {early}, {render:?}, [local, shared] MiB after creation {during:?}, at frame end {:?}", usage());
+        }
+        leave(current);
+        sweep_features(ngx, |_| true);
+        assert!(held(&LEFT).is_empty());
+        assert!(gpu.complaints().is_empty());
     }
 
     /// Both kinds for every mode, one behind the other, from where a player's files would be found; and a picture by each.

@@ -62,6 +62,10 @@ impl Source {
     fn latest_page(self) -> String {
         format!("https://github.com/{}/releases/latest", self.repo)
     }
+
+    fn releases_api(self) -> String {
+        format!("https://api.github.com/repos/{}/releases?per_page=20", self.repo)
+    }
 }
 
 pub const ASSET_NAME: &str = "tequila-win64.zip";
@@ -70,6 +74,9 @@ pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const MAX_RELEASE_ZIP: u64 = 256 * 1024 * 1024;
 const MAX_RELEASE_MEMBER: u64 = 128 * 1024 * 1024;
+const MAX_RELEASE_EXTRACTED: u64 = 512 * 1024 * 1024;
+const MAX_CHECKSUMS_BYTES: u64 = 64 * 1024;
+const MAX_RELEASES_API_BYTES: u64 = 2 * 1024 * 1024;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -96,6 +103,21 @@ pub struct UpdateProgress {
     pub total: Option<u64>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseEntry {
+    pub tag: String,
+    pub version: String,
+    pub name: String,
+    pub published_at: String,
+    pub prerelease: bool,
+    pub asset_url: String,
+    pub asset_size: u64,
+    pub checksums_url: String,
+    pub source: String,
+    pub is_current: bool,
+}
+
 #[derive(Deserialize)]
 struct GitHubRelease {
     tag_name: String,
@@ -105,6 +127,8 @@ struct GitHubRelease {
     body: String,
     #[serde(default)]
     html_url: String,
+    #[serde(default)]
+    published_at: String,
     #[serde(default)]
     draft: bool,
     #[serde(default)]
@@ -282,19 +306,46 @@ fn parse_checksum(contents: &str, filename: &str) -> Option<String> {
 }
 
 fn allowed_update_url(url: &str) -> bool {
-    let Some(rest) = url.strip_prefix("https://") else {
+    let Ok(parsed) = Url::parse(url) else {
         return false;
     };
-    let host = rest.split('/').next().unwrap_or("");
+    if parsed.scheme() != "https"
+        || parsed.port().is_some()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return false;
+    }
     matches!(
-        host,
-        "api.github.com"
-            | "github.com"
-            | "objects.githubusercontent.com"
-            | "release-assets.githubusercontent.com"
-            | "uploads.github.com"
-            | "git.gtahub.st"
+        parsed.host_str(),
+        Some(
+            "api.github.com"
+                | "github.com"
+                | "objects.githubusercontent.com"
+                | "release-assets.githubusercontent.com"
+                | "uploads.github.com"
+                | "git.gtahub.st"
+        )
     )
+}
+
+/// Verifies `url` is a canonical GitHub release download URL for the given `source`, `tag`, and `asset_name`.
+fn trusted_release_asset_url(source: Source, tag: &str, asset_name: &str, url: &str) -> bool {
+    let Ok(parsed) = Url::parse(url) else {
+        return false;
+    };
+    if parsed.scheme() != "https"
+        || parsed.host_str() != Some("github.com")
+        || parsed.port().is_some()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return false;
+    }
+    let expected = format!("/{}/releases/download/{tag}/{asset_name}", source.repo);
+    parsed.path().eq_ignore_ascii_case(&expected)
 }
 
 fn http_client(timeout: Duration) -> Result<Client> {
@@ -542,6 +593,185 @@ fn newest_release(releases: Vec<GitHubRelease>, experimental: bool) -> Option<Gi
         .map(|(_, release)| release)
 }
 
+fn filter_releases(
+    source: Source,
+    releases: Vec<GitHubRelease>,
+    current: &str,
+    experimental: bool,
+) -> Vec<ReleaseEntry> {
+    let current_ver = parse_semver(current);
+    releases
+        .into_iter()
+        .filter(|r| !r.draft && (experimental || !r.experimental()))
+        .filter_map(|r| {
+            let parsed = parse_semver(&r.tag_name)?;
+            let asset = r.asset(ASSET_NAME)?;
+            let checksums = r.asset(CHECKSUMS_NAME)?;
+            let asset_url = asset.browser_download_url.clone();
+            let asset_size = asset.size;
+            let checksums_url = checksums.browser_download_url.clone();
+            if !trusted_release_asset_url(source, &r.tag_name, ASSET_NAME, &asset_url)
+                || !trusted_release_asset_url(source, &r.tag_name, CHECKSUMS_NAME, &checksums_url)
+            {
+                return None;
+            }
+            let version = r.tag_name.trim().trim_start_matches(['v', 'V']).to_owned();
+            let is_current = current_ver.as_ref().is_some_and(|cur| cur == &parsed)
+                || version.eq_ignore_ascii_case(current.trim().trim_start_matches(['v', 'V']));
+            let name = if r.name.trim().is_empty() {
+                r.tag_name.clone()
+            } else {
+                r.name
+            };
+            Some(ReleaseEntry {
+                tag: r.tag_name,
+                version,
+                name,
+                published_at: r.published_at,
+                prerelease: r.prerelease,
+                asset_url,
+                asset_size,
+                checksums_url,
+                source: source.name.to_owned(),
+                is_current,
+            })
+        })
+        .collect()
+}
+
+fn merge_release_entries(entries: Vec<ReleaseEntry>) -> Vec<ReleaseEntry> {
+    let mut keyed: Vec<(SemVer, usize, ReleaseEntry)> = Vec::new();
+    for (order, entry) in entries.into_iter().enumerate() {
+        let Some(ver) = parse_semver(&entry.tag) else {
+            continue;
+        };
+        if keyed.iter().any(|(existing, _, _)| existing == &ver) {
+            continue;
+        }
+        keyed.push((ver, order, entry));
+    }
+    keyed.sort_by(|(a, a_ord, _), (b, b_ord, _)| b.cmp(a).then_with(|| a_ord.cmp(b_ord)));
+    keyed.into_iter().map(|(_, _, entry)| entry).collect()
+}
+
+fn fetch_releases_for(source: Source) -> Result<Vec<ReleaseEntry>> {
+    let client = http_client(Duration::from_secs(20))?;
+    let response = client
+        .get(source.releases_api())
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .send()
+        .with_context(|| format!("Fetching TEQUILA releases from {}", source.name))?;
+    let status = response.status();
+    if !status.is_success() {
+        if matches!(status, StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS)
+            || response
+                .headers()
+                .get("x-ratelimit-remaining")
+                .is_some_and(|v| v == "0")
+        {
+            bail!(
+                "{} API rate limit reached (HTTP {status}) — try again in a few minutes",
+                source.name
+            );
+        }
+        bail!("{} returned HTTP {status}", source.name);
+    }
+    if response
+        .content_length()
+        .is_some_and(|len| len > MAX_RELEASES_API_BYTES)
+    {
+        bail!("{} release list exceeded size limit", source.name);
+    }
+    let mut body_bytes = Vec::new();
+    response
+        .take(MAX_RELEASES_API_BYTES + 1)
+        .read_to_end(&mut body_bytes)
+        .with_context(|| format!("Reading {} release list", source.name))?;
+    ensure!(
+        body_bytes.len() as u64 <= MAX_RELEASES_API_BYTES,
+        "{} release list exceeded size limit",
+        source.name
+    );
+    let releases: Vec<GitHubRelease> = serde_json::from_slice(&body_bytes)
+        .with_context(|| format!("Parsing {} release list", source.name))?;
+    Ok(filter_releases(
+        source,
+        releases,
+        CURRENT_VERSION,
+        experimental_updates_allowed(),
+    ))
+}
+
+/// Lists recent verifiable releases from `recompdev/tequila` (and `Patrontrox/tequila` with the experimental channel)
+/// that include both `tequila-win64.zip` and `SHA256SUMS.txt`.
+pub fn list_releases(allow_dev_updates: bool) -> Result<Vec<ReleaseEntry>> {
+    if REPO.is_empty() {
+        return Ok(Vec::new());
+    }
+    let main_res = fetch_releases_for(MAIN);
+    let mut combined = Vec::new();
+    let main_err = match main_res {
+        Ok(list) => {
+            combined.extend(list);
+            None
+        }
+        Err(err) => Some(err),
+    };
+    if allow_dev_updates && PINNED_REPO.is_none() {
+        match fetch_releases_for(DEV) {
+            Ok(list) => combined.extend(list),
+            Err(err) => {
+                eprintln!("updater: {} releases could not be listed: {err:#}", DEV.repo);
+            }
+        }
+    }
+    if combined.is_empty()
+        && let Some(err) = main_err
+    {
+        return Err(err);
+    }
+    Ok(merge_release_entries(combined))
+}
+
+fn validate_release_request(
+    tag: &str,
+    asset_url: &str,
+    checksums_url: &str,
+    allow_dev_updates: bool,
+) -> Result<(String, Source)> {
+    let tag = tag.trim();
+    ensure!(
+        !tag.is_empty()
+            && tag.len() <= 64
+            && tag
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')),
+        "Invalid release tag"
+    );
+    ensure!(parse_semver(tag).is_some(), "Unsupported release tag format");
+    ensure!(
+        allowed_update_url(asset_url),
+        "Refusing download from an unknown host"
+    );
+    ensure!(
+        allowed_update_url(checksums_url),
+        "Refusing checksums from an unknown host"
+    );
+    let mut allowed_sources = vec![MAIN];
+    if allow_dev_updates && PINNED_REPO.is_none() {
+        allowed_sources.push(DEV);
+    }
+    let matched_source = allowed_sources
+        .into_iter()
+        .find(|&source| {
+            trusted_release_asset_url(source, tag, ASSET_NAME, asset_url)
+                && trusted_release_asset_url(source, tag, CHECKSUMS_NAME, checksums_url)
+        })
+        .context("Refusing release download outside trusted TEQUILA repositories or mismatched tag/checksum URLs")?;
+    Ok((tag.trim_start_matches(['v', 'V']).to_owned(), matched_source))
+}
+
 fn release_info(source: Source, release: GitHubRelease, current: &str) -> UpdateInfo {
     let latest_version = release
         .tag_name
@@ -626,7 +856,22 @@ fn download_verified_zip(
         "SHA256SUMS.txt download returned HTTP {}",
         sums_resp.status()
     );
-    let sums_text = sums_resp.text().context("Reading SHA256SUMS.txt")?;
+    if sums_resp
+        .content_length()
+        .is_some_and(|len| len > MAX_CHECKSUMS_BYTES)
+    {
+        bail!("SHA256SUMS.txt exceeds size limit");
+    }
+    let mut sums_bytes = Vec::new();
+    sums_resp
+        .take(MAX_CHECKSUMS_BYTES + 1)
+        .read_to_end(&mut sums_bytes)
+        .context("Reading SHA256SUMS.txt")?;
+    ensure!(
+        sums_bytes.len() as u64 <= MAX_CHECKSUMS_BYTES,
+        "SHA256SUMS.txt exceeded size limit"
+    );
+    let sums_text = String::from_utf8(sums_bytes).context("SHA256SUMS.txt is not valid UTF-8")?;
     let expected_hash = parse_checksum(&sums_text, ASSET_NAME)
         .with_context(|| format!("SHA256SUMS.txt did not contain a SHA-256 entry for {ASSET_NAME}"))?;
 
@@ -739,6 +984,9 @@ fn update_shader_name(name: &str) -> bool {
 /// `native/`, only the release's own files: what a start made there from the game (`render.pack` and
 /// its like) stays, and `tequila.exe` makes it again where a new version asks for that.
 fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
+    if raw.contains('\0') {
+        return None;
+    }
     let normalized = raw.replace('\\', "/");
     let trimmed = normalized.trim_start_matches("./");
     if trimmed.is_empty() || trimmed.ends_with('/') {
@@ -748,7 +996,13 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
     let mut clean = PathBuf::new();
     for comp in path.components() {
         match comp {
-            Component::Normal(part) => clean.push(part),
+            Component::Normal(part) => {
+                let s = part.to_str()?;
+                if s.contains(':') {
+                    return None;
+                }
+                clean.push(part);
+            }
             _ => return None,
         }
     }
@@ -774,6 +1028,36 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
         ("native", Some(_)) => crate::native::SHIPPED.contains(&trimmed).then_some(clean),
         _ => None,
     }
+}
+
+/// Refuses to traverse or overwrite any symlink or Windows reparse point (junction) inside `root`.
+fn ensure_no_symlink_components(root: &Path, rel: &Path) -> Result<()> {
+    let mut cur = root.to_path_buf();
+    for comp in rel.components() {
+        match comp {
+            Component::Normal(part) => cur.push(part),
+            _ => bail!("Invalid relative update path {}", rel.display()),
+        }
+        let meta = match fs::symlink_metadata(&cur) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => {
+                return Err(err).with_context(|| format!("Checking {}", cur.display()));
+            }
+        };
+        if meta.file_type().is_symlink() {
+            bail!("Refusing to extract through symbolic link {}", cur.display());
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+            if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                bail!("Refusing to extract through linked path {}", cur.display());
+            }
+        }
+    }
+    Ok(())
 }
 
 fn write_atomic_file(dest: &Path, bytes: &[u8]) -> Result<()> {
@@ -835,6 +1119,7 @@ fn plan_rollback(root: &Path, launcher_sha: &str, paths: &[PathBuf]) -> Result<(
     let mut seen = std::collections::HashSet::new();
     for path in paths {
         ensure!(seen.insert(path.as_os_str().to_ascii_lowercase()), "Duplicate update destination");
+        ensure_no_symlink_components(root, path)?;
         let dest = root.join(path);
         let original = if dest.try_exists()? {
             let bytes = fs::read(&dest)?;
@@ -1007,11 +1292,18 @@ fn apply_archive(archive_file: File, install_dir: &Path, keeps_launcher: bool) -
     ensure!(!install_dir.join(JOURNAL).try_exists()?, "Restart TEQUILA to recover the previous update");
     let mut archive = ZipArchive::new(archive_file).context("Opening downloaded ZIP archive")?;
     let mut entries: Vec<(PathBuf, Vec<u8>)> = Vec::new();
+    let mut seen_members = std::collections::HashSet::new();
+    let mut total_extracted: u64 = 0;
     let mut launcher_bytes: Option<Vec<u8>> = None;
     let mut installed_tequila_exe = false;
 
     for i in 0..archive.len() {
         let mut member = archive.by_index(i).context("Reading ZIP entry")?;
+        ensure!(
+            !member.is_symlink(),
+            "Archive contains unsupported symlink entry {}",
+            member.name()
+        );
         if member.is_dir() {
             continue;
         }
@@ -1024,6 +1316,11 @@ fn apply_archive(archive_file: File, install_dir: &Path, keeps_launcher: bool) -
             }
             continue;
         };
+        ensure!(
+            seen_members.insert(rel.as_os_str().to_ascii_lowercase()),
+            "Duplicate archive member {}",
+            rel.display()
+        );
         ensure!(
             member.size() <= MAX_RELEASE_MEMBER,
             "Archive member {} exceeds size limit",
@@ -1039,6 +1336,11 @@ fn apply_archive(archive_file: File, install_dir: &Path, keeps_launcher: bool) -
             bytes.len() as u64 <= MAX_RELEASE_MEMBER,
             "Archive member {} exceeded size limit",
             rel.display()
+        );
+        total_extracted = total_extracted.saturating_add(bytes.len() as u64);
+        ensure!(
+            total_extracted <= MAX_RELEASE_EXTRACTED,
+            "Release archive total extracted size exceeded limit"
         );
         if rel == Path::new("tequila-launcher.exe") {
             if keeps_launcher {
@@ -1104,6 +1406,7 @@ fn apply_archive(archive_file: File, install_dir: &Path, keeps_launcher: bool) -
     };
     plan_rollback(install_dir, &launcher_sha, &destinations)?;
     for (rel, bytes) in entries {
+        ensure_no_symlink_components(install_dir, &rel)?;
         write_atomic_file(&install_dir.join(rel), &bytes)?;
     }
     for rel in &destinations[retained..] {
@@ -1124,7 +1427,41 @@ pub fn install_and_restart(
     if !info.update_available {
         bail!("TEQUILA v{} is already up to date", info.current_version);
     }
+    install_verified_info(app, base, core_exe, info)
+}
 
+/// Download, SHA-256 verify, extract, self-replace, and relaunch TEQUILA to a specific selected release tag.
+pub fn install_release(
+    app: &AppHandle,
+    base: &Path,
+    core_exe: &Path,
+    tag: String,
+    asset_url: String,
+    checksums_url: String,
+    allow_dev_updates: bool,
+) -> Result<UpdateInfo> {
+    let (version, source) = validate_release_request(&tag, &asset_url, &checksums_url, allow_dev_updates)?;
+    let info = UpdateInfo {
+        current_version: CURRENT_VERSION.to_owned(),
+        latest_version: version,
+        update_available: true,
+        release_name: tag.clone(),
+        release_url: format!("https://github.com/{}/releases/tag/{tag}", source.repo),
+        notes: String::new(),
+        asset_url: Some(asset_url),
+        asset_size: None,
+        checksums_url: Some(checksums_url),
+        source: source.name.to_owned(),
+    };
+    install_verified_info(app, base, core_exe, info)
+}
+
+fn install_verified_info(
+    app: &AppHandle,
+    base: &Path,
+    core_exe: &Path,
+    info: UpdateInfo,
+) -> Result<UpdateInfo> {
     let current_exe = std::env::current_exe().context("Locating current launcher executable")?;
     let install_dir = install_dir(core_exe)?;
     // An official package on top of ours: its engine, and this launcher, or nobody could go back to our channel.
@@ -1152,7 +1489,11 @@ pub fn install_and_restart(
     let (launcher_bytes, installed_tequila_exe) = match applied {
         Ok(done) => done,
         Err(error) => {
-            recover(&install_dir, None).context("Update failed and recovery needs a restart")?;
+            if let Err(rec_err) = recover(&install_dir, None) {
+                return Err(anyhow!(
+                    "Update failed ({error:#}); automatic rollback also failed ({rec_err:#}) — restart TEQUILA to recover"
+                ));
+            }
             return Err(error);
         }
     };
@@ -1183,7 +1524,7 @@ pub fn install_and_restart(
     emit_progress(
         app,
         "restarting",
-        format!("Updated to v{} — restarting TEQUILA…", info.latest_version),
+        format!("Installed TEQUILA v{} — restarting…", info.latest_version),
         0,
         None,
     );
@@ -1892,6 +2233,161 @@ mod tests {
         ));
         assert!(!allowed_update_url("https://git.gtahub.st.evil.example/x.zip"));
         assert!(!allowed_update_url("https://evil.example.com/tequila-win64.zip"));
+    }
+
+    #[test]
+    fn release_list_filters_incomplete_untrusted_and_deduplicates() {
+        let mut no_zip = release(MAIN, "v0.7.9");
+        no_zip["assets"].as_array_mut().unwrap().remove(0);
+        let mut no_sums = release(MAIN, "v0.7.8");
+        no_sums["assets"].as_array_mut().unwrap().remove(1);
+        let mut draft = release(MAIN, "v0.8.2");
+        draft["draft"] = true.into();
+        let mut evil = release(MAIN, "v0.7.7");
+        evil["assets"][0]["browser_download_url"] = "https://evil.example.com/tequila-win64.zip".into();
+
+        let main_raw: Vec<GitHubRelease> = serde_json::from_value(serde_json::json!([
+            release(MAIN, "v0.8.0"),
+            release(MAIN, "v0.8.1"),
+            no_zip,
+            no_sums,
+            draft,
+            evil,
+        ]))
+        .unwrap();
+        let dev_raw: Vec<GitHubRelease> = serde_json::from_value(serde_json::json!([
+            release(DEV, "v0.8.1"),
+            release(DEV, "v0.8.2-rc1"),
+            experimental_build("v0.8.2-rc1.exp"),
+        ]))
+        .unwrap();
+
+        let mut entries = filter_releases(MAIN, main_raw, "0.8.1", false);
+        entries.extend(filter_releases(DEV, dev_raw, "0.8.1", false));
+        let merged = merge_release_entries(entries);
+        assert_eq!(
+            merged.iter().map(|r| (r.version.as_str(), r.source.as_str(), r.is_current)).collect::<Vec<_>>(),
+            vec![
+                ("0.8.2-rc1", DEV.name, false),
+                ("0.8.1", MAIN.name, true),
+                ("0.8.0", MAIN.name, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn allowed_update_url_rejects_userinfo_ports_and_non_https() {
+        assert!(!allowed_update_url("https://evil@github.com/recompdev/tequila/releases/download/v0.8.0/tequila-win64.zip"));
+        assert!(!allowed_update_url("https://user:pass@github.com/recompdev/tequila/releases/download/v0.8.0/tequila-win64.zip"));
+        assert!(!allowed_update_url("https://github.com:8443/recompdev/tequila/releases/download/v0.8.0/tequila-win64.zip"));
+        assert!(!allowed_update_url("ftp://github.com/recompdev/tequila/releases/download/v0.8.0/tequila-win64.zip"));
+        assert!(!allowed_update_url("not-a-url"));
+    }
+
+    #[test]
+    fn install_release_validates_tags_and_hosts() {
+        let zip = "https://github.com/recompdev/tequila/releases/download/v0.8.0/tequila-win64.zip";
+        let sums = "https://github.com/recompdev/tequila/releases/download/v0.8.0/SHA256SUMS.txt";
+        let (ver, src) = validate_release_request("v0.8.0", zip, sums, false).unwrap();
+        assert_eq!((ver.as_str(), src), ("0.8.0", MAIN));
+
+        // Dev repository is accepted only when dev updates are allowed.
+        let dev_zip = "https://github.com/Patrontrox/tequila/releases/download/v0.9.0-rc1/tequila-win64.zip";
+        let dev_sums = "https://github.com/Patrontrox/tequila/releases/download/v0.9.0-rc1/SHA256SUMS.txt";
+        assert!(validate_release_request("v0.9.0-rc1", dev_zip, dev_sums, false).is_err());
+        let (dev_ver, dev_src) = validate_release_request("v0.9.0-rc1", dev_zip, dev_sums, true).unwrap();
+        assert_eq!((dev_ver.as_str(), dev_src), ("0.9.0-rc1", DEV));
+
+        // Untrusted GitHub repositories, mismatched tags/repos, wrong filenames, query strings, and bad tags must be rejected.
+        let evil_zip = "https://github.com/attacker/evil/releases/download/v0.8.0/tequila-win64.zip";
+        let evil_sums = "https://github.com/attacker/evil/releases/download/v0.8.0/SHA256SUMS.txt";
+        assert!(validate_release_request("v0.8.0", evil_zip, evil_sums, true).is_err());
+        assert!(validate_release_request("v0.8.0", zip, dev_sums, true).is_err());
+        assert!(validate_release_request("v0.8.1", zip, sums, true).is_err());
+        assert!(validate_release_request("v0.8.0", &format!("{zip}?token=1"), sums, true).is_err());
+        assert!(validate_release_request("v0.8.0", zip, "https://github.com/recompdev/tequila/releases/download/v0.8.0/other.txt", true).is_err());
+        assert!(validate_release_request("", zip, sums, true).is_err());
+        assert!(validate_release_request("v0.8.0/../../bad", zip, sums, true).is_err());
+        assert!(validate_release_request("not-semver", zip, sums, true).is_err());
+        assert!(validate_release_request("v0.8.0", "https://evil.example/tequila-win64.zip", sums, true).is_err());
+        assert!(validate_release_request("v0.8.0", zip, "http://github.com/recompdev/tequila/releases/download/v0.8.0/SHA256SUMS.txt", true).is_err());
+    }
+
+    #[test]
+    fn apply_archive_rejects_symlinks_duplicate_launcher_and_unsafe_paths() {
+        for bad in [
+            "../tequila.exe",
+            "..\\tequila.exe",
+            "/tequila.exe",
+            "C:tequila.exe",
+            "C:\\tequila.exe",
+            "tequila.exe\0.txt",
+            "shader-replace/../tequila.exe",
+        ] {
+            assert!(allowed_release_entry(bad).is_none(), "{bad} must be rejected");
+        }
+
+        // Symlink inside archive must fail extraction cleanly before any write or journal is created.
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("tequila.exe"), b"ORIGINAL").unwrap();
+        let symlink_zip = root.join("symlink.zip");
+        {
+            let f = File::create(&symlink_zip).unwrap();
+            let mut zw = zip::ZipWriter::new(f);
+            zw.start_file("tequila.exe", SimpleFileOptions::default()).unwrap();
+            zw.write_all(b"NEW").unwrap();
+            zw.add_symlink("README.md", "../escape.txt", SimpleFileOptions::default()).unwrap();
+            zw.finish().unwrap();
+        }
+        let err = apply_archive(File::open(&symlink_zip).unwrap(), root, false).unwrap_err();
+        assert!(err.to_string().contains("symlink"), "{err:#}");
+        assert_eq!(fs::read(root.join("tequila.exe")).unwrap(), b"ORIGINAL");
+        assert!(!root.join(JOURNAL).exists());
+
+        // Duplicate tequila-launcher.exe entry (including ./ prefix) must be rejected.
+        let dup_zip = root.join("dup.zip");
+        {
+            let f = File::create(&dup_zip).unwrap();
+            let mut zw = zip::ZipWriter::new(f);
+            let opts = SimpleFileOptions::default();
+            zw.start_file("tequila-launcher.exe", opts).unwrap();
+            zw.write_all(b"ONE").unwrap();
+            zw.start_file("./tequila-launcher.exe", opts).unwrap();
+            zw.write_all(b"TWO").unwrap();
+            zw.finish().unwrap();
+        }
+        let dup_err = apply_archive(File::open(&dup_zip).unwrap(), root, false).unwrap_err();
+        assert!(dup_err.to_string().contains("Duplicate archive member"), "{dup_err:#}");
+        assert!(!root.join(JOURNAL).exists());
+    }
+
+    #[test]
+    fn parse_checksum_cannot_be_bypassed_by_missing_or_malformed_hashes() {
+        assert_eq!(parse_checksum("", ASSET_NAME), None);
+        assert_eq!(parse_checksum("# comment only\n", ASSET_NAME), None);
+        assert_eq!(
+            parse_checksum("6d8e088e9e26c112fccf49f4655b974637f537947412da59fe8942ec71a720ae  other.zip\n", ASSET_NAME),
+            None
+        );
+        assert_eq!(
+            parse_checksum("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz  tequila-win64.zip\n", ASSET_NAME),
+            None
+        );
+        assert_eq!(
+            parse_checksum("6d8e088e9e26c112fccf49f4655b974637f537947412da59fe8942ec71a720a  tequila-win64.zip\n", ASSET_NAME),
+            None
+        );
+    }
+
+    #[test]
+    fn ensure_no_symlink_components_rejects_parent_traversal_and_accepts_normal_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        assert!(ensure_no_symlink_components(root, Path::new("tequila.exe")).is_ok());
+        assert!(ensure_no_symlink_components(root, Path::new("shader-replace/a.dxil")).is_ok());
+        assert!(ensure_no_symlink_components(root, Path::new("../escape.txt")).is_err());
+        assert!(ensure_no_symlink_components(root, Path::new("docs/../../escape.txt")).is_err());
     }
 
     /// Network: `cargo test -- --ignored github_release_is_usable`.

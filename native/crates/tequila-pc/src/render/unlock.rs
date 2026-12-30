@@ -453,6 +453,11 @@ pub(super) fn at_work(each: u32, offered: u32) -> bool {
     INT8_MAKES.load(Relaxed) || UNLOCKER.load(Relaxed) && each > offered
 }
 
+/// Whether the INT8 proxy makes them all.
+pub(super) fn proxy() -> bool {
+    INT8_MAKES.load(Relaxed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

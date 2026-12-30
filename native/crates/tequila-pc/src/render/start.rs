@@ -163,6 +163,17 @@ pub(super) fn broken(device: &ID3D12Device, folder: Option<&Path>) -> Option<Bro
     Some(broken)
 }
 
+/// Whether targets and depth rest in the graphics queue's own layout ([`Textures::on_one_queue`]): with AMD's cards, which gain by it (no other maker's
+/// is known to), or as `LARP_PC_RENDER_NEAR` has it; never with a second queue.
+fn rest_near(one_queue: bool, amds: bool, asked: Option<&str>) -> bool {
+    one_queue
+        && match asked.map(str::trim) {
+            Some("0") => false,
+            Some("1") => true,
+            _ => amds,
+        }
+}
+
 /// Replaces the engine's graphics functions. On an error the title must not be started: it would draw with half of each.
 ///
 /// # Safety
@@ -185,6 +196,7 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
         .with_profiles(&places.programs));
     let mapped = Instant::now();
     super::theirs::says(&pack);
+    super::hdr::use_pack(&pack);
     // SAFETY: the caller's.
     unsafe { raw::install(base, &pack, &device) }?;
     let most = std::env::var("LARP_PC_RENDER_PIPELINES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or_else(|| super::pipelines::roomier(kept_here(), super::pipelines::memory_here()));
@@ -210,7 +222,9 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     let space = Arc::new(Space::new(&device)?);
     // SAFETY: the image and its tracker globals stay mapped for the renderer's lifetime.
     let engine = unsafe { Engine::at(base) };
-    let textures = Arc::new(unsafe { Textures::with_trackers(&device, engine.trackers) }?);
+    let near = rest_near(crate::engine::threads::expanded(), card::radeon().is_some(), std::env::var("LARP_PC_RENDER_NEAR").ok().as_deref());
+    tracing::info!("PC renderer: targets and depth rest in {}", if near { "the graphics queue's own layout" } else { "COMMON" });
+    let textures = Arc::new(unsafe { Textures::with_trackers(&device, engine.trackers) }?.on_one_queue(near));
     let tables = Arc::new(space.near(TABLES)?);
     let files = Files::new(&device)?;
     let views = Views::new(&device, space.clone(), textures.clone(), tables, files.clone())?;
@@ -479,6 +493,13 @@ fn alive(beats: &AtomicU64, waiting: u64, since: Option<Instant>) -> Option<Inst
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn targets_rest_near_with_amds_cards_and_never_beside_a_second_queue() {
+        assert_eq!([true, false].map(|amds| rest_near(true, amds, None)), [true, false]);
+        assert_eq!([("0", true), ("1", false), (" 1 ", false), ("what", true)].map(|(asked, amds)| rest_near(true, amds, Some(asked))), [false, true, true, true]);
+        assert!(![None, Some("1")].iter().any(|&asked| rest_near(false, true, asked)));
+    }
 
     #[test]
     fn the_driver_is_asked_last_about_a_game_that_stands_still() {
