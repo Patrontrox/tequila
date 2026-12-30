@@ -401,16 +401,48 @@ fn of_cover(gpu: &Gpu, code: &[u8], material: u32) -> (f32, f32, Vec<Vec<f32>>) 
 
 /// (A solid surface whose like pixels share their grain gains next to nothing: there the floor's own guard takes it for a change of light.)
 #[test]
-fn steadier_leaves_calm_what_sways_without_holding_it_and_nothing_else() {
+fn what_sways_is_calm_and_steadier_leaves_change_nothing_else() {
     let Some(gpu) = card() else { return };
-    let (held, ..) = of_cover(&gpu, ours(), 0);
     for material in [SWAYS, LEAF, LEAF | SWAYS] {
-        let (title, ..) = of_cover(&gpu, ours(), material);
         let (steadier, level, _) = of_cover(&gpu, super::LIGHT_LEAVES, material);
-        println!("material {material}: as the title has it {title:.4}, steadier {steadier:.4}, held {held:.4}");
-        assert!(steadier < title * 0.4 && steadier > held * 2.0 && (0.9..1.1).contains(&level), "material {material}: {title} {steadier} {held} {level}");
+        assert!(steadier < 0.04 && (0.9..1.1).contains(&level), "material {material}: {steadier} {level}");
+        // (Without LEAF_FRAMES 0.106.)
+        for code in [ours(), super::LIGHT_SHORT] {
+            let (calm, level, _) = of_cover(&gpu, code, material);
+            println!("material {material}: {calm:.4}, with steadier leaves {steadier:.4}");
+            assert!(calm < 0.012 && (0.9..1.1).contains(&level), "material {material}: {calm} {level}");
+        }
     }
     assert!(of_cover(&gpu, super::LIGHT_LEAVES, 0).2 == of_cover(&gpu, ours(), 0).2, "what does not sway is as before");
+}
+
+#[test]
+fn light_that_goes_on_or_off_is_followed_by_what_sways() {
+    let Some(gpu) = card() else { return };
+    for code in [ours(), super::LIGHT_SHORT] {
+        let mut wall = Wall::new(&gpu, code, 4, 0.0);
+        fill(&gpu, SIZE, &wall.read[5], true, &vec![[0, LEAF | SWAYS, 0, 0]; (SIZE[0] * SIZE[1]) as usize]);
+        let mut n = 0;
+        let mut run = |level: f32, frames: u32| {
+            let mut last = 0.0;
+            for _ in 0..frames {
+                n += 1;
+                last = mean(&wall.draw(&grain(SIZE, n, level))[0]);
+            }
+            last
+        };
+        // (Six tenths of the way in a third of a second, near nine in one and a half; a single frame of other light is a lamp that few rays meet.)
+        let mut last = run(1.0, 90);
+        assert!((0.9..1.1).contains(&last), "{last}");
+        for level in [4.0, 0.25] {
+            let way = [12, 36].map(|frames| (run(level, frames) - last) / (level - last));
+            println!("to {level}: {way:.2?}");
+            assert!(way[0] > 0.6 && way[1] > 0.85, "to {level}: {way:?}");
+            last = run(level, 60);
+        }
+        let hit = run(last * 4.0, 1);
+        assert!(hit < last * 1.4, "one frame of light: {last} {hit}");
+    }
 }
 
 /// The same with the program the pack has.
