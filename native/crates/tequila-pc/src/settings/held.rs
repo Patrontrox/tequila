@@ -292,6 +292,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn verified_trees_release_both_quality_settings() {
+        let _alone = crate::settings::alone();
+        let before = TREES.load(Acquire);
+        trees_mended();
+        let keys = ["tree_quality", "imposter_quality"];
+        let released = keys.map(|key| held(key, Some(3.0), Some(1.0)));
+        TREES.store(before, Release);
+        assert_eq!(released, [Some(3.0); 2]);
+        for key in keys {
+            assert_eq!(by_rules(key, Some(3.0), Some(1.0), |_| false), Some(1.0));
+        }
+    }
+
+    #[test]
     fn only_the_classic_flag_switches_accept_words() {
         for rule in RULES {
             assert!(opted_in(rule.free, " 1 "));

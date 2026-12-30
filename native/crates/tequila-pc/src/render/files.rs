@@ -54,6 +54,11 @@ fn files_opt() -> bool {
     *ON.get_or_init(|| super::dlss_inputs::says("LARP_PC_FILES_OPT"))
 }
 
+pub(super) fn dma_files_v2() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| super::dlss_inputs::says("LARP_PC_DMA_FILES_V2"))
+}
+
 /// Frames after which no list reads a slot any more that belonged to a handle the engine gave up.
 const FRAMES: u64 = 6;
 /// Of the card's memory, what textures nobody shows leave to everybody else.
@@ -148,6 +153,10 @@ fn kept_asked() -> Option<&'static str> {
 }
 /// Bytes of loaded textures that wait for a thread to lay them out. (Past it whoever brings one does it himself.)
 const STAGED: usize = 256 << 20;
+// Only take neighbours already in the queue. Bound the work before the first can be sent,
+// and leave large images and the title's mutable memory to their own turn.
+const LOAD_BATCH: usize = 8;
+const LOAD_BYTES: usize = 128 << 10;
 /// Memory for reads that is kept for the next ones, in blocks of two to the power of so much and more.
 const BLOCKS: usize = 96 << 20;
 const LEAST: u32 = 12;
@@ -566,6 +575,14 @@ pub(super) fn handset_shape(key: &[u32; 14]) -> bool {
 /// A slot, its turn, and the words of its view (`None`: all of the texture).
 type Ask = (u32, u32, Option<[u32; 10]>);
 
+/// Most completions have at most one slot. Keep it inline while releasing the books
+/// before calling the view writer (which may consult the books again).
+#[derive(Default)]
+struct Asks {
+    one: Option<Ask>,
+    rest: Vec<Ask>,
+}
+
 struct Record {
     key: Key,
     layout: Option<Arc<Layout>>,
@@ -624,8 +641,10 @@ impl Record {
     }
 
     /// The slots that show it.
-    fn asks(&self) -> Vec<Ask> {
-        self.slots.iter().map(|(&slot, &(turn, words))| (slot, turn, words)).collect()
+    fn asks(&self) -> Asks {
+        let mut slots = self.slots.iter().map(|(&slot, &(turn, words))| (slot, turn, words));
+        let one = dma_files_v2().then(|| slots.next()).flatten();
+        Asks { one, rest: slots.collect() }
     }
 
     /// Whether what a view with these words shows of `tex` is about to be replaced.
@@ -792,14 +811,27 @@ fn read_pieces(read: &Read<'_>, new: (u32, u32), fast: bool) -> (Cow<'static, [(
     static FLAT: [(u32, u32); LEVELS] = schedule(1);
     static CUBE: [(u32, u32); LEVELS * 6] = schedule(6);
 
-    if fast && read.offset == 0 && read.bytes.len() as u64 >= read.image.size {
+    if fast {
+        let whole = read.offset == 0 && read.bytes.len() as u64 >= read.image.size;
         let first = new.0.max(read.shift);
         let end = new.1.min(read.image.desc.mips + read.shift);
         if first < end && end as usize <= LEVELS {
             let range = first as usize..end as usize;
-            match tiles::slices(read.image) {
-                1 => return (Cow::Borrowed(&FLAT[range]), false),
-                6 => return (Cow::Borrowed(&CUBE[range.start * 6..range.end * 6]), false),
+            match (tiles::slices(read.image), whole) {
+                (1, true) => return (Cow::Borrowed(&FLAT[range]), false),
+                (6, true) => return (Cow::Borrowed(&CUBE[range.start * 6..range.end * 6]), false),
+                // Smaller mips come first in the file. bytes_from includes the shared tail.
+                // For an interior read check every requested tile before borrowing the schedule.
+                (1, false) if dma_files_v2() && !read.image.thick && !tiles::volume(read.image) => {
+                    let limit = read.offset.saturating_add(read.bytes.len() as u64);
+                    let prefix = read.offset == 0 && limit >= read.image.bytes_from(first - read.shift);
+                    if prefix || (first..end).all(|level| {
+                        let (from, to) = tiles::place(read.image, level - read.shift, 0);
+                        from >= read.offset && to <= limit
+                    }) {
+                        return (Cow::Borrowed(&FLAT[range]), false);
+                    }
+                }
                 _ => {}
             }
         }
@@ -825,6 +857,26 @@ struct Load {
     bytes: Bytes,
 }
 
+impl Load {
+    fn small(&self) -> Option<usize> {
+        match &self.bytes {
+            Bytes::Kept(bytes, _) if bytes.len() <= LOAD_BYTES / 2 && bytes.len() as u64 >= self.layout.size => Some(bytes.len()),
+            _ => None,
+        }
+    }
+}
+
+fn take_neighbours(first: &Load, queue: &mut VecDeque<Load>, more: &mut Vec<Load>) {
+    let Some(bytes) = first.small() else { return };
+    let mut left = LOAD_BYTES - bytes;
+    while more.len() + 1 < LOAD_BATCH {
+        let Some(bytes) = queue.front().and_then(Load::small).filter(|&b| b <= left) else { break };
+        let Some(next) = queue.pop_front() else { break };
+        left -= bytes;
+        more.push(next);
+    }
+}
+
 enum Bytes {
     /// Of a loaded one.
     Kept(Vec<u8>, Arc<Tex>),
@@ -838,12 +890,15 @@ struct Counts {
     whole: AtomicU64,
     in_place: AtomicU64,
     loaded: AtomicU64,
+    grouped: AtomicU64,
     released: AtomicU64,
     grown: AtomicU64,
     shrunk: AtomicU64,
     /// Changes that were answered from the card, and the bytes nobody had to read for them.
     found: AtomicU64,
     saved: AtomicU64,
+    /// The same immutable name finished on another handle while our read was in flight.
+    reused: AtomicU64,
     reads: AtomicU64,
     read: AtomicU64,
     failed: AtomicU64,
@@ -1299,10 +1354,29 @@ impl Files {
         }
         let (layout, shift, tex, new, plain) = {
             let mut books = self.books();
-            let Some(r) = books.get(b.handle) else { return };
+            let Books { all, store, .. } = &mut *books;
+            let Some(r) = record(all, b.handle) else { return };
             let front = r.changes.front().map(|c| c.id);
             let (cpu_read, shifted, kind, key, held) = (r.cpu_read, r.shifted, r.kind, r.key, r.latest.as_ref().map(|t| t.held));
             let Some(c) = r.changes.iter_mut().find(|c| Some(c.id) == b.change) else { return };
+            // Two handles can miss the same Name at open. Reuse only a whole texture
+            // already published by the worker. Keep the usual ordered hit job, including
+            // its store reference, and never skip a CPU image or a partial change.
+            if dma_files_v2() && !failed && !cpu_read && !shifted && b.offset == 0
+                && c.issued && c.open == 1 && !c.found && c.since.is_none()
+                && let Some(name) = c.name
+                && let Some(l) = &r.layout
+                && c.new == (c.first, l.desc.mips) && b.bytes as u64 >= l.bytes_from(c.first)
+                && store.named.get(&name).is_some_and(|s| s.key == key && !lock(&s.tex.by).is_empty())
+                && let Some(tex) = store.find(name, &key)
+            {
+                self.counts.reused.fetch_add(1, Relaxed);
+                c.tex = Some(tex);
+                c.found = true;
+                c.open = 0;
+                c.since = Some(Instant::now());
+                return self.advance(&mut books, b.handle);
+            }
             c.since.get_or_insert_with(Instant::now);
             match (r.layout.clone(), c.tex.clone()) {
                 (Some(l), Some(tex)) if !failed => {
@@ -1367,12 +1441,12 @@ impl Files {
         self.advance(&mut books, b.handle);
     }
 
-    /// Lays a loaded texture out and sends it to the card.
-    fn load(&self, handle: u64, tex: &Arc<Tex>, layout: &Arc<Layout>, bytes: &[u8]) {
+    /// Lays a loaded texture out. The upload owns its rows until the copy fence.
+    fn prepare(&self, handle: u64, tex: Arc<Tex>, layout: &Arc<Layout>, bytes: &[u8]) -> Job {
         let began = Instant::now();
         let read = Read { bytes, offset: 0, image: layout, shift: 0 };
         let (pieces, partly) = read_pieces(&read, (0, layout.desc.mips), files_opt());
-        let (mut uploads, done) = match (!pieces.is_empty()).then(|| self.card.lay(tex, &read, &pieces)).flatten() {
+        let (mut uploads, done) = match (!pieces.is_empty()).then(|| self.card.lay(&tex, &read, &pieces)).flatten() {
             Some((upload, done)) => (vec![upload], done),
             None => (Vec::new(), Vec::new()),
         };
@@ -1380,11 +1454,15 @@ impl Files {
         if partly || !missing.is_empty() {
             self.odd("a loaded texture whose bytes are not all there", || format!("{handle:#x}: {} bytes of {:?} ({}), {} pieces missing", bytes.len(), layout.desc, layout.size, missing.len()));
             self.counts.patched.fetch_add(1, Relaxed);
-            uploads.extend(self.card.blank(tex, layout, &missing));
+            uploads.extend(self.card.blank(&tex, layout, &missing));
         }
         self.counts.laid.fetch_add(bytes.len() as u64, Relaxed);
         self.counts.laying.fetch_add(began.elapsed().as_micros() as u64, Relaxed);
-        self.card.send(Job { handle, into: tex.clone(), uploads, kept: None, since: began });
+        Job { handle, into: tex, uploads, kept: None, since: began }
+    }
+
+    fn load(&self, handle: u64, tex: &Arc<Tex>, layout: &Arc<Layout>, bytes: &[u8]) {
+        self.card.send(self.prepare(handle, tex.clone(), layout, bytes));
     }
 
     // ---- The title's own memory.
@@ -1599,15 +1677,15 @@ impl Files {
     fn moved(&self, tex: &Arc<Tex>) {
         let handles = lock(&tex.by).clone();
         for handle in handles {
-            let told = self.books().get(handle).filter(|r| r.shown.as_ref().is_some_and(|t| Arc::ptr_eq(t, tex))).map_or(Vec::new(), |r| r.asks());
+            let told = self.books().get(handle).filter(|r| r.shown.as_ref().is_some_and(|t| Arc::ptr_eq(t, tex))).map_or_else(Asks::default, |r| r.asks());
             self.tell(handle, told);
         }
     }
 
     /// Slots that show a handle are to look what there is to show now.
-    fn tell(&self, handle: u64, slots: Vec<Ask>) {
+    fn tell(&self, handle: u64, slots: Asks) {
         if let Some(who) = self.tell.get().and_then(Weak::upgrade) {
-            for (slot, turn, words) in slots {
+            for (slot, turn, words) in slots.one.into_iter().chain(slots.rest) {
                 who.arrived(slot, turn, &|| self.seen(handle, words.as_ref()));
             }
         }
@@ -1619,7 +1697,13 @@ impl Files {
         // (What the rows lay in is free again at once. But a buffer of its own for a large level takes the driver a while to let go: whoever waits
         // for the texture has it first.)
         let over = files_opt2().then_some((uploads, kept));
-        let there = filled && tex.there().is_some();
+        // After the fence a positive allocation is the worker's existing placement. Avoid
+        // locking it and cloning Made only to drop it again. Lazy hits still need there().
+        let there = filled && if dma_files_v2() {
+            !tex.upload_failed() && tex.allocated().map_or_else(|| tex.there().is_some(), |size| size != 0)
+        } else {
+            tex.there().is_some()
+        };
         let late = late_files();
         if !late.is_zero() {
             std::thread::sleep(late.saturating_sub(since.elapsed()));
@@ -1654,7 +1738,7 @@ impl Files {
                     by.push(handle);
                 }
             }
-            books.get(handle).map_or(Vec::new(), |r| {
+            books.get(handle).map_or_else(Asks::default, |r| {
                 r.flying -= 1;
                 r.came = r.came.wrapping_add(1);
                 if let Some(failed) = failed {
@@ -1681,10 +1765,10 @@ impl Files {
                     self.read_again(handle, r, unasked);
                 }
                 if nothing_new {
-                    return Vec::new();
+                    return Asks::default();
                 }
                 // (A slot whose handle never had anything keeps what it showed before.)
-                if r.shown.is_some() || r.own.is_some() { r.asks() } else { Vec::new() }
+                if r.shown.is_some() || r.own.is_some() { r.asks() } else { Asks::default() }
             })
         };
         self.tell(handle, told);
@@ -1754,17 +1838,53 @@ impl Files {
         }
     }
 
+    // Publish the ready group back to back. Card::send coalesces producer wakes and the
+    // existing worker still selects lists, paces creation, honours hurry and owns every fence.
+    fn lay_group(&self, first: Load, more: &mut Vec<Load>, ready: &mut Vec<Job>) {
+        if more.is_empty() {
+            return self.lay(&first);
+        }
+        self.counts.grouped.fetch_add(more.len() as u64, Relaxed);
+        let mut staged = 0;
+        for l in std::iter::once(first).chain(more.drain(..)) {
+            match l.bytes {
+                Bytes::Kept(bytes, tex) => {
+                    staged += bytes.len();
+                    ready.push(self.prepare(l.handle, tex, &l.layout, &bytes));
+                }
+                // take_neighbours stops before mutable memory. Keep its ordinary path
+                // even if another caller supplies a mixed group.
+                Bytes::At(..) => {
+                    ready.drain(..).for_each(|job| self.card.send(job));
+                    self.lay(&l);
+                }
+            }
+        }
+        self.staged.fetch_sub(staged, Relaxed);
+        for job in ready.drain(..) {
+            self.card.send(job);
+        }
+    }
+
     /// Lays loaded textures and those in the title's memory out, and looks after the latter, until the process ends.
     pub(crate) fn work_loads(&self) {
         if loads_go_first(std::env::var("LARP_PC_TEX_THREADS_FIRST").ok().as_deref()) {
             crate::engine::placement::waited_for();
         }
+        let batch = dma_files_v2();
+        let capacity = if batch { LOAD_BATCH } else { 0 };
+        let (mut more, mut ready) = (Vec::with_capacity(capacity), Vec::with_capacity(capacity));
         loop {
             let load = {
                 let mut all = lock(&self.loads.0);
                 loop {
                     match all.pop_front() {
-                        Some(l) => break Some(l),
+                        Some(l) => {
+                            if batch && !all.is_empty() && limit::pressure() != Pressure::Tight {
+                                take_neighbours(&l, &mut all, &mut more);
+                            }
+                            break Some(l);
+                        }
                         // (One at a time is enough for that.)
                         None if self.round.try_lock().is_ok_and(|r| r.0.elapsed() >= ROUND) => break None,
                         None => all = self.loads.1.wait_timeout(all, ROUND).unwrap_or_else(|e| e.into_inner()).0,
@@ -1772,7 +1892,7 @@ impl Files {
                 }
             };
             match load {
-                Some(l) => self.lay(&l),
+                Some(l) => self.lay_group(l, &mut more, &mut ready),
                 None => self.look_over(),
             }
         }
@@ -1970,7 +2090,7 @@ impl Files {
             "files: {there} handles in {slots} slots ({} whole, {} that grow, {} loaded so far; {} given up), {} times finer, {} coarser, {open} changes open, {flying} on their way; \
              {} reads with {} MiB ({} failed), {} answered from the card ({} MiB not read); {} MiB laid out in {:.0} ms; {} shown, {:.2} ms after their first bytes, {:.0} at the most; \
              {} came to nothing, {} patched; {kept} kept with {} MiB, {} let go; the processor looked into {}, took {} beginnings; {} objects; {} stale; in the title's own memory {plain}: written {} times, and {} without a word; {} read, {} the same as before, {} \
-             forgotten; {} dynamic picture rechecks; {}; cache totals in MiB: {} charged after upload, {} trimmed under pressure{}",
+             forgotten; {} dynamic picture rechecks; {}; cache totals in MiB: {} charged after upload, {} trimmed under pressure; {} loaded neighbours grouped, {} reused after read{}",
             n(&c.whole),
             n(&c.in_place),
             n(&c.loaded),
@@ -2004,6 +2124,8 @@ impl Files {
             self.card.line(),
             n(&c.charged_late) >> 20,
             n(&c.pressure_trimmed) >> 20,
+            n(&c.grouped),
+            n(&c.reused),
             if odd.is_empty() { String::new() } else { format!("; odd: {}", odd.join(", ")) },
         )
     }
@@ -2274,6 +2396,222 @@ impl Files {
 #[cfg(test)]
 #[path = "files_tests.rs"]
 pub(super) mod tests;
+
+#[cfg(test)]
+mod dma_tests {
+    use super::super::files_card::upload_test_gpu;
+    use super::super::files_tiles::tests::{described, painted};
+    use super::*;
+
+    fn small_image() -> (Key, Layout) {
+        let mut key = described(3, 64, 64, 1, 1, 28);
+        key[11] = 0;
+        (key, tiles::layout(&key).unwrap())
+    }
+
+    fn queue(files: &Files, key: Key, bytes: &[u8]) -> u64 {
+        files.hand_out_loaded(&Loaded { desc: key, memory: bytes.as_ptr() as usize, size: bytes.len() as u64, row_prefix_len: 32 })
+    }
+
+    fn lists(files: &Files) -> usize {
+        let line = files.card.line();
+        line.split_once(" lists copied").unwrap().0.split_whitespace().last().unwrap().parse().unwrap()
+    }
+
+    fn run_loads(files: &Files, batch: bool) -> usize {
+        let (mut more, mut ready) = (Vec::with_capacity(LOAD_BATCH), Vec::with_capacity(LOAD_BATCH));
+        let mut turns = 0;
+        loop {
+            let mut all = lock(&files.loads.0);
+            let Some(l) = all.pop_front() else { break };
+            if batch {
+                take_neighbours(&l, &mut all, &mut more);
+            }
+            drop(all);
+            files.lay_group(l, &mut more, &mut ready);
+            turns += 1;
+        }
+        turns
+    }
+
+    #[test]
+    fn queued_images_share_a_list_and_publish_only_after_the_fence() {
+        let Some(gpu) = upload_test_gpu() else { return };
+        let files = Files::new(&gpu.device).unwrap();
+        let (key, layout) = small_image();
+        let images: Vec<_> = (0..LOAD_BATCH).map(|n| {
+            let (bytes, mut rows) = painted(&layout, n as u32);
+            (queue(&files, key, &bytes), rows.remove(&(0, 0)).unwrap())
+        }).collect();
+        assert_eq!(run_loads(&files, dma_files_v2()), if dma_files_v2() { 1 } else { LOAD_BATCH });
+        assert_eq!(files.staged.load(Relaxed), 0);
+        assert_eq!(lists(&files), 0);
+        for &(handle, _) in &images {
+            assert!(matches!(files.seen(handle, None), Seen::Coming));
+        }
+        files.settle();
+        assert_eq!(lists(&files), 1);
+        for (handle, expected) in images {
+            let tex = files.books().get(handle).unwrap().shown.clone().unwrap();
+            assert_eq!(files.card.read(&tex, &layout, 0).unwrap(), expected);
+        }
+        assert!(gpu.complaints().is_empty());
+    }
+
+    #[test]
+    fn batch_stops_before_mutable_memory_short_reads_and_the_byte_limit() {
+        let Some(gpu) = upload_test_gpu() else { return };
+        let files = Files::new(&gpu.device).unwrap();
+        let (key, layout) = small_image();
+        let bytes = vec![0; LOAD_BYTES / 2];
+        let first = queue(&files, key, &bytes);
+        let second = queue(&files, key, &bytes);
+        let third = queue(&files, key, &bytes);
+        let plain = files.plain(bytes.as_ptr() as u64, &key).unwrap();
+        let short = queue(&files, key, &bytes[..layout.size as usize - 1]);
+        let last = queue(&files, key, &bytes);
+        let mut all = lock(&files.loads.0);
+        let mut next = || {
+            let head = all.pop_front().unwrap();
+            let mut more = Vec::new();
+            take_neighbours(&head, &mut all, &mut more);
+            std::iter::once(head).chain(more).map(|l| l.handle).collect::<Vec<_>>()
+        };
+        assert_eq!(next(), [first, second]);
+        for single in [third, plain, short, last] {
+            assert_eq!(next(), [single]);
+        }
+    }
+
+    #[test]
+    fn racing_reads_reuse_only_an_identical_published_name_and_shape() {
+        let Some(gpu) = upload_test_gpu() else { return };
+        let files = Files::new(&gpu.device).unwrap();
+        let (key, layout) = small_image();
+        let (bytes, rows) = painted(&layout, 5);
+        let begin = |desc, index, cpu_read| {
+            let h = files.hand_out(&Range {
+                kind: Kind::Whole, desc, first: 0, cpu_read, shifted: false, content: Some(Content { path: 9, index }),
+            });
+            assert!(files.wants_reads(h));
+            let at = files.read_into(h, 0, bytes.len() as u64);
+            files.issued(h);
+            (h, at)
+        };
+        let finish = |(h, at): (u64, *mut u8)| {
+            let Landing::Texture(b, 0) = files.landing(at as usize, bytes.len()) else { panic!("missing read") };
+            // SAFETY: this is the complete buffer just reserved by begin.
+            unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), at, bytes.len()) };
+            files.bytes_landed(&b, 0, bytes.len(), true);
+            files.settle();
+            files.books().get(h).unwrap().shown.clone().unwrap()
+        };
+        let a = begin(key, 1, false);
+        let b = begin(key, 1, false);
+        let cpu = begin(key, 1, true);
+        let other = begin(key, 2, false);
+        let mut different = key;
+        different[8] = 87;
+        let shape = begin(different, 1, false);
+        let original = finish(a);
+        files.release(a.0);
+        let hit = finish(b);
+        assert_eq!(Arc::ptr_eq(&original, &hit), dma_files_v2());
+        assert_eq!(lists(&files), if dma_files_v2() { 1 } else { 2 });
+        assert_eq!(files.counts.laid.load(Relaxed), layout.size * if dma_files_v2() { 1 } else { 2 });
+        for separate in [cpu, other, shape] {
+            assert!(!Arc::ptr_eq(&hit, &finish(separate)));
+        }
+        assert_eq!(files.counts.reused.load(Relaxed), u64::from(dma_files_v2()));
+        assert_eq!(files.card.read(&hit, &layout, 0).unwrap(), rows[&(0, 0)]);
+        assert!(files.cpu_image(cpu.0).is_some());
+        files.release(b.0);
+        assert!(files.books().store.kept_bytes > 0);
+    }
+
+    #[test]
+    fn a_truncated_or_failed_read_does_not_reuse_a_late_hit() {
+        let Some(gpu) = upload_test_gpu() else { return };
+        let files = Files::new(&gpu.device).unwrap();
+        let (key, layout) = small_image();
+        let range = Range {
+            kind: Kind::Whole, desc: key, first: 0, cpu_read: false, shifted: false, content: Some(Content { path: 9, index: 1 }),
+        };
+        let handles = [(); 3].map(|()| files.hand_out(&range));
+        for (h, bytes, ok) in [(handles[0], layout.size, true), (handles[1], 1, true), (handles[2], layout.size, false)] {
+            let at = files.read_into(h, 0, bytes) as usize;
+            files.issued(h);
+            let Landing::Texture(b, 0) = files.landing(at, bytes as usize) else { panic!("missing read") };
+            files.bytes_landed(&b, 0, bytes as usize, ok);
+            files.settle();
+            assert_eq!(files.books().get(h).unwrap().shown.is_some(), h == handles[0]);
+        }
+        assert_eq!(files.counts.reused.load(Relaxed), 0);
+        assert_eq!(lists(&files), 1);
+    }
+
+    #[test]
+    fn borrowed_partial_ranges_match_every_tile_and_cut() {
+        let key = described(3, 1024, 1024, 1, 11, 98);
+        let l = tiles::layout(&key).unwrap();
+        let bytes = vec![0; l.size as usize];
+        for first in 1..l.desc.mips {
+            for end in first + 1..=l.desc.mips {
+                let from = tiles::place(&l, end - 1, 0).0;
+                let to = tiles::place(&l, first, 0).1;
+                for (a, b) in [(from, to), (from + 1, to), (from, to - 1)] {
+                    let read = Read { image: &l, shift: 0, offset: a, bytes: &bytes[a as usize..b as usize] };
+                    let (plan, partly) = read_pieces(&read, (first, end), true);
+                    assert_eq!((plan.to_vec(), partly), read.pieces((first, end)));
+                    if dma_files_v2() && !partly && plan.len() == (end - first) as usize {
+                        assert!(matches!(plan, Cow::Borrowed(_)));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "D3D12 WARP microbenchmark of a concurrent load producer and copy worker"]
+    fn bench_dma_files() {
+        let gpu = upload_test_gpu().expect("WARP");
+        let (key, layout) = small_image();
+        const N: usize = 512;
+        let inputs: Vec<_> = (0..16).map(|seed| painted(&layout, seed).0).collect();
+        for batch in [false, true, true, false].into_iter().cycle().take(24) {
+            let files = Files::new(&gpu.device).unwrap();
+            for n in 0..N {
+                queue(&files, key, &inputs[n % inputs.len()]);
+            }
+            let start = std::sync::Barrier::new(2);
+            let (turns, elapsed) = std::thread::scope(|scope| {
+                let copy = scope.spawn(|| {
+                    let mut worker = Worker::default();
+                    start.wait();
+                    let began = Instant::now();
+                    loop {
+                        worker.turn(&files.card, &mut |d| files.done(d));
+                        if *lock(&files.done.0) == N as u64 {
+                            break;
+                        }
+                        assert!(began.elapsed() < Duration::from_secs(10), "upload did not complete");
+                        worker.wait(&files.card);
+                    }
+                });
+                start.wait();
+                let began = Instant::now();
+                let turns = run_loads(&files, batch);
+                copy.join().unwrap();
+                (turns, began.elapsed())
+            });
+            assert_eq!(files.staged.load(Relaxed), 0);
+            assert_eq!(files.counts.shown.load(Relaxed), N as u64);
+            assert_eq!(files.counts.laid.load(Relaxed), N as u64 * layout.size);
+            println!("batch={batch} images={N} turns={turns} lists={} us={}", lists(&files), elapsed.as_micros());
+        }
+        assert!(gpu.complaints().is_empty());
+    }
+}
 
 #[cfg(test)]
 mod scheduling_tests {

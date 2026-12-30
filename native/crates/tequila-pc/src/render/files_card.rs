@@ -77,6 +77,9 @@ const AT_ONCE: u64 = 64 << 20;
 /// Small textures can fit by the thousand under AT_ONCE. Give the first ones a fence
 /// after about 1.6 ms of creation work at RC3's mean of 25 us per texture.
 const UPLOADS_PER_LIST: usize = 64;
+/// In play, two full lists' worth of background uploads per frame, including mip changes.
+/// At 25 us per creation that leaves about 0.8 ms of the default budget for recording the copies.
+const UPLOADS_A_FRAME: usize = 2 * UPLOADS_PER_LIST;
 /// Bytes of rows the card gets in one frame for textures that are shown already and become finer: what Classic lets go (`PACE_BUDGET_MB` in
 /// `larp_gpu::mips`). However many of them the engine asks for in a frame (`max_tex_upgrades_per_frame`), they do not all come in one.
 const FINER_A_FRAME: u64 = 48 << 20;
@@ -106,6 +109,8 @@ struct Options {
     /// Rollback `LARP_PC_FILES_OPT2`: less work under the locks that upload threads and frames share.
     opt2: bool,
     stutter_guard: bool,
+    /// Share the in-world time and count limits across all uploads. 0/off restores RC2 pacing.
+    turn_smooth: bool,
     stream: bool,
     skip_empty: bool,
     batch: bool,
@@ -187,6 +192,7 @@ impl Options {
         Self {
             opt2: super::files::files_opt2(),
             stutter_guard: on("LARP_PC_STUTTER_GUARD"),
+            turn_smooth: on("LARP_PC_TURN_SMOOTH"),
             stream: super::files::stream_opt(),
             skip_empty: on("LARP_PC_FILES_CARD_SKIP_EMPTY"),
             batch: on("LARP_PC_FILES_CARD_BATCH"),
@@ -443,6 +449,23 @@ struct CompactSource {
 }
 
 impl Heap {
+    /// Whether it goes, if nobody has anything of it. `spare`: one of this kind may still stay for what comes next. (On a full card a heap that became
+    /// empty went at once, a quarter of a second later the next texture needed one again, and Windows had to put something away for that.)
+    fn goes(&mut self, short: bool, keep: Duration, spare: &mut bool) -> bool {
+        let Some(empty) = self.empty else { return false };
+        if empty.elapsed() >= keep {
+            return true;
+        }
+        if !short {
+            return self.closing.is_some();
+        }
+        if self.beside || !std::mem::take(spare) {
+            return true;
+        }
+        self.closing = None;
+        false
+    }
+
     /// Occupied spans end where the next occupied or free span starts. Their sizes already include D3D12 alignment.
     fn places(&self) -> Vec<(u64, u64)> {
         self.of.keys().copied().map(|at| {
@@ -1051,6 +1074,7 @@ impl Card {
                     if let Some(h) = h
                         && h.beside == beside
                         && h.closing.is_none()
+                        && (h.used > 0 || (!only_free && since.is_none()))
                         && since.is_none_or(|s| h.born >= s)
                         && let Some(at) = h.stretches.take(bytes)
                     {
@@ -1185,7 +1209,7 @@ impl Card {
                     self.counts.stubborn.fetch_add(1, Relaxed);
                 }
                 closing += usize::from(h.closing.is_some());
-                if !h.beside {
+                if !h.beside && h.used > 0 {
                     all += h.bytes;
                     if !compact || h.closing.is_none() {
                         free += h.bytes - h.used;
@@ -1612,7 +1636,8 @@ impl Card {
         pace.new_budget = self.new_budget();
         pace.budgets = self.options.budgets;
         pace.hurried.clone_from(&lock(&self.hurried));
-        if self.options.skip_empty && !pace.hurried.is_empty() {
+        pace.smooth = self.options.turn_smooth && pace.new_budget.is_some();
+        if (self.options.skip_empty || pace.smooth) && !pace.hurried.is_empty() {
             // A waiter for a cache hit also waits for its producer, possibly on another handle.
             let mut wanted = HashSet::default();
             for j in jobs.iter().rev() {
@@ -1638,12 +1663,26 @@ impl Card {
         let mut pending = lock(&self.pending);
         let jobs = &mut pending.jobs;
         // (Mostly there is no such thing.)
-        if jobs.len() < 2 || jobs.iter().filter(|j| j.kept.is_some()).map(Job::bytes).sum::<u64>() < AHEAD {
+        if jobs.len() < 2 {
             return Vec::new();
         }
         self.look(pace, jobs);
+        // next() sends waited-for handles on their own. Don't scan a paced backlog twice.
+        if pace.smooth && (pace.mip_due || pace.new_full() || !pace.hurried.is_empty()) {
+            return Vec::new();
+        }
+        let mut finer = 0;
+        let mut total = 0;
+        if !jobs.iter().filter(|j| j.kept.is_some()).any(|j| {
+            finer += 1;
+            total += j.bytes();
+            total >= AHEAD || (pace.smooth && finer >= UPLOADS_PER_LIST)
+        }) {
+            return Vec::new();
+        }
         let (mut waiting, mut unfilled) = (HashSet::default(), HashSet::default());
         let (mut bytes, mut before, mut gains, mut new_picked) = (0, 0, false, 0usize);
+        let mut before_count = 0;
         let mut goes = Vec::with_capacity(jobs.len());
         let at_once = pace.budgets.at_once;
         let list_most = unscaled(at_once, AT_ONCE, super::pressure::list_budget(at_once));
@@ -1663,18 +1702,22 @@ impl Card {
                 && !(hit && unfilled.contains(&Arc::as_ptr(&j.into)));
             if go {
                 bytes += j.bytes();
-                gains |= !hit && before >= AHEAD;
+                gains |= !hit && (before >= AHEAD || (pace.smooth && before_count >= UPLOADS_PER_LIST));
                 if j.kept.is_none() && !hit && !hurried {
                     new_picked += 1;
                 }
             } else {
                 before += j.bytes();
+                before_count += usize::from(!hit);
                 waiting.insert(j.handle);
                 if !hit {
                     unfilled.insert(Arc::as_ptr(&j.into));
                 }
             }
             goes.push(go);
+            if pace.smooth && new_picked >= pace.room() {
+                break;
+            }
         }
         if !gains {
             return Vec::new();
@@ -1695,6 +1738,9 @@ impl Card {
             }
         }
         jobs.rotate_right(left);
+        // If this list uses the rest of the frame, the next wake still owes the
+        // older mip changes their turn before another first-view list.
+        pace.mip_due = pace.smooth;
         self.counts.ahead.fetch_add(1, Relaxed);
         list
     }
@@ -1711,9 +1757,21 @@ impl Card {
         let list_most = super::pressure::list_budget(pace.budgets.at_once);
         let mut batch = Batch::default();
         let mut deferred = HashSet::default();
+        // As in LarpSandwich Native (MochaMishu, GPL-3.0-or-later), a waiter behind a
+        // burst goes first. Keep its producers and all changes on those handles in order.
+        batch.urgent = pace.smooth && !pace.hurried.is_empty() && jobs.iter().any(|j| pace.hurried.contains(&j.handle));
+        if pace.smooth && pace.new_full() && !batch.urgent && !jobs.iter().any(Job::cache_hit) {
+            return Vec::new();
+        }
+        let stop_after = if pace.smooth && !batch.urgent && !pace.new_full() { pace.room() } else { usize::MAX };
         let pick = |j: &Job| {
+            // Without empty-list skipping a hit calls there() itself. Make it wait
+            // for the producer's list, including when the clock cuts that list short.
+            if pace.smooth && !self.options.skip_empty && !j.cache_hit() {
+                deferred.insert(Arc::as_ptr(&j.into));
+            }
             // A paced upgrade may already be in the store. Do not publish its hit (or later jobs of that handle) ahead of it.
-            if self.options.skip_empty && j.cache_hit() && deferred.contains(&Arc::as_ptr(&j.into)) {
+            if j.cache_hit() && deferred.contains(&Arc::as_ptr(&j.into)) {
                 batch.waiting.insert(j.handle);
                 return false;
             }
@@ -1728,6 +1786,7 @@ impl Card {
             let mut pick = pick;
             let mut go = Vec::new();
             let (mut bytes, mut waiting) = (0, 0);
+            let mut uploads = 0;
             for _ in 0..jobs.len() {
                 if self.options.opt2 && bytes >= list_most {
                     // The list is full: nothing behind goes. Those left for later get their place in front of it again.
@@ -1740,7 +1799,12 @@ impl Card {
                 };
                 if pick(&j) {
                     bytes += j.bytes();
+                    uploads += usize::from(!j.cache_hit());
                     go.push(j);
+                    if uploads == stop_after {
+                        jobs.rotate_right(waiting);
+                        break;
+                    }
                 } else {
                     waiting += 1;
                     jobs.push_back(j);
@@ -1766,7 +1830,7 @@ impl Card {
     /// One nonblocking look for small jobs that arrived while recording upgrades. Never extend a first view or a
     /// hurried list. Take only a prefix, through at most the first new view, without starting another frame's budget.
     fn top_up(&self, pace: &mut Pace, jobs: &mut Vec<Job>) {
-        if !pace.hurried.is_empty() || jobs.iter().any(|j| j.kept.is_none()) {
+        if !pace.hurried.is_empty() || (pace.smooth && pace.new_full()) || jobs.iter().any(|j| j.kept.is_none()) {
             return;
         }
         let Ok(mut pending) = self.pending.try_lock() else { return };
@@ -1783,7 +1847,8 @@ impl Card {
         let mut room = list_most.saturating_sub(jobs.iter().map(Job::bytes).sum()).min(1 << 20);
         let was = jobs.len();
         let limit = if self.options.stutter_guard { UPLOADS_PER_LIST } else { usize::MAX };
-        while room > 0 && jobs.len() - was < 8 && jobs.len() < limit {
+        let extra = if pace.smooth { pace.room().min(8) } else { 8 };
+        while room > 0 && jobs.len() - was < extra && jobs.len() < limit {
             let fits = |next: &mut Job| {
                 let bytes = next.bytes();
                 let hit = next.cache_hit();
@@ -1979,20 +2044,34 @@ struct Flight {
 
 type Recorded = (ID3D12CommandAllocator, ID3D12GraphicsCommandList7);
 
-/// Records the copies of some jobs; `held`: what lists that name it need to live.
-/// Returns `(copied, new_spent, new_made)` where `new_spent` and `new_made` count brand-new texture creations.
-fn fill(card: &Card, list: &ID3D12GraphicsCommandList7, jobs: &[Job], held: &mut Vec<Arc<Made>>) -> (bool, Duration, usize) {
+/// Record whole jobs only. A single allocation or copy sequence can overrun the clock,
+/// but no further background upload may start in that frame.
+fn fill(card: &Card, list: &ID3D12GraphicsCommandList7, jobs: &mut Vec<Job>, from: usize, held: &mut Vec<Arc<Made>>, pace: &mut Pace) -> bool {
     let c = &card.counts;
     let mut copied = false;
     let mut new_spent = Duration::ZERO;
     let mut new_made = 0usize;
-    held.reserve(jobs.len());
-    for job in jobs {
+    held.reserve(jobs.len() - from);
+    let started = pace.smooth.then(Instant::now);
+    let mut through = jobs.len();
+    for (i, job) in jobs.iter().enumerate().skip(from) {
         // A hit in a mixed list has no GPU references to hold. Leave unallocated destinations on the normal path.
         if card.options.skip_empty && job.cache_hit() && job.into.allocated().is_some() {
             continue;
         }
-        let is_new = job.kept.is_none() && !job.cache_hit() && job.into.allocated().is_none();
+        if let Some(started) = started && !job.cache_hit() {
+            if !pace.hurried.contains(&job.handle)
+                && (card.frames.load(Relaxed) != pace.frame || (new_made > 0 && pace.full_after(started.elapsed(), new_made)))
+            {
+                through = i;
+                break;
+            }
+            new_made += 1;
+            if job.kept.is_some() {
+                pace.mip_due = false;
+            }
+        }
+        let is_new = !pace.smooth && job.kept.is_none() && !job.cache_hit() && job.into.allocated().is_none();
         let began = is_new.then(Instant::now);
         let Some(into) = job.into.there() else {
             if let Some(began) = began {
@@ -2047,7 +2126,23 @@ fn fill(card: &Card, list: &ID3D12GraphicsCommandList7, jobs: &[Job], held: &mut
         }
         held.push(into);
     }
-    (copied, new_spent, new_made)
+    if let Some(started) = started && new_made > 0 {
+        new_spent = started.elapsed();
+    }
+    pace.record_new(new_spent, new_made);
+    if through < jobs.len() {
+        // Selection already charged the mip bytes. Put the unrecorded suffix ahead of
+        // later arrivals before publishing (or failing) the prefix. No handle or cache
+        // hit in that suffix could have passed a dependency during selection.
+        let mut pending = lock(&card.pending);
+        for job in jobs.drain(through..).rev() {
+            if job.kept.is_some() {
+                pace.spent = pace.spent.saturating_sub(job.bytes());
+            }
+            pending.jobs.push_front(job);
+        }
+    }
+    copied
 }
 
 /// See [`Card::hurry`].
@@ -2069,7 +2164,11 @@ struct Pace {
     frame: u64,
     since: Option<Instant>,
     spent: u64,
-    /// Time spent creating brand-new textures (`CreatePlacedResource2`) in this frame, and how many were created.
+    /// With turn smoothing, count all uploads and time creation through copy recording.
+    /// With it off, only count new textures and the time in their allocation as in RC2.
+    smooth: bool,
+    /// Alternation of first views and mip changes survives a frame boundary.
+    mip_due: bool,
     new_spent: Duration,
     new_made: usize,
     /// Per-frame creation budget for brand-new textures (`None` when disabled or while loading).
@@ -2089,7 +2188,18 @@ impl Pace {
     }
 
     fn new_full(&self) -> bool {
-        self.new_budget.is_some_and(|limit| self.new_made > 0 && self.new_spent >= limit)
+        self.full_after(Duration::ZERO, 0)
+    }
+
+    fn full_after(&self, elapsed: Duration, count: usize) -> bool {
+        let made = self.new_made + count;
+        (self.smooth && made >= UPLOADS_A_FRAME)
+            || self.new_budget.is_some_and(|limit| made > 0 && self.new_spent + elapsed >= limit)
+    }
+
+    /// Number of ordinary uploads still admissible on one list in a paced frame.
+    fn room(&self) -> usize {
+        if self.smooth { UPLOADS_A_FRAME.saturating_sub(self.new_made).min(UPLOADS_PER_LIST) } else { UPLOADS_PER_LIST }
     }
 
     fn record_new(&mut self, elapsed: Duration, count: usize) {
@@ -2131,6 +2241,7 @@ impl MovePace {
 struct Batch {
     bytes: u64,
     new_picked: usize,
+    urgent: bool,
     waiting: HashSet<u64>,
 }
 
@@ -2154,17 +2265,18 @@ impl Batch {
             self.waiting.insert(handle);
             return false;
         }
-        if !finer
-            && !hit
-            && !hurried
-            && (pace.new_full() || (pace.new_budget.is_some() && self.new_picked >= UPLOADS_PER_LIST))
-        {
+        if self.urgent && !hurried {
+            return false;
+        }
+        let paced = (!finer || pace.smooth) && !hit && !hurried;
+        if paced && (pace.new_full() || (pace.new_budget.is_some() && self.new_picked >= pace.room())) {
             self.waiting.insert(handle);
             return false;
         }
         if finer {
             pace.spent += bytes;
-        } else if !hit && !hurried {
+        }
+        if paced {
             self.new_picked += 1;
         }
         self.bytes += bytes;
@@ -2319,14 +2431,13 @@ impl Worker {
             Ok(None)
         } else {
             self.record(card, |list, pace| {
-                let (did, new_spent, new_made) = fill(card, list, &jobs, &mut held);
-                copied = did;
-                pace.record_new(new_spent, new_made);
                 let first = jobs.len();
-                if top_up && card.options.batch && copied {
+                copied = fill(card, list, &mut jobs, 0, &mut held, pace);
+                if top_up && card.options.batch && copied && jobs.len() == first {
                     card.top_up(pace, &mut jobs);
-                    let (_, extra_spent, extra_made) = fill(card, list, &jobs[first..], &mut held);
-                    pace.record_new(extra_spent, extra_made);
+                    if jobs.len() > first {
+                        fill(card, list, &mut jobs, first, &mut held, pace);
+                    }
                 }
                 copied
             })
@@ -2514,23 +2625,37 @@ impl Worker {
         let short = card.short.load(Relaxed);
         let headroom = if super::dlss_inputs::vram_trim() { card.headroom.load(Relaxed) } else { 0 };
         let keep = heap_retention(limit::pressure(), headroom, limit::trims().heaps);
+        let moving = card.moving().is_some();
         // (When memory is short they go here and not on the reaper's thread. The rest goes in the next turn, or is used again before.)
         let mut most = if card.options.pace && short && !card.urgent() { GONE_AT_ONCE } else { u64::MAX };
         let mut heaps = lock(&card.heaps);
         let Heaps { all, compacted, .. } = &mut *heaps;
-        for (kind, h) in all.iter_mut().enumerate().flat_map(|(kind, all)| all.iter_mut().map(move |h| (kind, h))) {
-            if most == 0 {
-                break;
-            }
-            if let Some(h) = h.take_if(|h| h.empty.is_some_and(|e| short || h.closing.is_some() || e.elapsed() >= keep)) {
-                if h.closing.is_some() {
-                    card.counts.emptied.fetch_add(1, Relaxed);
-                    if !h.beside && h.bytes == card.heap_size(kind) {
-                        compacted[kind] = Some(Instant::now());
-                    }
+        for (kind, list) in all.iter_mut().enumerate() {
+            let mut spare = !moving && !card.urgent() && card.options.pace;
+            let nominal = card.heap_size(kind);
+            for h in list {
+                if most == 0 {
+                    break;
                 }
-                most = most.saturating_sub(h.bytes);
-                gone.push(h);
+                let Some(is) = h else { continue };
+                if is.empty.is_none() {
+                    continue;
+                }
+                let closed = is.closing.is_some();
+                let mut one = spare && is.bytes == nominal;
+                let had = one;
+                if is.goes(short, keep, &mut one) {
+                    if closed {
+                        card.counts.emptied.fetch_add(1, Relaxed);
+                        if !is.beside && is.bytes == nominal {
+                            compacted[kind] = Some(Instant::now());
+                        }
+                    }
+                    most = most.saturating_sub(is.bytes);
+                    gone.extend(h.take());
+                } else if had && !one {
+                    spare = false;
+                }
             }
         }
         drop(heaps);
@@ -2608,6 +2733,10 @@ pub(super) fn upload_test_gpu() -> Option<super::testgpu::Gpu> {
         Some(super::testgpu::Gpu { device, queue })
     }
 }
+
+#[cfg(test)]
+#[path = "files_turn_tests.rs"]
+mod turn_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3099,6 +3228,15 @@ mod tests {
             Worker::release_empty(&card);
             assert_eq!(card.memory().0, after * HEAP[1]);
             Worker::release_empty(&card);
+            if after == 1 {
+                // One spare empty heap stays briefly until its retention elapses.
+                assert_eq!(card.memory().0, HEAP[1]);
+                let old = Instant::now() - Duration::from_secs(60);
+                for h in lock(&card.heaps).all[1].iter_mut().flatten() {
+                    h.empty = Some(old);
+                }
+                Worker::release_empty(&card);
+            }
             assert_eq!(card.memory().0, 0);
         }
     }

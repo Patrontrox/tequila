@@ -11,7 +11,7 @@
 //! With the mode on the tick is held by us as a rule and not by the driver ([`super::tickhold`]), whose own mode is off then: its sleep has no margin,
 //! and with it on a present stands until the card is nearly done. The markers go on. The driver has the ticks where the screen's refresh holds the
 //! presents, and where the hold gave up ([`own_hold`]). Where more than one picture is generated to a frame it is found out in play who does better
-//! ([`super::holdtrial`], `LARP_PC_REFLEX_MFG`). `LARP_SL_REFLEX_SLEEP`: `1` the driver
+//! ([`super::holdtrial`], `LARP_PC_REFLEX_MFG`), but on an RTX 40 with its gate opened, which is held like in 2x ([`paced_as`]). `LARP_SL_REFLEX_SLEEP`: `1` the driver
 //! always, `hold` always the hold, `0` nobody. The rules are those of Tequila's `crates/larp-gpu/src/reflex.rs`.
 //!
 //! Where NVIDIA's Streamline is set up ([`super::streamline`]) the mode, the sleeps and the markers go through it, which passes them on to the driver: its
@@ -168,7 +168,7 @@ fn fg_fix() -> bool {
 
 fn cap_holds() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| super::dlss_inputs::says("LARP_PC_REFLEX_FG_CAP")) && super::pace::capped()
+    *ON.get_or_init(|| super::dlss_inputs::says("LARP_PC_REFLEX_FG_CAP") && !super::tickhold::by_clock()) && super::pace::capped()
 }
 
 /// `LARP_PC_REFLEX_MFG`: whose the ticks are where DLSS itself makes two pictures or more to a frame.
@@ -199,7 +199,7 @@ fn open(holder: Holder, many: Many, each: u32, paced: bool, refresh: bool) -> bo
     holder == Holder::Auto && many != Many::Driver && each > 1 && !paced && !refresh
 }
 
-/// With a binding flip cap, an idle GPU can coexist with several queued ticks.
+/// With a binding flip cap, an idle GPU can coexist with several queued ticks where the hold does not go by the cap's clock ([`super::tickhold::by_clock`]).
 /// Keep slReflexSleep before input instead of disabling low latency behind Streamline.
 fn driver_paces(each: u32, fix: bool, refused: bool, capped: bool, unlocked: impl FnOnce() -> bool) -> bool {
     each != 1 || !fix || refused || capped || unlocked()
@@ -216,6 +216,13 @@ pub(super) fn xemfg() -> bool {
 /// What [`own_hold`] and [`driver_paces`] go by with [`xemfg`]: more pictures to a frame count as one, and the hold neither lends the ticks nor rests.
 fn kept(xemfg: bool, each: u32, useful: bool, given_up: bool, blind: bool) -> (u32, bool, bool) {
     if xemfg { (each.min(1), true, blind) } else { (each, useful, given_up) }
+}
+
+/// How the ticks are held with `each` pictures to a frame, on a card that makes `itself` of them with nothing unlocked. An RTX 40 with its gate opened is
+/// held in 3x and 4x like in its own 2x. What an RTX 50 makes above 2x stays the driver's to pace, and so does what the INT8 proxy makes. From Tequila's
+/// `crates/larp-gpu/src/reflex.rs`.
+const fn paced_as(each: u32, itself: u32, proxy: bool) -> u32 {
+    if itself == 1 && each > 1 && !proxy { 1 } else { each }
 }
 
 /// Whether we hold the ticks. `each`: pictures generated to a frame; `useful`: what the hold says of itself with those; `refresh`: the screen holds the
@@ -345,11 +352,13 @@ fn meant() -> (u8, u32) {
     let streamline = super::streamline::active();
     let policy = holder();
     let xemfg = dlss && xemfg();
-    let (counted, useful, given_up) = kept(xemfg, each, super::tickhold::useful(), super::tickhold::given_up(), super::tickhold::blind());
+    let alike = if streamline && dlss { paced_as(each, super::generate::by_itself(), super::unlock::proxy()) } else { each };
+    let (counted, useful, given_up) = kept(xemfg, alike, super::tickhold::useful(), super::tickhold::given_up(), super::tickhold::blind());
     let left = FG_REFUSED.load(Relaxed) || HALVED.load(Relaxed);
-    let of = |each| driver_paces(each, fg_fix(), left, cap_holds(), || !xemfg && super::generate::unlocked());
-    // An RTX 50's own 3x and more: the hold has the ticks there if it proved the better one, by the rules of 2x.
-    let open = streamline && dlss && !xemfg && mode != OFF && least == 0 && open(policy, many(), each, each > 1 && of(1), super::refresh::interval() != 0);
+    let of = |n| driver_paces(n, fg_fix(), left, cap_holds(), || !xemfg && alike == each && super::generate::unlocked());
+    // An RTX 50's own 3x and more: the hold has the ticks there if it proved the better one, by the rules of 2x. (Under a limit that holds nobody can be faster.)
+    let free = streamline && dlss && !xemfg && alike == each && mode != OFF && least == 0 && !super::pace::capped();
+    let open = free && open(policy, many(), each, each > 1 && of(1), super::refresh::interval() != 0);
     let tried = super::tickhold::tried(open && many() == Many::Tried);
     let counted = if tried || open && many() == Many::Hold { 1 } else { counted };
     let useful = if tried { true } else { useful };
@@ -922,6 +931,20 @@ pub(super) mod tests {
             assert!(!own(true, each, true, true, true));
         }
         assert_eq!(kept(true, 0, true, false, false).0, 0);
+    }
+
+    #[test]
+    fn an_unlocked_rtx_40_is_held_in_3x_and_4x_like_in_its_own_2x() {
+        let auto = |each, itself, proxy, fix, capped| {
+            let alike = paced_as(each, itself, proxy);
+            own_hold(Holder::Auto, alike, true, false, false, driver_paces(alike, fix, false, capped, || proxy))
+        };
+        assert!((1..=3).all(|each| auto(each, 1, false, true, false)));
+        // The switch, a binding cap and the INT8 proxy leave them to the driver, as in 2x.
+        assert!((1..=3).all(|each| !auto(each, 1, false, false, false) && !auto(each, 1, false, true, true) && !auto(each, 1, true, true, false)));
+        // An RTX 50 makes 3x and 4x itself, a card before the RTX 40 none.
+        assert!((2..=3).all(|each| !auto(each, 5, false, true, false) && !auto(each, 0, false, true, false)));
+        assert_eq!([paced_as(0, 1, false), paced_as(2, 1, false), paced_as(2, 5, false), paced_as(2, 1, true)], [0, 1, 2, 2]);
     }
 
     #[test]

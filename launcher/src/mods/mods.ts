@@ -139,7 +139,7 @@ export function createModsPage(host: ModsHost): ModsPage {
 
   function summary() {
     const lib = list?.library
-    if (!lib) return "Mod Manager"
+    if (!lib) return ""
     if (lib.crashed) return "Last launch failed · Recovery"
     if (lib.safe) return "Safe mode · Mods off"
     if (list?.allOff || list?.envOff || lib.active === 'Vanilla') return "Mods off"

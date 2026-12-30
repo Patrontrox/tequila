@@ -199,6 +199,10 @@ const MADE_AS: [&str; 4] = [
 const MADE_WITHOUT_RAYS: [&str; 4] =
     [include_str!("../made-as/lib-without-rays.rs.txt"), include_str!("bindings.rs"), include_str!("handed.rs"), include_str!("ours.rs")];
 
+/// In the recipe of every card since the RenoDX programs ask for the calibration buffer in their binding data (`bindings.rs`, bit 2 of the packed
+/// shifts): no pack from before has it, so all of them are made again. Counted up when that changes.
+const CALIBRATION: &[u8] = b"calibration b13 space50 1";
+
 /// Whether pixel programs run in waves of 64 lanes on a card, where the console's have 32: on AMD's with more than 32. (Intel's and NVIDIA's packs
 /// stay as they are.)
 fn wide_pixels(amd: bool, lanes: u32) -> bool {
@@ -245,12 +249,13 @@ pub fn recipe(card: Card) -> String {
     larp_shader::sources().iter().for_each(|s| part(s.as_bytes()));
     part(&emit::settings_hash(&emit::effective_settings()));
     if card.no_rays { MADE_WITHOUT_RAYS } else { MADE_AS }.iter().for_each(|s| part(s.as_bytes()));
+    part(CALIBRATION);
     if wide_pixels(card.amd, card.lanes) {
         part(include_str!("ballots.rs").as_bytes());
     }
     let of = |digest: &[u8; 32]| u64::from_be_bytes(*digest.first_chunk().expect("thirty-two are more"));
     let ours = ours::digests(card.no_rays).iter().map(|(hash, digest)| format!("\n{hash:016x} {:016x}", of(digest))).collect::<String>();
-    let mut recipe = format!("all {}{ours}{}", all.finalize().to_hex(), stretches());
+    let mut recipe = format!("all {}{ours}", all.finalize().to_hex());
     // Separate recipe entries allow incremental rebuilds of just these two programs.
     if strands::enabled() {
         let version = of(blake3::hash(include_bytes!("strands.rs")).as_bytes());
@@ -258,6 +263,8 @@ pub fn recipe(card: Card) -> String {
             recipe.push_str(&format!("\n{hash:016x} {version:016x}"));
         }
     }
+    // (Last: a pack from before there were stretches ends here.)
+    recipe.push_str(&stretches());
     recipe
 }
 
@@ -356,9 +363,12 @@ pub fn program(hash: u64, container: &[u8], tight: &Tight) -> Vec<Result<Made, M
         HwStage::Cs => Stage::Compute,
         _ => Stage::Pixel,
     };
+    // The translated version contains the live HDR branch and serves SDR too.
+    // An unrelated hand-written replacement would silently omit that branch.
+    let calibration = emit::hdr_join::needs_layer_constants(hash);
     let titles = |stage: Stage, form: u8, note: Option<String>| -> Result<Made, String> {
         let (host, _) = chosen(container, stage == Stage::Quad)?;
-        Ok(Made { hash, stage, bindings: bindings::written(&host, &native)?, code: with_whole_ballots(host.dxil, stage, native.wave64), ours: false, form, note })
+        Ok(Made { hash, stage, bindings: bindings::written_for(&host, &native, Some(hash))?, code: with_whole_ballots(host.dxil, stage, native.wave64), ours: false, form, note })
     };
     let missing = |why: String| Missing { hash, stage: Some(stage), why };
     // Darner f45d664 (GPL-3.0-or-later). The regular translation and raw RT forms
@@ -377,7 +387,7 @@ pub fn program(hash: u64, container: &[u8], tight: &Tight) -> Vec<Result<Made, M
         });
         out.push(raw.map_err(|why| missing(format!("its raw version: {why}"))));
     }
-    match ours::of(hash, native.stage).filter(|_| !SUN_TILES.contains(&hash)).map(|own| replaced(own, container, &native)) {
+    match ours::of(hash, native.stage).filter(|_| !calibration && !SUN_TILES.contains(&hash)).map(|own| replaced(own, container, &native)) {
         None => out.push(titles(stage, USUAL, None).map_err(missing)),
         Some(Ok(host)) => {
             let made = |code: Vec<u8>, bindings, form| Made { hash, stage, bindings, code, ours: true, form, note: None };
@@ -408,7 +418,7 @@ pub fn program(hash: u64, container: &[u8], tight: &Tight) -> Vec<Result<Made, M
     if tight.has(container, stage) {
         out.extend(packed(hash, stage, container, &native, &out));
     }
-    if let Some(own) = ours::native(hash, native.stage) {
+    if !calibration && let Some(own) = ours::native(hash, native.stage) {
         beside(own, &mut out);
     }
     // (The usual form last: [`Pack::kept`] takes it for the sign that all of the program is there.)
@@ -529,7 +539,7 @@ impl Half<'_> {
                 })
             };
             // (Bound as the usual form is, whichever way that was: see `chosen`.)
-            let same = |host: &HostShader| bindings::written(host, &native).is_ok_and(|b| b == usual.1);
+            let same = |host: &HostShader| bindings::written_for(host, &native, Some(hash(container))).is_ok_and(|b| b == usual.1);
             let host = match link(false)? {
                 host if same(&host) => host,
                 _ => link(true).ok().filter(same).ok_or("it binds something else than the usual form")?,
@@ -946,7 +956,8 @@ mod tests {
     }
 
     /// A pack of 0.7.1 is used on: the pack this makes for a card with rays was compared with it: the same programs in the same places, 62 joined halves written another way. Whoever changes a file of [`MAKER`]
-    /// compares again (`make-pack --against`), then either writes the new word here or makes [`MADE_AS`] the new files.
+    /// compares again (`make-pack --against`), then either writes the new word here or makes [`MADE_AS`] the new files. Where the packs do change for all
+    /// cards, as they did for the calibration buffer, [`CALIBRATION`] is what makes them again, and the new word goes here.
     #[test]
     fn the_maker_makes_what_it_made() {
         let _guard = CARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -956,23 +967,23 @@ mod tests {
             files.iter().flat_map(|f| f.lines()).filter(|l| !l.contains("LOOKED_AT: &str")).for_each(|l| _ = all.update(l.as_bytes()).update(b"\n"));
             all.finalize().to_hex()[..16].to_owned()
         };
-        const LOOKED_AT: &str = "fa04bff2ae3c24ad";
+        const LOOKED_AT: &str = "2228e9dc5fd77221";
         assert_eq!(word(&MAKER), LOOKED_AT);
         // A card without rays has packs of its own.
         assert_ne!(identity(CARD), identity(Card { no_rays: true, ..CARD }));
     }
 
     /// Only the packs of AMD's cards with waves of 64 lanes are made again for [`ballots`]: all others have the recipe of cb7343ea, with rays and without,
-    /// but for [`STRETCHES`], which came later and are made again alone.
+    /// but for [`STRETCHES`], which came later and are made again alone, and for [`CALIBRATION`], for which every pack is made again once.
     #[test]
     fn only_wide_amd_cards_have_another_digest() {
         let _guard = CARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        // (What cb7343ea had in the recipe of a card without rays: its four files, by their digest.)
+        // (The four files in the recipe of a card without rays, by their digest: cb7343ea's, but for `bindings.rs`, which has the calibration buffer since.)
         let mut files = blake3::Hasher::new();
         MADE_WITHOUT_RAYS.iter().for_each(|f| _ = files.update(f.as_bytes()));
-        assert_eq!(files.finalize().to_hex().as_str(), "f68650e7f97924fa8f295c4ecc14ead27d4e44beb77492164a70ae9173b1e729");
+        assert_eq!(files.finalize().to_hex().as_str(), "4c899c53df1ead4245b4ebc84dd79928781313dc6b7eb819d976143c5b4b9ecb");
         // The recipe as cb7343ea wrote it.
-        let before = |card: Card| -> [u8; 32] {
+        let before = |card: Card, calibration: bool| -> [u8; 32] {
             set_card(card);
             let mut all = blake3::Hasher::new();
             let mut part = |b: &[u8]| {
@@ -982,6 +993,9 @@ mod tests {
             larp_shader::sources().iter().for_each(|s| part(s.as_bytes()));
             part(&emit::settings_hash(&emit::effective_settings()));
             if card.no_rays { MADE_WITHOUT_RAYS } else { MADE_AS }.iter().for_each(|s| part(s.as_bytes()));
+            if calibration {
+                part(CALIBRATION);
+            }
             let of = |digest: &[u8; 32]| u64::from_be_bytes(*digest.first_chunk().expect("thirty-two are more"));
             let ours = ours::digests(card.no_rays).iter().map(|(hash, digest)| format!("\n{hash:016x} {:016x}", of(digest))).collect::<String>();
             *blake3::hash(format!("all {}{ours}{}", all.finalize().to_hex(), stretches()).as_bytes()).as_bytes()
@@ -999,7 +1013,8 @@ mod tests {
         ] {
             let card: Card = word.parse().unwrap();
             for card in [card, Card { no_rays: true, ..card }] {
-                assert_eq!(identity(card) == before(card), same, "{card}");
+                assert_eq!(identity(card) == before(card, true), same, "{card}");
+                assert_ne!(identity(card), before(card, false), "a pack without the calibration buffer is not used on: {card}");
             }
         }
     }

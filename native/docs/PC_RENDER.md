@@ -435,6 +435,28 @@ While there is room, heaps and copy destinations are made ahead though the card 
 `LARP_PC_SPACE_SPILL_UNDER_MB` is a fixed number in its place (from 1536 on: outside whenever the card is short; on a card of 6 GB no less than 512),
 `LARP_PC_SPACE_SPILL=0`: never. The log's line of the space says how much is outside, and how much is to be left.
 
+### Local residency and texture pressure
+
+Windows can move a local heap into system RAM while DXGI still charges it to the local budget. The DXGI figure beside the card also includes
+intentional allocations such as uploads. To distinguish them, the frame log adds `WDDM` figures in MiB. Resident means the process's local
+request less demotions across all five priority classes. The adapter total includes other processes. The `space:` line separately counts
+buffers that the renderer explicitly placed in system RAM. The slower performance-counter estimate in `strayed.rs` still drives texture recovery.
+
+At frame end, at most once every 50 ms, `residency.rs` asks `D3DKMTQueryStatistics` for the process and adapter local segment groups.
+`governor.rs` estimates what fits as 95% of dedicated memory less other processes' resident bytes, bounded by the effective budget above.
+The 5% allowance for fragmentation is a heuristic from LarpSandwich Native. Free space accounts for our whole request, including what must
+come back to the card, or DXGI usage if higher. This estimate never raises the player's limit.
+
+The file worker checks upload bursts against the tighter target. With less than 960 MiB free (640 MiB below 7 GiB, 1,536 MiB from 10 to
+under 14 GiB), or at least 8 MiB demoted, it uses the existing tight policy for unused mips, heap reclamation and compaction. The automatic
+boost to the number of mip upgrades per frame also steps aside. The governor releases this pressure after 750 ms with an extra 256 MiB free
+and fewer than 8 MiB demoted. Below 400 MiB free or with 32 MiB demoted it also releases idle buffer and ray heaps early, until at least
+750 MiB are free and demotions fall below 32 MiB. The existing DXGI checks remain in force. Texture detail, Ray Reconstruction and the
+budget used by `LocalRoom` remain under their existing controls.
+
+Set `LARP_MEMORY_GOVERNOR=0` or `off` before launch to disable both kernel queries and the additional pressure rules. Wine, unified memory,
+multi-node devices and unavailable or inconsistent counters retain the existing DXGI policy. A failed kernel call backs off for 30 seconds.
+
 ## Views
 
 `views.rs`. The engine names a view by its number in one heap of its own; slot `n` of the card's heap is view `n`, written when the engine writes
@@ -456,6 +478,23 @@ A raw view on the PC begins at a multiple of 16 bytes; the rest is a shift, whic
 counted frames. A replacement or clear updates the current heap immediately. Older lists keep their bound heap and the same slot
 numbers. Before a heap returns, changed persistent slots are copied from the plain heap and its samplers are refreshed.
 This takes five additional visible heap pairs. Native Windows uses one pair by default.
+
+### Streamed mip transitions
+
+When a persistent view changes resolution, Native eases the change over 250 ms at a constant rate in mip levels
+(`render/fade.rs`). The file path hash and texture index must match, even when the engine replaces a whole handle.
+Only block-compressed 2D views and arrays with matching format, mapping, slices and final mip qualify. The finer range
+must contain at least four levels. A new picture appears immediately. Mesh distances and streaming requests are unchanged.
+
+For an upgrade, the new texture starts at the old level. For a downgrade, the old texture stays visible until it reaches
+the new level. A reversal starts from the current fractional level. The shader-visible SRV starts at the finest whole
+mip in use so `Load`, `Gather` and `GetDimensions` see that mip at index zero. Between levels, `ResourceMinLODClamp`
+sets the sampling limit relative to the resource. This needs no additional shader or draw. Descriptor copies use the
+complete destination view from the plain heap. Named reads finish the transition and suppress another for 120 frames.
+
+Up to 512 slots can fade at once. Downgrades may hold up to 256 MiB of outgoing allocations, or 32 MiB when
+`card::short()` signals memory pressure. Excess changes take effect immediately. The usual six-frame retirement
+period still applies after the last use. Set `LARP_PC_TEXTURE_FADE=0` or `off` before startup to disable transitions.
 
 ### Records
 
@@ -852,6 +891,15 @@ again right after the call.
 The queues: one for graphics and four for computing, each a queue of the card's, and a sixth of our own for builds of structures. `Submission::go` works the rows off: what follows one another without a
 wait goes to the card in one call (110 calls a frame before, about 5 now).
 
+**Early graphics batches.** Recording jobs can finish out of order. The render thread takes their events in frame order and adds each job's lists to
+the graphics queue. Normally the size check publishes a batch at 32 lists. If the next job in this wave is still recording, the GPU can run out of work
+while a smaller batch waits. In that case `engine/hand_over.rs` lets the engine publish 8 or more lists before it gives the next job its turn.
+The tradeoff is an extra submission when the smaller batch would otherwise have joined a later one.
+
+Only the size check in the ordered graphics append changes. The next job's completion byte is a hint. The render thread still waits for its event
+before using its lists. Worker submissions, forced flushes, compute queues, callbacks and fence handling keep their usual paths. The engine retains
+the 32-list threshold on the last job of a wave and when the renderer predicts that a frame's end can overlap the next frame.
+
 * **Words.** The engine's waits compare for "at least", and its values only rise; each word is a place in the title's memory. A write behind work of ours
   becomes a signal of the queue's fence, and a wait for that word a wait for the signal, on the card. A wait for a word the processor writes
   (one a frame) holds that queue's row back until the word is there.
@@ -995,9 +1043,10 @@ frame heaps and the thread that draws to the one that feeds the card. The settin
 how often and how long the driver slept, and how many presents had a tick's number. While DLSS generates frames the driver gets On
 even if the saved choice is Off. That choice takes effect again when generation stops.
 
-`tickhold.rs`: with no generated pictures or one a frame, and presents the screen does not hold, we hold the tick ourselves instead (`LARP_SL_REFLEX_SLEEP`:
+`tickhold.rs`: with no generated pictures or one a frame (up to three on an RTX 40 with its gate opened), and presents the screen does not hold, we hold the tick ourselves instead (`LARP_SL_REFLEX_SLEEP`:
 `1` leaves it to the driver). It follows on a fence when the card is done with each submission, and lets a tick begin just so early that its lists come as the card runs out of work.
-`LARP_TICK_HOLD_...` are Tequila's switches for trying. Where presents stand however late the ticks begin, the hold gives up for half a minute, twice as
+Where a limit of the frame rate holds the pictures, a tick begins as much later as they wait for its clock (`LARP_TICK_HOLD_CAP=0`: not, and
+the driver may take the ticks there). `LARP_TICK_HOLD_...` are Tequila's switches for trying. Where presents stand however late the ticks begin, the hold gives up for half a minute, twice as
 long each time. On a loading screen or in the front end that says nothing of the world, so there it ends as the world comes and makes no later one longer
 (`LARP_TICK_HOLD_LOADING=0`: it does not; after COROQ 1.5.1).
 
@@ -1323,6 +1372,7 @@ Milliseconds for the draws of a frame by day, without their pixels (RTX 4080), a
 | `LARP_PC_RENDER_ROWS_LATE=0` | a list of a compute queue copies its rows in front of its word, and the graphics queue waits for that too ("What the processor reads") |
 | `LARP_PC_RENDER_SHARED=1` | opt into shared memory with staged VRAM copies when local upload heaps are unavailable. The Native renderer also accepts `bus` for direct reads over the bus. Use `1` with the launcher because its preflight does not recognize `bus`. Classic remains the default. |
 | `LARP_PC_DEFER_VIEWS=1` | force six-frame descriptor heap rotation. `0` disables it. By default Native checks for `wine_get_version` in `ntdll.dll` once and enables rotation on Wine and Proton. |
+| `LARP_PC_TEXTURE_FADE=0` | Show changed streamed mip ranges immediately. The default transition takes 250 ms. |
 | `LARP_ULTRAWIDE=1` | the size of the picture, the camera's angle and the size of the interface come from `ultrawide\uw-options.ini` beside the program, made at the first such start (`engine/wide.rs`). A `resolution` the engine does not list comes before it. `0`: at such a size the interface keeps 16:9 in the middle instead of taking the whole width |
 | `LARP_PC_SCALE=<0.2 to 1>` | how much of the output's width and height the title draws itself under its own upscaler (`scale.rs`). Its own is two thirds: 1706x960 for 2560x1440. 1 draws every pixel |
 | `LARP_PC_SPACE_DIRECT_TAIL=0` | without Resizable BAR (`LARP_PC_RENDER_SHARED=1`) the end of the frame arena, which the processor reads too, gets a copy in ordinary memory, and the card reads that one |
@@ -1331,6 +1381,7 @@ Milliseconds for the draws of a frame by day, without their pixels (RTX 4080), a
 | `LARP_UPLOAD_HEAPS_OPT_IN=0` | a Windows before 11 24H2 is not asked for heaps of the card's that the processor writes |
 | `LARP_VSYNC=1` | every present waits for the screen's refresh, including generated pictures |
 | `LARP_ASYNC_COMPUTE=0` | the launcher CPU profile can select direct dispatch queues and lists at startup. The default uses compute queues. The title's own async setting is separate |
+| `LARP_PC_HAND_OVER=0` | leave the original 32-list graphics batch check in place at startup. Also accepts `off` |
 | `LARP_MIP_BIAS` | stable by default, auto, auto-soft, off or a numeric offset clamped to ±16. Zero keeps the sampler's secondary bias |
 | `LARP_NO_TEARING=1` | presents are left to the desktop, which shows them with the refresh |
 | `LARP_PERF_OVERLAY=mini`, `=full` | the figures (F3, F9) are there from the start: the thin strip, or all of them |

@@ -70,6 +70,8 @@ pub struct LaunchOptions {
     pub engine: String,
     pub console: String,
     pub resolution: String,
+    /// Target monitor index (`"default"` or `"1"`..=`"16"`, passed via `LARP_DISPLAY`).
+    pub display: String,
     pub skip_intro: bool,
     pub fast_startup: bool,
     pub stream_budget: Option<u64>,
@@ -293,6 +295,7 @@ impl Default for LaunchOptions {
             engine: DEFAULT_ENGINE.into(),
             console: default_console().into(),
             resolution: DEFAULT.into(),
+            display: DEFAULT.into(),
             skip_intro: true,
             fast_startup: true,
             stream_budget: None,
@@ -395,6 +398,7 @@ pub struct DiscordRpc {
     /// When blank, uses `TEQUILA_DISCORD_CONFIG_URL` or the repository's `discord-rpc.json`.
     pub config_url: String,
     pub show_activity: bool,
+    pub show_playtime: bool,
 }
 
 impl Default for DiscordRpc {
@@ -404,12 +408,13 @@ impl Default for DiscordRpc {
             client_id: String::new(),
             config_url: String::new(),
             show_activity: true,
+            show_playtime: false,
         }
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Config {
     pub paths: Paths,
     pub launch: LaunchOptions,
@@ -417,6 +422,21 @@ pub struct Config {
     /// The language chosen for the launcher, for the game's own menu (`LARP_LANGUAGE`). Empty: the one of Windows.
     pub language: String,
     pub discord: DiscordRpc,
+    /// Whether to display cumulative playtime in the launcher UI. Tracking continues in the background either way.
+    pub show_playtime: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            paths: Paths::default(),
+            launch: LaunchOptions::default(),
+            theme: Theme::default(),
+            language: String::new(),
+            discord: DiscordRpc::default(),
+            show_playtime: true,
+        }
+    }
 }
 
 impl Config {
@@ -693,6 +713,9 @@ impl Config {
         if !resolution_supported(&launch.resolution) {
             launch.resolution = defaults.resolution;
         }
+        if !display_supported(&launch.display) {
+            launch.display = defaults.display;
+        }
         if !dlss_preset_supported(&launch.dlss_preset) {
             launch.dlss_preset = defaults.dlss_preset;
         }
@@ -758,6 +781,7 @@ impl Config {
         ensure!(engine_supported(&options.engine), "Choose a game engine");
         ensure!(console_supported(&options.console), "Choose a console");
         ensure!(resolution_supported(&options.resolution), "Choose a supported resolution");
+        ensure!(display_supported(&options.display), "Choose Default or a monitor from 1 to 16");
         ensure!(dlss_preset_supported(&options.dlss_preset), "Choose a supported DLSS preset");
         ensure!(rr_preset_supported(&options.rr_preset), "Choose a supported Ray Reconstruction preset");
         ensure!(fog_filter_supported(&options.fog_filter), "Turn the fog and smoke filter on or off");
@@ -859,6 +883,33 @@ fn resolution_supported(value: &str) -> bool {
         || SETTINGS
             .iter()
             .any(|def| def.key == "resolution" && def.choices.iter().any(|choice| choice.text == value))
+        || custom_resolution_supported(value)
+}
+
+fn custom_resolution_supported(value: &str) -> bool {
+    let Some((w_str, h_str)) = value.split_once('x') else {
+        return false;
+    };
+    if w_str.is_empty()
+        || h_str.is_empty()
+        || !w_str.bytes().all(|b| b.is_ascii_digit())
+        || !h_str.bytes().all(|b| b.is_ascii_digit())
+        || w_str.starts_with('0')
+        || h_str.starts_with('0')
+    {
+        return false;
+    }
+    let (Ok(w), Ok(h)) = (w_str.parse::<u32>(), h_str.parse::<u32>()) else {
+        return false;
+    };
+    (640..=7680).contains(&w) && (360..=4320).contains(&h) && w % 2 == 0 && h % 2 == 0
+}
+
+fn display_supported(value: &str) -> bool {
+    value == DEFAULT
+        || value
+            .parse::<u8>()
+            .is_ok_and(|n| (1..=16).contains(&n) && value == n.to_string())
 }
 
 fn dlss_preset_supported(value: &str) -> bool {
@@ -1905,6 +1956,67 @@ mod tests {
             let json = serde_json::to_string(&config).unwrap();
             assert!(json.contains(&format!(r#""allowDevUpdates":{allow}"#)), "{json}");
             assert_eq!(Config::parse_saved(json.as_bytes()).unwrap(), config);
+        }
+    }
+
+    #[test]
+    fn show_playtime_defaults_on_and_discord_playtime_defaults_off() {
+        let missing: Config = serde_json::from_str(r#"{}"#).unwrap();
+        assert!(missing.show_playtime);
+        assert!(!missing.discord.show_playtime);
+
+        let mut cfg = Config::default();
+        assert!(cfg.show_playtime);
+        assert!(!cfg.discord.show_playtime);
+        cfg.show_playtime = false;
+        cfg.discord.show_playtime = true;
+        let json = serde_json::to_string(&cfg).unwrap();
+        assert!(json.contains(r#""showPlaytime":false"#), "{json}");
+        assert!(json.contains(r#""showPlaytime":true"#), "{json}");
+        let back: Config = serde_json::from_str(&json).unwrap();
+        assert!(!back.show_playtime);
+        assert!(back.discord.show_playtime);
+    }
+
+    #[test]
+    fn display_selector_validates_and_repairs() {
+        let mut cfg: Config = serde_json::from_str(r#"{"launch":{}}"#).unwrap();
+        assert_eq!(cfg.launch.display, DEFAULT);
+        for valid in [DEFAULT, "1", "2", "16"] {
+            cfg.launch.display = valid.into();
+            cfg.validate().unwrap();
+            assert!(!cfg.repair_values());
+        }
+        for invalid in ["", "0", "17", "01", "+1", "primary", "abc"] {
+            cfg.launch.display = invalid.into();
+            assert!(cfg.validate().is_err(), "{invalid}");
+            assert!(cfg.repair_values(), "{invalid}");
+            assert_eq!(cfg.launch.display, DEFAULT, "{invalid}");
+        }
+    }
+
+    #[test]
+    fn custom_resolutions_accept_even_bounds_and_reject_invalid() {
+        for valid in [DEFAULT, "640x360", "1600x900", "2560x1080", "2880x1620", "3840x1600", "7680x4320"] {
+            assert!(resolution_supported(valid), "{valid} should be supported");
+        }
+        for invalid in [
+            "",
+            "0x0",
+            "638x360",
+            "640x358",
+            "7682x4320",
+            "7680x4322",
+            "9999x9999",
+            "2560x1441",
+            "2561x1440",
+            "01920x1080",
+            "1920X1080",
+            "1920x1080x60",
+            "-1920x1080",
+            "not-a-res",
+        ] {
+            assert!(!resolution_supported(invalid), "{invalid} should be rejected");
         }
     }
 }

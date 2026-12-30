@@ -41,6 +41,8 @@ export interface LaunchOptions {
   engine: string
   console: string
   resolution: string
+  /** Target monitor index (`"default"` or `"1"`..=`"16"`, passed via `LARP_DISPLAY`). */
+  display: string
   skipIntro: boolean
   fastStartup: boolean
   streamBudget: number | null
@@ -125,6 +127,7 @@ export interface DiscordRpcConfig {
   clientId: string
   configUrl?: string
   showActivity: boolean
+  showPlaytime?: boolean
 }
 
 export interface DiscordRpcStatus {
@@ -149,6 +152,7 @@ export interface Config {
   theme: Theme
   language?: string
   discord?: DiscordRpcConfig
+  showPlaytime?: boolean
 }
 
 export interface Definition {
@@ -178,6 +182,27 @@ export interface Bootstrap {
   definitions: Definition[]
   notice: string | null
   playtime: Playtime
+  autoPlay?: boolean
+}
+
+export interface ReleaseEntry {
+  tag: string
+  version: string
+  name: string
+  publishedAt: string
+  prerelease: boolean
+  assetUrl: string
+  assetSize: number
+  checksumsUrl: string
+  source: string
+  isCurrent: boolean
+}
+
+export interface LaunchCommandPreview {
+  executable: string
+  args: string[]
+  env: [string, string][]
+  formatted: string
 }
 
 export interface UpdateInfo {
@@ -215,9 +240,18 @@ export interface SupportBundle {
   savedTo: string
 }
 
+export interface MonitorInfo {
+  index: number
+  name: string
+  width: number
+  height: number
+  primary: boolean
+}
+
 export interface Hardware {
   displayWidth: number | null
   displayHeight: number | null
+  monitors: MonitorInfo[]
   gpu: string | null
   vendorId: number | null
   vramBytes: number | null

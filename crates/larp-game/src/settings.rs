@@ -96,6 +96,10 @@ pub enum Target {
     /// Nits the title's interface planes and the layer's overlays are
     /// shown at on an HDR10 output (`larp_gpu::hdr::ask_paper_white`).
     HdrPaperWhite,
+    /// Independent game HUD white in RenoDX mode, in nits.
+    HdrUiNits,
+    /// Dword in the shared RenoDX calibration buffer.
+    Reno4(usize),
     /// Composite draw distance scale (`lod_scale`, `grass_lod`, and inverse
     /// `small_cull_threshold` for `< 100%`) applied dynamically to un-overridden fields.
     DrawScale,
@@ -152,6 +156,8 @@ impl Target {
             Target::DisplayMode => Some("borderless"),
             Target::Hdr => Some("off"),
             Target::HdrPaperWhite => Some("150"),
+            Target::HdrUiNits => Some("203"),
+            Target::Reno4(field) => Some(reno4_default(field)),
             Target::RainFix => Some("launcher"),
             Target::HudPlacement => Some("centered"),
             Target::PerfAlerts => Some("auto"),
@@ -190,6 +196,8 @@ impl Target {
             | Target::DisplayMode
             | Target::Hdr
             | Target::HdrPaperWhite
+            | Target::HdrUiNits
+            | Target::Reno4(_)
             | Target::CrowdDensity
             | Target::TrafficDensity
             | Target::ColorFilter
@@ -298,8 +306,9 @@ pub fn ui_plane(width: u32, height: u32) -> (u32, u32) {
     ((w * k).round() as u32, (h * k).round() as u32)
 }
 
-/// The size a `LARP_RESOLUTION`-style text names, if it is one of the
-/// Resolution option's choices (case ignored, e.g. `2560x1600`).
+/// The size a `LARP_RESOLUTION`-style text names (case ignored, e.g.
+/// `2560x1600`): one of the Resolution option's choices, or another one that
+/// [`custom_size`] takes.
 pub fn output_choice(text: &str) -> Option<(u32, u32)> {
     let def = SETTINGS
         .iter()
@@ -308,6 +317,17 @@ pub fn output_choice(text: &str) -> Option<(u32, u32)> {
         .iter()
         .find(|c| c.text.eq_ignore_ascii_case(text.trim()))
         .map(|c| size_of(c.value))
+        .or_else(|| custom_size(text))
+}
+
+/// A size of the player's own (`WxH`, case ignored): both sides even, from
+/// 640x360 to 7680x4320.
+fn custom_size(text: &str) -> Option<(u32, u32)> {
+    let (w, h) = text.trim().split_once(['x', 'X'])?;
+    let side = |t: &str| t.bytes().all(|b| b.is_ascii_digit()).then(|| t.parse::<u32>().ok())?;
+    let (w, h) = (side(w)?, side(h)?);
+    let fits = (640..=7680).contains(&w) && (360..=4320).contains(&h);
+    (fits && w % 2 == 0 && h % 2 == 0).then_some((w, h))
 }
 
 /// When a changed value reaches the game.
@@ -713,6 +733,9 @@ const HDR_LEVELS: &[Choice] = numbers![
 /// Nits for the interface's white on an HDR10 output (BT.2408 puts it at 203).
 const HDR_PAPER_WHITES: &[Choice] = numbers![80, 100, 120, 150, 180, 203, 250, 300, 400, 500];
 
+const fn reno4_choices(rows: &'static [Choice]) -> TitleChoices { TitleChoices::Fixed(rows) }
+include!("reno4_rows.rs");
+
 const fn field(at: usize, kind: Kind) -> Target {
     Target::Field { at, kind }
 }
@@ -855,13 +878,43 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "hdr_paper_white",
         page: Page::Picture,
-        label: "HDR HUD brightness",
-        about: "Brightness of the HUD, the game's menus and the F9 and F10 overlays in HDR, in nits. The default is 150.",
+        label: "HDR paper white",
+        about: "White level for HDR overlays and the standard HDR10 HUD in nits. RenoDX has its own UI brightness setting.",
         target: Target::HdrPaperWhite,
         choices: TitleChoices::Fixed(HDR_PAPER_WHITES),
         when: When::Now,
         env: Some("LARP_HDR_PAPER_WHITE"),
     },
+    Setting {
+        key: "hdr_ui_nits",
+        page: Page::Picture,
+        label: "RenoDX UI brightness",
+        about: "Brightness of the game HUD and menus in RenoDX HDR, in nits. The default is 203. Scene brightness stays unchanged.",
+        target: Target::HdrUiNits,
+        choices: TitleChoices::Fixed(HDR_UI_NITS),
+        when: When::Now,
+        env: Some("LARP_HDR_UI_NITS"),
+    },
+    reno4_row(0),
+    reno4_row(1),
+    reno4_row(2),
+    reno4_row(12),
+    reno4_row(4),
+    reno4_row(5),
+    reno4_row(6),
+    reno4_row(7),
+    reno4_row(8),
+    reno4_row(9),
+    reno4_row(10),
+    reno4_row(11),
+    reno4_row(27),
+    reno4_row(31),
+    reno4_row(32),
+    reno4_row(33),
+    reno4_row(28),
+    reno4_row(29),
+    reno4_row(30),
+    reno4_row(14),
     Setting {
         key: "frame_rate",
         page: Page::Picture,
@@ -1576,6 +1629,26 @@ mod tests {
     }
 
     #[test]
+    fn a_size_of_the_players_own_is_taken_if_even_and_in_range() {
+        let def = SETTINGS.iter().find(|s| s.key == "resolution").unwrap();
+        for (text, size) in [
+            ("2558x1078", (2558, 1078)),
+            (" 3000X1250 ", (3000, 1250)),
+            ("640x360", (640, 360)),
+            ("7680x4320", (7680, 4320)),
+        ] {
+            assert_eq!(output_choice(text), Some(size), "{text}");
+        }
+        assert!(def.choices.iter().all(|c| c.text != "2558x1078" && c.text != "3000x1250"));
+        for text in [
+            "2560x1441", "2559x1440", "9999x9999", "0x0", "638x360", "640x358", "7682x4320", "7680x4322", "", "x", "2558x", "x1078", "2558",
+            "2558x1078x2", "+2558x1078", "-2558x1078", "2558 x 1078", "99999999999x1078",
+        ] {
+            assert_eq!(output_choice(text), None, "{text}");
+        }
+    }
+
+    #[test]
     fn ultrawide_preset_requests_the_any_resolution_patches_at_launch() {
         let def = SETTINGS.iter().find(|s| s.key == "resolution").unwrap();
         assert!(def.at_launch());
@@ -1734,12 +1807,18 @@ mod tests {
             ("hdr_black_level", Some(0x488), 0.0, 100.0),
             ("hdr_brightness", Some(0x474), 0.0, 100.0),
             ("hdr_paper_white", None, 80.0, 500.0),
+            ("hdr_ui_nits", None, 48.0, 500.0),
         ] {
             let def = SETTINGS.iter().find(|s| s.key == key).expect(key);
             assert_eq!(def.page, Page::Picture, "{key}");
             assert_eq!(def.when, When::Now, "{key}");
             match offset {
                 Some(at) => assert_eq!(def.target, field(at, Kind::U32), "{key}"),
+                None if key == "hdr_ui_nits" => {
+                    assert_eq!(def.target, Target::HdrUiNits);
+                    assert!(!def.target.in_block());
+                    assert_eq!(def.env, Some("LARP_HDR_UI_NITS"));
+                }
                 None => {
                     assert_eq!(def.target, Target::HdrPaperWhite);
                     assert!(!def.target.in_block());
@@ -1752,8 +1831,8 @@ mod tests {
             assert!(def.label.len() < 32 && lines(def.about, 74) <= 2, "{key}: {}", def.about);
         }
         let hdr = SETTINGS.iter().position(|s| s.key == "hdr").unwrap();
-        let keys: Vec<_> = SETTINGS[hdr + 1..hdr + 5].iter().map(|s| s.key).collect();
-        assert_eq!(keys, ["hdr_peak_brightness", "hdr_black_level", "hdr_brightness", "hdr_paper_white"]);
+        let keys: Vec<_> = SETTINGS[hdr + 1..hdr + 6].iter().map(|s| s.key).collect();
+        assert_eq!(keys, ["hdr_peak_brightness", "hdr_black_level", "hdr_brightness", "hdr_paper_white", "hdr_ui_nits"]);
     }
 
     #[test]

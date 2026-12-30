@@ -6,7 +6,7 @@
 //! was new ([`pieces`]). The dents of a car are such buffers in streamed memory: they get a copy when the engine has filled them ([`Buffers::filled`]).
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, hash_map};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Acquire, Ordering::Relaxed, Ordering::Release};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering::Acquire, Ordering::Relaxed, Ordering::Release};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::Instant;
 
@@ -367,17 +367,57 @@ impl Writable {
     }
 }
 
+/// Unlike the streaming registry, count *every* region touched, including the
+/// last byte of an unaligned shadow. A folded address can only add a false hit.
+/// Writers are serialized by the index write lock, so no atomic RMW is needed.
+struct ShadowRegions(Box<[AtomicU16]>);
+
+impl ShadowRegions {
+    const SIZE: u64 = 1 << 20;
+    const SLOTS: usize = 16384;
+
+    fn new() -> Self {
+        const { assert!(MAX_SHADOWS < u16::MAX as usize && SHADOW_MAX < Self::SIZE * Self::SLOTS as u64) };
+        Self((0..Self::SLOTS).map(|_| AtomicU16::new(0)).collect())
+    }
+
+    fn count(&self, region: u64) -> &AtomicU16 {
+        &self.0[region as usize % Self::SLOTS]
+    }
+
+    fn change(&self, address: u64, len: u64, add: bool) {
+        for region in address / Self::SIZE..=address.saturating_add(len - 1) / Self::SIZE {
+            let slot = self.count(region);
+            let n = slot.load(Relaxed);
+            slot.store(if add { n + 1 } else { n - 1 }, Release);
+        }
+    }
+
+    #[inline]
+    fn empty(&self, address: u64, len: u64) -> bool {
+        // A single acquire observes one point in time. Crossing a boundary,
+        // including a large root UAV, always uses the original locked walk.
+        len <= Self::SIZE - address % Self::SIZE && self.count(address / Self::SIZE).load(Acquire) == 0
+    }
+}
+
 impl ShadowIndex {
-    fn insert(&mut self, address: u64, len: u64, entry: Arc<Entry>) {
-        self.remove(address);
+    fn insert(&mut self, address: u64, len: u64, entry: Arc<Entry>, regions: Option<&ShadowRegions>) {
+        self.remove(address, regions);
+        if let Some(regions) = regions {
+            regions.change(address, len, true);
+        }
         self.by_address.insert(address, (len, entry));
         self.bytes += len;
         self.classes[Self::class(len)] += 1;
         self.longest = self.longest.max(Self::most(Self::class(len)));
     }
 
-    fn remove(&mut self, address: u64) {
+    fn remove(&mut self, address: u64, regions: Option<&ShadowRegions>) {
         if let Some((len, _)) = self.by_address.remove(&address) {
+            if let Some(regions) = regions {
+                regions.change(address, len, false);
+            }
             self.bytes -= len;
             let class = Self::class(len);
             self.classes[class] -= 1;
@@ -402,9 +442,16 @@ fn buffers_opt2() -> bool {
     *ON.get_or_init(|| says("LARP_PC_BUFFERS_OPT2"))
 }
 
+/// LARP_PC_BUFFERS_V2=0 restores Wave 8's shadow index lookups.
+fn buffers_v2() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| says("LARP_PC_BUFFERS_V2"))
+}
+
 pub(super) struct Shadows {
     limits: Limits,
     opt2: bool,
+    regions: Option<ShadowRegions>,
     // The initial empty registry is common during loading. No write lock for unrelated ranges.
     populated: AtomicBool,
     has_writable: AtomicBool,
@@ -419,7 +466,20 @@ impl Shadows {
     }
 
     fn new(limits: Limits) -> Self {
-        Self { limits, opt2: buffers_opt2(), populated: AtomicBool::new(false), has_writable: AtomicBool::new(false), index: RwLock::default(), invalidated: AtomicU64::new(0) }
+        Self::with_regions(limits, buffers_v2())
+    }
+
+    fn with_regions(limits: Limits, enabled: bool) -> Self {
+        Self {
+            limits, opt2: buffers_opt2(), regions: enabled.then(ShadowRegions::new),
+            populated: AtomicBool::new(false), has_writable: AtomicBool::new(false),
+            index: RwLock::default(), invalidated: AtomicU64::new(0),
+        }
+    }
+
+    #[inline]
+    fn may_overlap(&self, address: u64, len: u64) -> bool {
+        self.populated.load(Acquire) && !self.regions.as_ref().is_some_and(|r| r.empty(address, len))
     }
 
     fn entry(&self, address: u64, len: u64) -> Option<Arc<Entry>> {
@@ -441,12 +501,12 @@ impl Shadows {
         if let Some((n, entry)) = index.by_address.get(&address) && *n == len {
             return Some(entry.clone());
         }
-        index.remove(address);
+        index.remove(address, self.regions.as_ref());
         if index.by_address.len() >= self.limits.count || index.bytes + len > self.limits.bytes {
             return None;
         }
         let entry = Arc::default();
-        index.insert(address, len, Arc::clone(&entry));
+        index.insert(address, len, Arc::clone(&entry), self.regions.as_ref());
         self.populated.store(true, Release);
         Some(entry)
     }
@@ -469,7 +529,8 @@ impl Shadows {
         if empty != index.writable.0.is_empty() {
             self.has_writable.store(add, Release);
         }
-        if add && !index.by_address.is_empty() {
+        // Always publish the guard above. Only the search for old shadows can be skipped.
+        if add && !index.by_address.is_empty() && !self.regions.as_ref().is_some_and(|r| r.empty(address, len)) {
             self.remove_overlaps(&mut index, address, len);
         }
     }
@@ -477,7 +538,7 @@ impl Shadows {
     /// The caller owns the destination exclusively. Include its own entry: it
     /// adopts the new stamp only after the upload and its fence have succeeded.
     pub(super) fn changed(&self, address: u64, len: u64) {
-        if len == 0 || !self.populated.load(Acquire) {
+        if len == 0 || !self.may_overlap(address, len) {
             return;
         }
         let index = self.index.read().unwrap_or_else(|e| e.into_inner());
@@ -489,7 +550,7 @@ impl Shadows {
     }
 
     pub(super) fn invalidate(&self, address: u64, len: u64) -> usize {
-        if !self.populated.load(Acquire) {
+        if !self.may_overlap(address, len) {
             return 0;
         }
         let overlaps = |base: u64, n: u64| base.saturating_add(n) > address;
@@ -510,7 +571,7 @@ impl Shadows {
             .filter_map(|(&at, (n, _))| (at.saturating_add(*n) > address).then_some(at)));
         let count = gone.len();
         for base in gone.drain(..) {
-            index.remove(base);
+            index.remove(base, self.regions.as_ref());
         }
         if self.opt2 {
             index.gone = gone;
@@ -2130,10 +2191,73 @@ mod tests {
         }
     }
 
+    #[test]
+    fn shadow_regions_cover_aliases_replacements_guards_and_folded_addresses() {
+        const M: u64 = ShadowRegions::SIZE;
+        const FOLD: u64 = M * ShadowRegions::SLOTS as u64;
+        let shadows = Shadows::with_regions(Limits::WIDE, true);
+        let regions = shadows.regions.as_ref().unwrap();
+        let at = 2 * M - 1;
+        let wide = shadows.entry(at, SHADOW_MAX).unwrap();
+        let alias = shadows.entry(at + 1, SHADOW_MIN).unwrap();
+        let folded = shadows.entry(at + 1 + FOLD, SHADOW_MIN).unwrap();
+        let last = at + SHADOW_MAX - 1;
+        assert!(!shadows.may_overlap(0, M));
+        assert!(shadows.may_overlap(M - 1, 2)); // straddles a region edge
+        assert!(shadows.may_overlap(0, u64::MAX));
+        for address in [at, at + 1, at + 8 * M, last] {
+            shadows.changed(address, 1);
+        }
+        assert_eq!(wide.stamp.load(Acquire), 4);
+        assert_eq!(alias.stamp.load(Acquire), 1);
+        assert_eq!(folded.stamp.load(Acquire), 0);
+        let short = shadows.entry(at, SHADOW_MIN).unwrap();
+        assert!(!shadows.may_overlap(last, 1));
+        assert_eq!(shadows.invalidate(at, 0), 1);
+        shadows.changed(at + 1, 1);
+        assert_eq!(short.stamp.load(Acquire), 0);
+        assert_eq!(alias.stamp.load(Acquire), 2);
+        shadows.guard(at + 1, 1, true);
+        assert!(shadows.entry(at + 1, SHADOW_MIN).is_none());
+        shadows.guard(at + 1, 1, false);
+        assert_eq!(shadows.invalidate(at + 1, 1), 0); // folded neighbour survives
+        std::thread::scope(|s| {
+            s.spawn(|| shadows.changed(at + 1 + FOLD, 1));
+        });
+        assert_eq!(folded.stamp.load(Acquire), 1);
+        assert_eq!(shadows.invalidate(at + FOLD, 2), 1);
+        assert!(regions.0.iter().all(|n| n.load(Acquire) == 0));
+    }
+
+    #[test]
+    fn shadow_regions_preserve_concurrent_alias_stamps() {
+        let shadows = Shadows::with_regions(Limits::WIDE, true);
+        let base = 0x1_0000_0000;
+        let shared = shadows.entry(base, SHADOW_MIN).unwrap();
+        std::thread::scope(|scope| {
+            for worker in 1..=4 {
+                let shadows = &shadows;
+                scope.spawn(move || {
+                    let at = base + worker * ShadowRegions::SIZE * ShadowRegions::SLOTS as u64;
+                    for _ in 0..512 {
+                        let entry = shadows.entry(at, SHADOW_MIN).unwrap();
+                        shadows.changed(at, 1);
+                        shadows.changed(base, 1);
+                        assert_eq!(entry.stamp.load(Acquire), 1);
+                        assert_eq!(shadows.invalidate(at, 1), 1);
+                    }
+                });
+            }
+        });
+        assert_eq!(shared.stamp.load(Acquire), 4 * 512);
+        assert_eq!(shadows.invalidate(base, 1), 1);
+        assert!(shadows.regions.as_ref().unwrap().empty(base, 1));
+    }
+
     /// Both ways of looking for overlaps find those that a look at every shadow finds.
     #[test]
     fn overlapping_shadows_are_the_same_ones_with_and_without_the_short_search() {
-        let both = [true, false].map(|opt2| Shadows { opt2, ..Shadows::new(Limits::WIDE) });
+        let both = [true, false].map(|opt2| Shadows { opt2, ..Shadows::with_regions(Limits::WIDE, opt2) });
         let mut random = 0x1234_5678_9abc_def1u64;
         let mut next = |below: u64| {
             random ^= random << 13;
@@ -2193,11 +2317,73 @@ mod tests {
         assert!(index.longest == 0 && index.classes == [0; 32]);
     }
 
+    /// Compare the same notifications and verify the resulting stamps outside the timer.
+    #[test]
+    #[ignore = "CPU microbenchmark, run optimized with --ignored --nocapture"]
+    fn buffer_regions_throughput() {
+        use std::hint::black_box;
+        const CALLS: usize = 65536;
+        const RUNS: usize = 15;
+        const BASE: u64 = 0x1_0000_0000;
+        const M: u64 = ShadowRegions::SIZE;
+        for limits in [Limits::SMALL, Limits::WIDE] {
+            let tables = [false, true].map(|enabled| Shadows::with_regions(limits, enabled));
+            for s in &tables {
+                for i in 0..limits.count as u64 {
+                    s.entry(BASE + i * 4 * M, 2 * GRANULE).unwrap();
+                }
+            }
+            for case in ["disjoint", "mixed", "occupied"] {
+                measure(&tables, limits.count, case);
+            }
+        }
+        fn measure(tables: &[Shadows; 2], count: usize, case: &str) {
+            let calls: Vec<_> = (0..CALLS).map(|i| {
+                let key = (i as u32).wrapping_mul(0x9e37_79b9);
+                let at = BASE + (u64::from(key) * count as u64 >> 32) * 4 * M;
+                // Mixed: 3/4 unrelated regions, 1/8 neighbouring bytes, 1/8 live writes.
+                let offset = match case {
+                    "disjoint" => M,
+                    "mixed" if i % 8 >= 2 => M,
+                    _ if i % 2 == 0 => 0,
+                    _ => 4 * GRANULE,
+                };
+                (at + offset, i % 2 == 0)
+            }).collect();
+            let mut times = [[0f64; RUNS]; 2];
+            for run in 0..RUNS {
+                for which in [run % 2, 1 - run % 2] {
+                    let table = black_box(&tables[which]);
+                    let start = Instant::now();
+                    for &(at, write) in black_box(&calls) {
+                        if write {
+                            table.changed(at, GRANULE);
+                        } else {
+                            black_box(table.invalidate(at, 256));
+                        }
+                    }
+                    times[which][run] = start.elapsed().as_secs_f64() * 1e9 / CALLS as f64;
+                }
+            }
+            let [old, new] = times.map(|mut t| {
+                t.sort_unstable_by(f64::total_cmp);
+                t[RUNS / 2]
+            });
+            let stamps = tables.each_ref().map(|s| {
+                let index = s.index.read().unwrap();
+                assert_eq!(index.by_address.len(), count);
+                index.by_address.values().map(|(_, e)| e.stamp.load(Acquire)).collect::<Vec<_>>()
+            });
+            assert_eq!(stamps[0], stamps[1]);
+            println!("{count} shadows, {case}, median of {RUNS}, Wave 8 {old:.2} ns/call, V2 {new:.2} ns/call");
+        }
+    }
+
     /// A full table of small shadows, as a frame's inputs make one. Time is never a pass condition.
     #[test]
     fn overlap_search_in_a_full_table() {
         for opt2 in [false, true] {
-            let shadows = Shadows { opt2, ..Shadows::new(Limits::WIDE) };
+            let shadows = Shadows { opt2, ..Shadows::with_regions(Limits::WIDE, false) };
             for i in 0..MAX_SHADOWS as u64 {
                 shadows.entry(0x1_0000_0000 + i * 2 * SHADOW_MIN, SHADOW_MIN).unwrap();
             }

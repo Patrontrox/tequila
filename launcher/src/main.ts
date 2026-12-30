@@ -13,6 +13,7 @@ import { maxRtLoss } from './max-rt'
 import { askAboutMaxRt } from './max-rt-dialog'
 import { hasReleaseNotes } from './release-notes'
 import { formatPlaytime, formatSessionElapsed, livePlaytime } from './playtime'
+import { CUSTOM_RES_BOUNDS, parseCustomResolution } from './custom-resolution'
 import { closeReleaseNotes, openReleaseNotes } from './release-notes-dialog'
 import { askBeforeReset } from './reset-dialog'
 import { allowsNative, recommendedPresetFor, upscalerModeChoices } from './preset'
@@ -89,6 +90,7 @@ import type {
   AudioOutput,
   DiscordRpcStatus,
   Hardware,
+  LaunchCommandPreview,
   LiveTelemetry,
   LogFilter,
   LogLine,
@@ -105,6 +107,7 @@ import type {
   ProcessKind,
   ProcessStatus,
   PromptStyle,
+  ReleaseEntry,
   RuntimeProgress,
   SaveSource,
   SetupCheck,
@@ -225,6 +228,15 @@ let updateOutdated = false
 let updateInstalling = false
 let updateProgress: UpdateProgress | undefined
 let updateDismissed = false
+let releasesList: ReleaseEntry[] | null = null
+let releasesLoading = false
+let releasesError = ''
+let selectedReleaseTag = ''
+let autoPlayTriggered = false
+let customResOpen = false
+let customResDraftW: string | null = null
+let customResDraftH: string | null = null
+let customResError = ''
 let reportBusy = false
 let lastReportName = ''
 let packages: Package[] = []
@@ -1477,15 +1489,68 @@ function formatSliderReadout(
   }
 }
 
-function renderResolutionSelectHtml(id: string): string {
-  const current = config.launch.resolution
+function isPresetResolution(value: string): boolean {
+  return value === 'default' || resolutionChoices().includes(value)
+}
+
+function currentCustomResInputs(current: string): [string, string] {
+  const match = /^(\d+)x(\d+)$/.exec(current)
+  const baseW = match ? match[1] : String(hardware?.displayWidth ?? 1920)
+  const baseH = match ? match[2] : String(hardware?.displayHeight ?? 1080)
+  return [customResDraftW ?? baseW, customResDraftH ?? baseH]
+}
+
+function renderCustomResolutionControlsHtml(current: string, disabled = false): string {
+  const isCustomSaved = !isPresetResolution(current)
+  if (!customResOpen && !isCustomSaved) return ''
+  const [wVal, hVal] = currentCustomResInputs(current)
+  const dis = disabled ? ' disabled' : ''
   return `
-    <div class="select-wrap">
-      <select id="${id}" class="select-native" data-option="resolution">
-        <option value="default"${current === 'default' ? ' selected' : ''}>Auto (Desktop)</option>
-        ${resolutionOptionsHtml(resolutionChoices(), current)}
-      </select>
-      <span class="select-chevron">${icons.chevron}</span>
+    <div class="custom-res-inline">
+      <input type="text" inputmode="numeric" class="input custom-res-input" data-custom-res="w"
+        value="${esc(wVal)}" placeholder="Width" aria-label="Custom resolution width"
+        autocomplete="off" spellcheck="false"${dis}>
+      <span class="custom-res-sep" aria-hidden="true">×</span>
+      <input type="text" inputmode="numeric" class="input custom-res-input" data-custom-res="h"
+        value="${esc(hVal)}" placeholder="Height" aria-label="Custom resolution height"
+        autocomplete="off" spellcheck="false"${dis}>
+      <button type="button" class="btn sm primary" data-action="apply-custom-res"${dis}>Apply</button>
+      <span class="custom-res-hint">Even numbers, ${CUSTOM_RES_BOUNDS.minWidth}–${CUSTOM_RES_BOUNDS.maxWidth} × ${CUSTOM_RES_BOUNDS.minHeight}–${CUSTOM_RES_BOUNDS.maxHeight}</span>
+      ${customResError ? `<span class="pad-chord-warning custom-res-error" role="alert">${esc(customResError)}</span>` : ''}
+    </div>`
+}
+
+function applyCustomResolution(): void {
+  const [wVal, hVal] = currentCustomResInputs(config.launch.resolution)
+  const parsed = parseCustomResolution(wVal, hVal)
+  if ('error' in parsed) {
+    customResError = parsed.error
+    refreshSettingsViewPreservingFocus()
+    return
+  }
+  customResError = ''
+  customResDraftW = null
+  customResDraftH = null
+  customResOpen = !isPresetResolution(parsed.value)
+  setLaunchOptionValue('resolution', parsed.value)
+}
+
+function renderResolutionSelectHtml(id: string, disabled = false): string {
+  const current = config.launch.resolution
+  const isCustomSaved = !isPresetResolution(current)
+  const showCustom = customResOpen || isCustomSaved
+  const customLabel = isCustomSaved ? t('Custom ({0})…', formatChoiceLabel(current)) : 'Custom…'
+  return `
+    <div class="resolution-control-stack">
+      <div class="select-wrap">
+        <select id="${id}" class="select-native" data-option="resolution"${disabled ? ' disabled' : ''}>
+          <option value="default"${current === 'default' && !customResOpen ? ' selected' : ''}>Auto (Desktop)</option>
+          ${resolutionOptionsHtml(resolutionChoices(), showCustom ? '' : current)}
+          <option value="custom"${showCustom ? ' selected' : ''}${isCustomSaved ? ' data-no-i18n' : ''}>${esc(customLabel)}</option>
+        </select>
+        <span class="select-chevron">${icons.chevron}</span>
+      </div>
+      ${renderCustomResolutionControlsHtml(current, disabled)}
     </div>`
 }
 
@@ -1584,16 +1649,27 @@ function updateHeroLiveReadout(): void {
   const totalEl = el('telemetry-total-playtime')
   const fpsEl = el('telemetry-fps')
   const msEl = el('telemetry-ms')
+  const showPlaytime = isPlaytimeVisible()
   const live = livePlaytime(playtime)
   if (sinceEl) sinceEl.textContent = telemetry.startedAt ? clockTime(telemetry.startedAt) : '—'
-  if (sessionEl) sessionEl.textContent = live.sessionSeconds != null ? formatSessionElapsed(live.sessionSeconds) : '—'
-  if (totalEl) totalEl.textContent = formatPlaytime(live.totalSeconds)
+  const sessionStat = sessionEl?.closest<HTMLElement>('.live-stat')
+  if (sessionStat) sessionStat.hidden = !showPlaytime
+  if (sessionEl) {
+    sessionEl.textContent = showPlaytime && live.sessionSeconds != null ? formatSessionElapsed(live.sessionSeconds) : '—'
+  }
+  const totalStat = totalEl?.closest<HTMLElement>('.live-stat')
+  if (totalStat) totalStat.hidden = !showPlaytime
+  if (totalEl) totalEl.textContent = showPlaytime ? formatPlaytime(live.totalSeconds) : '—'
   if (fpsEl) {
     fpsEl.innerHTML = telemetry.fps != null ? `${telemetry.fps.toFixed(1)}<small>fps</small>` : '—'
   }
   if (msEl) {
     msEl.innerHTML = telemetry.frameMs != null ? `${telemetry.frameMs.toFixed(1)}<small>ms</small>` : '—'
   }
+}
+
+function isPlaytimeVisible(): boolean {
+  return config?.showPlaytime !== false
 }
 
 function playtimeTooltip(data: Playtime, sessionSeconds: number | null): string {
@@ -1610,28 +1686,42 @@ function playtimeTooltip(data: Playtime, sessionSeconds: number | null): string 
 }
 
 function updatePlaytimeUi(): void {
+  const showPlaytime = isPlaytimeVisible()
   const live = livePlaytime(playtime)
   const hero = el('hero-playtime')
   if (hero) {
+    hero.hidden = !showPlaytime
     const val = el('hero-playtime-val')
     const liveWrap = el('hero-playtime-live-wrap')
     const liveVal = el('hero-playtime-live')
-    if (val) val.textContent = formatPlaytime(live.totalSeconds)
-    if (liveWrap && liveVal) {
-      const running = live.sessionSeconds != null
-      liveWrap.hidden = !running
-      if (running) liveVal.textContent = formatSessionElapsed(live.sessionSeconds!)
+    if (showPlaytime) {
+      if (val) val.textContent = formatPlaytime(live.totalSeconds)
+      if (liveWrap && liveVal) {
+        const running = live.sessionSeconds != null
+        liveWrap.hidden = !running
+        liveVal.textContent = running ? formatSessionElapsed(live.sessionSeconds!) : '00:00'
+      }
+      hero.title = playtimeTooltip(playtime, live.sessionSeconds)
+    } else {
+      if (liveWrap) liveWrap.hidden = true
+      if (liveVal) liveVal.textContent = '00:00'
+      hero.removeAttribute('title')
     }
-    hero.title = playtimeTooltip(playtime, live.sessionSeconds)
   }
   const sessionEl = el('telemetry-session')
-  if (sessionEl) sessionEl.textContent = live.sessionSeconds != null ? formatSessionElapsed(live.sessionSeconds) : '—'
+  const sessionStat = sessionEl?.closest<HTMLElement>('.live-stat')
+  if (sessionStat) sessionStat.hidden = !showPlaytime
+  if (sessionEl) {
+    sessionEl.textContent = showPlaytime && live.sessionSeconds != null ? formatSessionElapsed(live.sessionSeconds) : '—'
+  }
   const totalEl = el('telemetry-total-playtime')
-  if (totalEl) totalEl.textContent = formatPlaytime(live.totalSeconds)
+  const totalStat = totalEl?.closest<HTMLElement>('.live-stat')
+  if (totalStat) totalStat.hidden = !showPlaytime
+  if (totalEl) totalEl.textContent = showPlaytime ? formatPlaytime(live.totalSeconds) : '—'
 }
 
 function syncPlaytimeTicker(): void {
-  const active = playtime.sessionStartedAtMs != null
+  const active = playtime.sessionStartedAtMs != null && isPlaytimeVisible()
   if (active && playtimeTimer === undefined) {
     playtimeTimer = window.setInterval(updatePlaytimeUi, 1000)
   } else if (!active && playtimeTimer !== undefined) {
@@ -2048,7 +2138,7 @@ function renderPlay(): string {
 
   return `
     <div class="play-stack">
-      <button type="button" class="v-play-strip" data-tab="Mods"><span>${icons.mods}<strong>Mod Manager</strong></span><span id="play-mod-state">${esc(modsPage.summary())}</span><span>Manage ${icons.chevron}</span></button>
+      <button type="button" class="v-play-strip" data-tab="Mods"><span>${icons.mods}<strong>Mod Manager</strong></span><span id="play-mod-state">${esc(modsPage.summary())}</span><span class="v-play-strip-action"><span>Manage</span>${icons.arrowRight}</span></button>
       <section class="live-panel" id="hero-telemetry" aria-label="Live game stats" hidden>
         <div class="live-stat">
           <span class="live-stat-label">Frame rate</span>
@@ -2062,11 +2152,11 @@ function renderPlay(): string {
           <span class="live-stat-label">Playing since</span>
           <span class="live-stat-val" id="telemetry-since">—</span>
         </div>
-        <div class="live-stat">
+        <div class="live-stat"${isPlaytimeVisible() ? '' : ' hidden'}>
           <span class="live-stat-label">Session</span>
           <span class="live-stat-val" id="telemetry-session" data-no-i18n>—</span>
         </div>
-        <div class="live-stat">
+        <div class="live-stat"${isPlaytimeVisible() ? '' : ' hidden'}>
           <span class="live-stat-label">Total played</span>
           <span class="live-stat-val" id="telemetry-total-playtime" data-no-i18n>—</span>
         </div>
@@ -2214,23 +2304,24 @@ function renderTitleSettingRow(def: Definition): string {
       ],
       dim.disabled,
     )
+  } else if (isRes) {
+    cellClass += ' wide'
+    controlHtml = renderResolutionSelectHtml(id, dim.disabled)
   } else {
     cellClass += ' wide'
-    const defaultLabel = isRes
-      ? 'Auto (Desktop)'
-      : def.defaultDetail
-        ? `Auto (${formatChoiceLabel(def.defaultDetail)})`
-        : 'Auto'
+    const defaultLabel = def.defaultDetail
+      ? `Auto (${formatChoiceLabel(def.defaultDetail)})`
+      : 'Auto'
     const opts: [string, string][] = [
       ['default', defaultLabel],
       ...choicesFor(def.key, def.choices).map(choice => [choice, formatChoiceLabel(choice)] as [string, string]),
     ]
-    const attr = isRes ? 'data-option="resolution"' : `data-setting="${esc(def.key)}"`
+    const attr = `data-setting="${esc(def.key)}"`
     const option = ([v, l]: [string, string]) => `<option value="${esc(v)}"${current === v ? ' selected' : ''}>${esc(l)}</option>`
     controlHtml = `
       <div class="select-wrap">
         <select id="${id}" class="select-native" ${attr}${dim.disabled ? ' disabled' : ''}>
-          ${isRes ? option(opts[0]) + resolutionOptionsHtml(def.choices, current) : opts.map(option).join('')}
+          ${opts.map(option).join('')}
         </select>
         <span class="select-chevron">${icons.chevron}</span>
       </div>`
@@ -2510,12 +2601,12 @@ function renderPs5ProPills(): string {
   const undo = hasSettingsBackup
     ? `<button type="button" class="ps5-undo" data-action="restore-settings-backup" title="Restore previous settings" aria-label="Restore previous settings"${disabled}>${icons.revert}</button>`
     : ''
-  const pill = (action: string, name: string, presetValues: Values | null, title: string) =>
-    `<button type="button" class="ps5-pill" data-action="${action}" aria-pressed="${presetActive(presetValues)}" title="${title}"${disabled}><span class="ps5-pill-glyph">${icons.spark}</span><span class="ps5-pill-text">${name}</span></button>`
+  const pill = (action: string, name: string, presetValues: Values | null, title: string, extraClass = '') =>
+    `<button type="button" class="ps5-pill${extraClass ? ` ${extraClass}` : ''}" data-action="${action}" aria-pressed="${presetActive(presetValues)}" title="${title}"${disabled}><span class="ps5-pill-glyph">${icons.spark}</span><span class="ps5-pill-text">${name}</span></button>`
   return `<span class="ps5-sep" aria-hidden="true"></span>${
     pill('apply-ps5-pro-preset', 'PS5 Pro', ps5PresetValues, 'Tuned RTX graphics for 60 FPS with DLSS Quality and Ray Reconstruction. Your current settings are saved first.')
   }${
-    pill('apply-ps5-pro-rt-preset', 'PS5 Pro RT', ps5RtPresetValues, 'The PS5 Pro preset with ray-traced sun and local shadows, matching the picture of a real PS5 Pro. Costs more FPS. Your current settings are saved first.')
+    pill('apply-ps5-pro-rt-preset', 'PS5 Pro RT', ps5RtPresetValues, 'The PS5 Pro preset with ray-traced sun and local shadows, matching the picture of a real PS5 Pro. Costs more FPS. Your current settings are saved first.', 'ps5-pill-gold')
   }${undo}`
 }
 
@@ -2842,9 +2933,77 @@ function commitCapturedKey(token: string): void {
   void persistBindings('Keybind saved')
 }
 
+function renderDisplaySelectorRow(): string {
+  const current = config.launch.display || 'default'
+  const modified = isLaunchModified('display')
+  const monitors = (hardware?.monitors ?? []).filter(m => m.index >= 1 && m.index <= 16)
+  const options: [string, string, boolean][] = [
+    ['default', 'Default (Primary)', false],
+    ...monitors.map(
+      m =>
+        [
+          String(m.index),
+          m.primary
+            ? t('Monitor {0}: {1} ({2}×{3}) · Primary', m.index, m.name, m.width, m.height)
+            : t('Monitor {0}: {1} ({2}×{3})', m.index, m.name, m.width, m.height),
+          true,
+        ] as [string, string, boolean],
+    ),
+  ]
+  const missingSavedMonitor = current !== 'default' && !options.some(([v]) => v === current)
+  const disconnected = hardware != null && missingSavedMonitor
+  if (missingSavedMonitor) {
+    options.push([
+      current,
+      disconnected ? t('Monitor {0} (disconnected)', current) : t('Monitor {0}', current),
+      true,
+    ])
+  }
+  const disconnectedNotice = disconnected
+    ? monitors.length > 0
+      ? t(
+          'Monitor {0} is not currently connected ({1} detected). TEQUILA will fall back to your primary display until it reconnects or you choose another monitor.',
+          current,
+          monitors.length,
+        )
+      : t(
+          'Monitor {0} is not currently connected. TEQUILA will fall back to your primary display until it reconnects or you choose another monitor.',
+          current,
+        )
+    : ''
+  return `
+    <div class="setting-row ${modified ? 'is-modified' : ''}" data-row-key="display">
+      <div class="setting-info">
+        <div class="setting-label-row">
+          <label class="setting-label" for="option-display">Display / Monitor</label>
+          <span class="native-badge">Native</span>
+          <span class="mod-dot" title="Modified from default"></span>
+        </div>
+        <p class="setting-desc">Selects which monitor the game launches on in Native mode (sets <code>LARP_DISPLAY</code>). Default uses your primary display.</p>
+        ${disconnectedNotice ? `<p class="pad-chord-warning" role="status" data-no-i18n>${esc(disconnectedNotice)}</p>` : ''}
+      </div>
+      <div class="setting-control-cell wide">
+        <button type="button" class="btn sm icon-only ghost revert-btn"
+          data-revert-kind="option" data-revert-key="display"
+          title="Reset Display / Monitor" aria-label="Reset Display / Monitor">${icons.revert}</button>
+        <div class="select-wrap">
+          <select id="option-display" class="select-native" data-option="display">
+            ${options
+              .map(
+                ([v, l, translated]) =>
+                  `<option value="${esc(v)}"${v === current ? ' selected' : ''}${translated ? ' data-no-i18n' : ''}>${esc(l)}</option>`,
+              )
+              .join('')}
+          </select>
+          <span class="select-chevron">${icons.chevron}</span>
+        </div>
+      </div>
+    </div>`
+}
+
 function getDiscordConfig(): DiscordRpcConfig {
   if (!config.discord) {
-    config.discord = { enabled: false, clientId: '', showActivity: true }
+    config.discord = { enabled: false, clientId: '', showActivity: true, showPlaytime: false }
   }
   return config.discord
 }
@@ -2903,12 +3062,26 @@ function renderDiscordRpcSection(): string {
           <div class="setting-row">
             <div class="setting-info">
               <div class="setting-label-row">
+                <span class="setting-label">Show total hours played</span>
+              </div>
+              <p class="setting-desc">Appends your cumulative playtime to your Discord Rich Presence tooltip (shown once you have at least 1 minute played).</p>
+            </div>
+            <div class="setting-control-cell">
+              <label class="switch">
+                <input id="dc-show-playtime" type="checkbox" data-discord="showPlaytime"${dc.showPlaytime ? ' checked' : ''}>
+                <span class="switch-track"></span>
+              </label>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label-row">
                 <span class="setting-label">Discord Application ID (optional override)</span>
               </div>
               <p class="setting-desc">Automatically fetched from the server config (<code>discord-rpc.json</code>) or build-time default. Leave blank unless you want to use your own Discord Developer app.</p>
             </div>
-            <div class="setting-control-cell" style="display:flex;gap:8px;align-items:center;">
-              <input id="dc-client-id" class="input" type="text" data-discord="clientId" value="${esc(dc.clientId)}" placeholder="Server default" spellcheck="false" style="width:200px;">
+            <div class="setting-control-cell">
+              <input id="dc-client-id" class="input" type="text" data-discord="clientId" value="${esc(dc.clientId)}" placeholder="Server default" spellcheck="false">
               <button type="button" class="btn sm" data-action="open-link" data-link="discord-dev">Portal</button>
             </div>
           </div>
@@ -3401,6 +3574,112 @@ const CREDITS: [string, string][] = [
   ['FPS caps, shader progress, launcher', 'CubanLegend · Katkat95'],
 ]
 
+function renderVersionRollbackSection(): string {
+  const busy = isBusyProcess() || runtimeBusy || updateInstalling
+  const selected = releasesList?.find(r => r.tag === selectedReleaseTag) ?? releasesList?.[0]
+  const canSwitch = Boolean(selected && !selected.isCurrent && !busy && !releasesLoading)
+  const formatReleaseLabel = (r: ReleaseEntry): string => {
+    const date = r.publishedAt ? r.publishedAt.slice(0, 10) : ''
+    const bits = [
+      `v${r.version}`,
+      r.isCurrent ? t('(Installed)') : '',
+      r.prerelease ? t('Pre-release') : '',
+      date,
+    ].filter(Boolean)
+    return bits.join(' · ')
+  }
+
+  let bodyControls = `
+    <button type="button" class="btn sm" data-action="load-releases"${releasesLoading || updateInstalling ? ' disabled' : ''}>
+      ${icons.refresh}<span>${releasesLoading ? 'Loading…' : 'Load versions'}</span>
+    </button>`
+
+  if (releasesList) {
+    if (releasesList.length === 0) {
+      bodyControls = `
+        <span class="setting-desc rollback-empty">No verifiable releases found.</span>
+        <button type="button" class="btn sm" data-action="load-releases"${releasesLoading || updateInstalling ? ' disabled' : ''}>
+          ${icons.refresh}<span>Reload</span>
+        </button>`
+    } else {
+      bodyControls = `
+        <div class="rollback-controls">
+          <div class="select-wrap rollback-select-wrap">
+            <select id="rollback-release-select" class="select-native" data-rollback-select${busy ? ' disabled' : ''}>
+              ${releasesList
+                .map(
+                  r =>
+                    `<option value="${esc(r.tag)}"${selected?.tag === r.tag ? ' selected' : ''}>${esc(formatReleaseLabel(r))}</option>`,
+                )
+                .join('')}
+            </select>
+            <span class="select-chevron">${icons.chevron}</span>
+          </div>
+          <button type="button" class="btn sm primary" data-action="switch-release"${canSwitch ? '' : ' disabled'}>
+            ${icons.download}<span>Switch Version</span>
+          </button>
+          <button type="button" class="btn sm ghost" data-action="load-releases"${releasesLoading || updateInstalling ? ' disabled' : ''} title="Refresh version list">
+            ${icons.refresh}<span>Refresh</span>
+          </button>
+        </div>`
+    }
+  }
+
+  return `
+      <div class="adv-section" id="version-rollback-section">
+        <h3 class="adv-section-title">Switch / Rollback Version</h3>
+        <div class="flat-rows">
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label-row">
+                <span class="setting-label">Install another TEQUILA release</span>
+              </div>
+              <p class="setting-desc">Switch to an earlier or newer verified release from GitHub. Downloads are verified with SHA-256 and keep your saves, settings, and mods intact.</p>
+              ${releasesError ? `<p class="pad-chord-warning" role="alert">${esc(releasesError)}</p>` : ''}
+            </div>
+            <div class="setting-control-cell wide">
+              ${bodyControls}
+            </div>
+          </div>
+        </div>
+      </div>`
+}
+
+function askBeforeVersionSwitch(entry: ReleaseEntry): Promise<boolean> {
+  const dialog = document.createElement('dialog')
+  dialog.className = 'ask-dialog'
+  dialog.tabIndex = -1
+  dialog.setAttribute('aria-labelledby', 'rollback-title')
+  dialog.setAttribute('aria-describedby', 'rollback-body')
+  dialog.innerHTML = `
+    <h2 id="rollback-title" data-no-i18n>${esc(t('Switch to TEQUILA v{0}?', entry.version))}</h2>
+    <p id="rollback-body" data-no-i18n>${esc(
+      t(
+        'TEQUILA will download and SHA-256 verify {0} ({1}), replace the launcher and core files, and restart automatically. Your saves, settings, and mods will stay intact.',
+        entry.tag,
+        entry.source,
+      ),
+    )}</p>
+    <div class="ask-buttons">
+      <button type="button" class="btn ghost" data-answer="cancel">Cancel</button>
+      <button type="button" class="btn primary" data-answer="confirm">Switch &amp; Restart</button>
+    </div>`
+  document.body.append(dialog)
+  return new Promise(resolve => {
+    dialog.addEventListener('click', event => {
+      const button = (event.target as Element).closest<HTMLElement>('[data-answer]')
+      if (button) dialog.close(button.dataset.answer)
+    })
+    dialog.addEventListener('keydown', event => event.stopPropagation())
+    dialog.addEventListener('close', () => {
+      dialog.remove()
+      resolve(dialog.returnValue === 'confirm')
+    })
+    dialog.showModal()
+    dialog.focus()
+  })
+}
+
 function renderAbout(): string {
   const credits = CREDITS.map(
     ([part, names]) => `<p class="about-credit"><strong>${part}</strong> · <span data-no-i18n>${esc(names)}</span></p>`,
@@ -3468,7 +3747,9 @@ function settingsTabHtml(id: SettingsTab, filter = ''): string {
       ${renderShareSettings()}
       <div class="adv-section">
         <h3 class="adv-section-title">Display &amp; Window</h3>
-        <div class="flat-rows">${graphicsTabFields.map(renderFieldByKey).join('')}</div>
+        <div class="flat-rows">${graphicsTabFields
+          .map(key => (key === 'display_mode' ? renderFieldByKey(key) + renderDisplaySelectorRow() : renderFieldByKey(key)))
+          .join('')}</div>
       </div>`
   }
 
@@ -3549,9 +3830,48 @@ function settingsTabHtml(id: SettingsTab, filter = ''): string {
     return `
       <div class="adv-section">
         <h3 class="adv-section-title">Startup &amp; General</h3>
-        <div class="flat-rows">${gameTabLaunchFields.map(renderFieldByKey).join('')}</div>
+        <div class="flat-rows">
+          ${gameTabLaunchFields.map(renderFieldByKey).join('')}
+          <div class="setting-row" data-row-key="showPlaytime">
+            <div class="setting-info">
+              <div class="setting-label-row">
+                <label class="setting-label" for="config-showPlaytime">Show time played</label>
+              </div>
+              <p class="setting-desc">Display cumulative playtime in the launcher banner and live telemetry panel. Playtime continues tracking in the background even when hidden.</p>
+            </div>
+            <div class="setting-control-cell">
+              <label class="switch">
+                <input id="config-showPlaytime" type="checkbox" data-config-bool="showPlaytime"${isPlaytimeVisible() ? ' checked' : ''}>
+                <span class="switch-track"></span>
+              </label>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label-row">
+                <span class="setting-label">Launch Command &amp; Environment</span>
+              </div>
+              <p class="setting-desc">Copy the exact executable, arguments, and sorted <code>LARP_*</code> environment variables TEQUILA passes on Play.</p>
+            </div>
+            <div class="setting-control-cell">
+              <button type="button" class="btn sm" data-action="copy-launch-env">${icons.copy}<span>Copy Launch Env</span></button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label-row">
+                <span class="setting-label">Direct-Launch Desktop Shortcut</span>
+              </div>
+              <p class="setting-desc">Create a Desktop shortcut (<code>TEQUILA (Direct Launch).lnk</code>) that launches straight into the game with <code>--play</code>.</p>
+            </div>
+            <div class="setting-control-cell">
+              <button type="button" class="btn sm" data-action="create-direct-shortcut">${icons.play}<span>Create Direct Shortcut</span></button>
+            </div>
+          </div>
+        </div>
       </div>
       ${renderDiscordRpcSection()}
+      ${renderVersionRollbackSection()}
       <div class="adv-section">
         <h3 class="adv-section-title">Paths &amp; Driver Profile</h3>
         <div class="flat-rows">
@@ -3782,6 +4102,7 @@ function syncSliderInPlace(key: string): void {
 function refreshSettingsViewPreservingFocus(): void {
   if (tab !== 'Play' && tab !== 'Settings') return
   const activeEl = document.activeElement
+  const activeCustomRes = activeEl instanceof HTMLElement ? activeEl.dataset.customRes : undefined
   const activeKey =
     activeEl instanceof HTMLElement
       ? activeEl.id || activeEl.dataset.segKey || activeEl.dataset.option || activeEl.dataset.setting
@@ -3789,7 +4110,11 @@ function refreshSettingsViewPreservingFocus(): void {
   const activeSegVal = activeEl instanceof HTMLElement ? activeEl.dataset.segValue : undefined
   if (tab === 'Play') updateQuickGraphics()
   else drawSettingsTabContent()
-  if (activeKey) {
+  if (activeCustomRes) {
+    document
+      .querySelector<HTMLElement>(`input[data-custom-res="${CSS.escape(activeCustomRes)}"]`)
+      ?.focus({ preventScroll: true })
+  } else if (activeKey) {
     const nextFocus = activeSegVal
       ? document.querySelector<HTMLElement>(
           `button[data-seg-key="${CSS.escape(activeKey)}"][data-seg-value="${CSS.escape(activeSegVal)}"]`,
@@ -4463,6 +4788,10 @@ async function refreshReady(): Promise<void> {
     updateChrome()
   }
   void refreshMfgStatus()
+  if (boot?.autoPlay && ready && !autoPlayTriggered && !isBusyProcess() && !outsideGame) {
+    autoPlayTriggered = true
+    void launchProcess('play')
+  }
 }
 
 /** Looks for MFGUnlocker.dll where a start does. The classic engine does not need it. */
@@ -4883,10 +5212,32 @@ function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean 
   // console, Series S lighter, Series X with the finest textures (↺ restores).
   if (consoleChange) void replaceSettings('apply_console_preset', value as string)
   const field = launchFields.find(f => f.key === key)
-  const label = key === 'resolution' ? 'Resolution' : key === 'engine' ? 'Native PC renderer' : field?.label ?? key
+  const label =
+    key === 'resolution'
+      ? 'Resolution'
+      : key === 'display'
+        ? 'Display / Monitor'
+        : key === 'engine'
+          ? 'Native PC renderer'
+          : field?.label ?? key
   const choiceLabel = field?.choices?.find(([v]) => v === value)?.[1]
   const on = field?.words ? value === field.words[1] : value
-  const valStr = key === 'subrenderWorkers' && value === 0 ? 'Auto' : (key === 'cpuProfile' || key.startsWith('troph')) && choiceLabel ? choiceLabel : typeof on === 'boolean' ? (on ? 'On' : 'Off') : value == null ? 'Default' : formatChoiceLabel(String(value))
+  const valStr =
+    key === 'subrenderWorkers' && value === 0
+      ? 'Auto'
+      : key === 'display'
+        ? value === 'default'
+          ? 'Default'
+          : `Monitor ${value}`
+        : (key === 'cpuProfile' || key.startsWith('troph')) && choiceLabel
+          ? choiceLabel
+          : typeof on === 'boolean'
+            ? on
+              ? 'On'
+              : 'Off'
+            : value == null
+              ? 'Default'
+              : formatChoiceLabel(String(value))
   void saveConfig(`${label}: ${valStr}`).catch(() => undefined)
   refreshSettingsViewPreservingFocus()
   if (key === 'engine') void refreshMfgStatus()
@@ -4898,8 +5249,28 @@ function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean 
 function handleLaunchInput(target: HTMLInputElement | HTMLSelectElement, key: keyof LaunchOptions | 'aspectRatio'): void {
   if (!target.reportValidity()) return
   if (key === 'aspectRatio') {
+    customResOpen = false
+    customResDraftW = null
+    customResDraftH = null
+    customResError = ''
     setLaunchOptionValue('resolution', resolutionForAspect(target.value, config.launch.resolution, resolutionChoices(), hardware))
     return
+  }
+  if (key === 'resolution') {
+    if (target.value === 'custom') {
+      customResOpen = true
+      customResError = ''
+      const [w, h] = currentCustomResInputs(config.launch.resolution)
+      customResDraftW = w
+      customResDraftH = h
+      refreshSettingsViewPreservingFocus()
+      document.querySelector<HTMLInputElement>('input[data-custom-res="w"]')?.focus()
+      return
+    }
+    customResOpen = false
+    customResDraftW = null
+    customResDraftH = null
+    customResError = ''
   }
   const field = launchFields.find(f => f.key === key)
   let value: string | boolean | number | null = target.value
@@ -4979,8 +5350,13 @@ async function resetAllSettings(): Promise<void> {
   const before = structuredClone(config.launch)
   if (!(await replaceSettings('reset_settings'))) return
   launchBeforeReset = before
+  customResOpen = false
+  customResDraftW = null
+  customResDraftH = null
+  customResError = ''
   for (const key of [
     ...graphicsTabFields,
+    'display',
     ...hdrColorFields,
     ...postfxFields,
     ...worldFields,
@@ -5006,7 +5382,7 @@ async function undoReset(): Promise<void> {
 type ImportedSettings = { config: Config; values: Values; launchCount: number; settingsCount: number; tequila: string }
 
 async function loadPs5PresetValues(): Promise<void> {
-  if (ps5PresetValues) return
+  if (ps5PresetValues && ps5RtPresetValues) return
   try {
     ;[ps5PresetValues, ps5RtPresetValues] = await Promise.all([
       invoke<Values>('ps5_pro_preset_values'),
@@ -5158,7 +5534,11 @@ async function resetActiveSettingsTab(): Promise<void> {
   let tabLabel = ''
   if (settingsTab === 'graphics') {
     tabLabel = 'Display'
-    launchChanged = resetKeys(graphicsTabFields)
+    customResOpen = false
+    customResDraftW = null
+    customResDraftH = null
+    customResError = ''
+    launchChanged = resetKeys([...graphicsTabFields, 'display'])
   } else if (settingsTab === 'hdrfx') {
     tabLabel = 'HDR & FX'
     launchChanged = resetKeys([...hdrColorFields, ...postfxFields])
@@ -6357,6 +6737,85 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       updateDismissed = true
       drawUpdateUi()
       break
+    case 'apply-custom-res':
+      applyCustomResolution()
+      break
+    case 'copy-launch-env': {
+      await flushSettingWrites()
+      await configQueue.catch(() => undefined)
+      const preview = await invoke<LaunchCommandPreview>('preview_launch_command', { config })
+      await navigator.clipboard.writeText(preview.formatted)
+      if (triggerBtn) {
+        const prev = triggerBtn.innerHTML
+        triggerBtn.innerHTML = `${icons.check}<span>Copied</span>`
+        window.setTimeout(() => {
+          triggerBtn.innerHTML = prev
+        }, 1600)
+      }
+      setNotice(`Copied launch command and ${preview.env.length} LARP_* variables to the clipboard.`)
+      break
+    }
+    case 'create-direct-shortcut': {
+      const created = await invoke<string>('create_direct_shortcut')
+      setNotice(`Created Desktop shortcut: ${created}`)
+      break
+    }
+    case 'load-releases': {
+      if (releasesLoading) break
+      releasesLoading = true
+      releasesError = ''
+      if (tab === 'Settings' && settingsTab === 'game') drawSettingsTabContent()
+      try {
+        await configQueue
+        const list = await invoke<ReleaseEntry[]>('list_releases')
+        releasesList = list
+        if (!selectedReleaseTag || !list.some(r => r.tag === selectedReleaseTag)) {
+          selectedReleaseTag = list.find(r => !r.isCurrent)?.tag ?? list[0]?.tag ?? ''
+        }
+      } catch (error) {
+        releasesError = String(error)
+        setNotice(error, true)
+      } finally {
+        releasesLoading = false
+        if (tab === 'Settings' && settingsTab === 'game') drawSettingsTabContent()
+      }
+      break
+    }
+    case 'switch-release': {
+      if (updateInstalling) break
+      if (isBusyProcess()) {
+        setNotice('Stop TEQUILA before switching versions.', true)
+        break
+      }
+      if (runtimeBusy) {
+        setNotice('Wait for runtime installation to finish before switching versions.', true)
+        break
+      }
+      const entry = releasesList?.find(r => r.tag === selectedReleaseTag) ?? releasesList?.[0]
+      if (!entry || entry.isCurrent) break
+      if (!(await askBeforeVersionSwitch(entry))) break
+      closeReleaseNotes()
+      updateInstalling = true
+      updateDismissed = false
+      updateProgress = { stage: 'checking', message: `Switching to TEQUILA v${entry.version}…`, bytes: 0, total: null }
+      updateChrome()
+      try {
+        await configQueue
+        await invoke<UpdateInfo>('install_release', {
+          larpExe: config.paths.larpExe,
+          tag: entry.tag,
+          assetUrl: entry.assetUrl,
+          checksumsUrl: entry.checksumsUrl,
+        })
+      } catch (error) {
+        updateInstalling = false
+        updateProgress = undefined
+        setNotice(error, true)
+        updateChrome()
+        if (tab === 'Settings' && settingsTab === 'game') drawSettingsTabContent()
+      }
+      break
+    }
   }
 }
 
@@ -6647,6 +7106,12 @@ function wireEvents(): void {
         } else if (key === 'mfgUnlocker') {
           await changePath('mfgUnlocker', '')
         } else {
+          if (key === 'resolution') {
+            customResOpen = false
+            customResDraftW = null
+            customResDraftH = null
+            customResError = ''
+          }
           const defVal = boot.defaultLaunch[key as keyof LaunchOptions]
           setLaunchOptionValue(key as keyof LaunchOptions, defVal)
         }
@@ -6683,6 +7148,15 @@ function wireEvents(): void {
       refreshSettingsViewPreservingFocus()
     } else if (target.dataset.option) {
       handleLaunchInput(target, target.dataset.option as keyof LaunchOptions | 'aspectRatio')
+    } else if (target.dataset.configBool === 'showPlaytime') {
+      config.showPlaytime = (target as HTMLInputElement).checked
+      syncPlaytimeTicker()
+      updatePlaytimeUi()
+      updateHeroLiveReadout()
+      void saveConfig(`Show time played: ${config.showPlaytime ? 'On' : 'Off'}`).catch(() => undefined)
+    } else if (target.dataset.rollbackSelect !== undefined) {
+      selectedReleaseTag = target.value
+      if (tab === 'Settings' && settingsTab === 'game') drawSettingsTabContent()
     } else if (target.dataset.discord) {
       const key = target.dataset.discord as keyof DiscordRpcConfig
       const dc = getDiscordConfig()
@@ -6737,6 +7211,16 @@ function wireEvents(): void {
     const target = event.target as HTMLInputElement
 
     if (marketPage.input(target) || debugTab.input(target)) return
+    if (target.dataset.customRes === 'w' || target.dataset.customRes === 'h') {
+      if (target.dataset.customRes === 'w') customResDraftW = target.value
+      else customResDraftH = target.value
+      if (customResError) {
+        customResError = ''
+        const warn = target.closest('.custom-res-inline')?.querySelector('.pad-chord-warning')
+        warn?.remove()
+      }
+      return
+    }
     if (target.id === 'setting-search') {
       if (!search.trim()) untestedOpen = !!el<HTMLDetailsElement>('advanced-disclosure')?.open
       search = target.value
@@ -6842,6 +7326,15 @@ function wireEvents(): void {
     'keydown',
     event => {
       if ((event.target as Element | null)?.closest('.release-notes-dialog')) return
+      if (
+        event.key === 'Enter' &&
+        event.target instanceof HTMLInputElement &&
+        (event.target.dataset.customRes === 'w' || event.target.dataset.customRes === 'h')
+      ) {
+        event.preventDefault()
+        applyCustomResolution()
+        return
+      }
       if (capturingBind) {
         event.preventDefault()
         event.stopPropagation()
@@ -7149,7 +7642,7 @@ function mountShell(): void {
                     <h1 class="page-title" id="topbar-title">Play</h1>
                     <p class="page-meta" id="topbar-meta"></p>
                   </div>
-                  <div class="hero-playtime" id="hero-playtime" aria-label="Time played">
+                  <div class="hero-playtime" id="hero-playtime" aria-label="Time played"${isPlaytimeVisible() ? '' : ' hidden'}>
                     ${icons.clock}
                     <span>Time played</span>
                     <strong id="hero-playtime-val" data-no-i18n>0m</strong>
@@ -7221,8 +7714,10 @@ async function askHardware(): Promise<void> {
   if (tab === 'Play') {
     updateFactsBar()
     updateQuickGraphics()
-  } else if (tab === 'Settings' && settingsTab === 'upscaling') {
+  } else if (tab === 'Settings' && (settingsTab === 'upscaling' || settingsTab === 'graphics')) {
     drawSettingsTabContent()
+  } else if (tab === 'Setup') {
+    renderPane()
   }
   const meta = el('topbar-meta')
   if (meta && tab === 'Play') meta.textContent = getTopbarSubtitle()
