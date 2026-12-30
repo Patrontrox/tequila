@@ -232,10 +232,16 @@ fn post_warmup_mimalloc_collect() {
 #[used]
 static BUILD_ID: &str = concat!("TEQUILA-BUILD-ID:", env!("TEQUILA_BUILD_ID"), ";");
 
+/// The release action gives the version in `TEQUILA_VERSION` and leaves the manifests as they are: in those, a new number has every crate compiled anew.
+const VERSION: &str = match option_env!("TEQUILA_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 #[derive(Parser)]
 #[command(
     name = "tequila",
-    version,
+    version = VERSION,
     about = "Tequila — High-performance Windows D3D12 compatibility layer (built on VODKA / larp)"
 )]
 struct Cli {
@@ -445,6 +451,7 @@ fn main() -> Result<()> {
         let _ = larp_core::ram_hooks::run_post_warmup_once();
     });
     larp_gpu::shader_replace::set_built_in_raw(RAW_SHADOW_PROGRAMS);
+    larp_gpu::version::set(VERSION);
     larp_core::logging::init();
     report_mimalloc_purge_delay(&purge_delay);
     struct LogFlushGuard;
@@ -472,7 +479,7 @@ fn main() -> Result<()> {
     std::hint::black_box("VODKA-CPU:x86-64-v3;");
     // Logs the whole marker so link-time optimisation cannot drop its text.
     tracing::info!(
-        version = env!("CARGO_PKG_VERSION"),
+        version = VERSION,
         build = std::hint::black_box(BUILD_ID),
         "tequila build"
     );

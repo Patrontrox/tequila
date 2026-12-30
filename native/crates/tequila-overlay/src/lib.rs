@@ -8,6 +8,8 @@
 
 pub mod overlay;
 mod readings;
+#[path = "../../../../crates/larp-gpu/src/version.rs"]
+pub mod version;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
