@@ -16,7 +16,7 @@ const VRAM_MODEL: &str = r#"{
     "quality": [2, 3], "ultra quality": [77, 100], "native": [1, 1]
   },
   "rr": [310, 490], "int8_discount": 30, "feature_rate": 45,
-  "fg": [290, 340, 390], "alternate_generator": 45,
+  "fg": [290, 340, 390, 440, 490], "alternate_generator": 45,
   "neural_base": 260, "neural_rate": 160,
   "warp": 310, "warp_with_fg": 90, "warp_rate": 25,
   "stream_divisor": 2, "stream_cap_mib": 3600,
@@ -78,7 +78,7 @@ struct Model {
     rr: [i64; 2],
     int8_discount: i64,
     feature_rate: f64,
-    fg: [i64; 3],
+    fg: [i64; 5],
     alternate_generator: i64,
     neural_base: i64,
     neural_rate: f64,
@@ -319,7 +319,7 @@ impl Model {
         let imported_dlss = !nvidia && s.frame_generator == "dlss";
         let alternate = imported_dlss || matches!(s.frame_generator.as_str(), "fsr" | "xess");
         if enabled
-            && let Some(i) = ["2x", "3x", "4x"]
+            && let Some(i) = ["2x", "3x", "4x", "5x", "6x"]
                 .iter()
                 .position(|&mode| mode == s.frame_generation)
         {
