@@ -69,9 +69,28 @@ pub fn real_bounce_asked() -> bool {
     REAL_BOUNCE.is_on()
 }
 
+/// The setting `traced_light` counts for Full alone: Lite has no bounce it could change.
+fn light_for(mode: u8, said: Option<u8>) -> u8 {
+    if mode == config::ProfileMode::Full as u8 { said.unwrap_or(0) } else { 0 }
+}
+/// What the player chose for the light of path tracing: 0 the title's probes, 1 [`real_bounce_enabled`] with every light of the frame, 2 with what
+/// earlier frames found as well.
+pub(super) fn light() -> u8 {
+    light_for(frontdoor::runtime_mode(), crate::settings::trials::said(larp_game::settings::Ours::TracedLight))
+}
+
+/// Another choice of it, from the next frame on.
+pub(crate) fn change_light(change: impl FnOnce()) {
+    let before = light();
+    changing(change);
+    if light() != before {
+        reuse::release_unasked();
+    }
+}
+
 /// Whether a pass needs the hit scene to trace a real diffuse bounce.
 pub fn real_bounce_enabled() -> bool {
-    REAL_BOUNCE.is_on() || gi_only_enabled()
+    REAL_BOUNCE.is_on() || light() != 0 || gi_only_enabled()
 }
 
 pub fn uncapped_lights_asked() -> bool {
@@ -81,7 +100,7 @@ pub fn uncapped_lights_asked() -> bool {
 /// Whether the frame's lights are collected without the title's caps.
 pub fn uncapped_lights_enabled() -> bool {
     frontdoor::owns_indirect()
-        && (UNCAPPED_LIGHTS.is_on() || gi_only_enabled() || (REAL_BOUNCE.is_on() && reservoir::pt_reservoirs_enabled()))
+        && (UNCAPPED_LIGHTS.is_on() || light() != 0 || gi_only_enabled() || (REAL_BOUNCE.is_on() && reservoir::pt_reservoirs_enabled()))
 }
 
 pub(super) fn pt_sun_enabled() -> bool {
@@ -170,7 +189,7 @@ pub(super) fn rtao_half_epoch() -> u64 {
 }
 
 pub fn pt_bounce_full_estimator_enabled() -> bool {
-    BOUNCE_FULL_ESTIMATOR.is_on()
+    BOUNCE_FULL_ESTIMATOR.is_on() || light() != 0
 }
 
 pub fn set_pt_bounce_full_estimator(on: bool) {
@@ -223,4 +242,16 @@ pub fn request_retire_probe_resolve(on: bool) {
 
 pub fn retire_probe_resolve_epoch() -> u64 {
     RETIRE_PROBE_RESOLVE_EPOCH.load(Acquire)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_light_of_path_tracing_is_chosen_for_full_alone() {
+        use config::ProfileMode::{Full, Lite};
+        assert_eq!([None, Some(0), Some(1), Some(2)].map(|said| light_for(Full as u8, said)), [0, 0, 1, 2]);
+        assert_eq!([light_for(0, Some(2)), light_for(Lite as u8, Some(2))], [0, 0]);
+    }
 }

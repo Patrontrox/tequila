@@ -2058,6 +2058,8 @@
         "setting.reflex_within.label": "Kare içinde Reflex",
         "setting.glass_guard.about": "RTX 50 kartları durdurabilen bir kırık cam efektini çıkarır. Ön camlar farklı görünebilir.",
         "setting.glass_guard.label": "RTX 50'de kırık cam",
+        "setting.traced_light.about": "usual: oyunun kayıtlı ışığı. real: gerçek yüzeyler ve lambalar. max: önceki kareler de yardım eder, 0,5 GB'a kadar fazla bellek.",
+        "setting.traced_light.label": "Path Tracing Full ışığı",
         "setting.rr_water.about": "Ray Reconstruction'a su yüzeyinin yerini söyler, yansımalar netleşir. Yalnızca Ray Reconstruction ile.",
         "setting.rr_water.label": "Ray Reconstruction'da su",
         "setting.leaf_shadows.about": "Güneşin ışın izlemeli yaprak gölgeleri PS5 Pro'daki gibi.",

@@ -49,7 +49,7 @@ pub fn set_pt_radiance_cache_enabled(enabled: bool) {
 }
 
 pub fn pt_radiance_cache_enabled() -> bool {
-    switch_state() & 1 != 0
+    switch_state() & 1 != 0 || super::switches::light() == 2
 }
 
 pub(super) fn switch_state() -> u64 {

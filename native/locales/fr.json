@@ -2061,6 +2061,8 @@
         "setting.reflex_within.label": "Reflex au sein d'une image",
         "setting.glass_guard.about": "Retire un effet de verre brisé qui peut bloquer les cartes RTX 50. Les pare-brise peuvent changer d'aspect.",
         "setting.glass_guard.label": "Verre brisé sur RTX 50",
+        "setting.traced_light.about": "usual : lumière stockée par le jeu. real : vraies surfaces et lampes. max : les images précédentes aident aussi, jusqu'à 0,5 Go de plus.",
+        "setting.traced_light.label": "Lumière du Path Tracing Full",
         "setting.rr_water.about": "Indique à Ray Reconstruction où est la surface de l'eau, pour des reflets plus nets. Seulement avec Ray Reconstruction.",
         "setting.rr_water.label": "Eau dans Ray Reconstruction",
         "setting.leaf_shadows.about": "Les ombres du soleil par lancer de rayons sur les feuilles, comme sur PS5 Pro.",
