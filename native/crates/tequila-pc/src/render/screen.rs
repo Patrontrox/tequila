@@ -710,7 +710,7 @@ impl State {
         let paced = self.generated.on() || chain.intel.is_some() || makes;
         let most = queued::asked().filter(|_| marked == 0 && !paced && chain.streamline.is_none() && !super::antilag::active());
         let out = Out { loose: dlss && chain.streamline.is_some() && through::unsynced(), most, ..chain.out() };
-        tickhold::synced_to(if makes || chain.intel.is_some() || out.loose { None } else { refresh::waited(chain.window) });
+        tickhold::synced_to(if chain.intel.is_some() || out.loose { None } else { refresh::waited(chain.window) });
         match most {
             Some(most) => self.queued.waits(&self.air, most, self.air.last[whose as usize], whose),
             None => self.queued.rests(),

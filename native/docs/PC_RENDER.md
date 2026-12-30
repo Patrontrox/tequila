@@ -1054,8 +1054,9 @@ long each time. On a loading screen or in the front end that says nothing of the
 better, and the ticks were always the driver's. Now both take turns in play, 200 frames each and in pairs, so that a scene that slowly changes speaks for nobody. After
 three to eight comparisons of four turns (one to three minutes at 35 frames a second) the hold keeps the ticks if the engine's frames came at least 2 % faster with it, by more than chance, and were not done
 over 8 % later after their tick. Otherwise, and where presents stand or the rate halves, they stay the driver's. The log has the answer (`Reflex with 3 pictures to a
-frame: ...`), which is looked at again after 20,000 frames, then twice as many. Menus, loading screens, a frame limit that holds, V-Sync and an unlocker's
-pictures are left out. It has been tried by its tests only, not yet in the game. `LARP_PC_REFLEX_MFG`: `driver` as before, `hold` without the trial.
+frame: ...`), which is looked at again after 20,000 frames, then twice as many. Menus, loading screens, a frame limit that holds and an unlocker's
+pictures are left out, and so is V-Sync where the pictures, the generated ones counted, take more than 80 % of the screen's refreshes (90 % once it runs; `LARP_TICK_HOLD_VSYNC=0`: V-Sync
+always). In the game it got as far as one comparison (RTX 5070 Ti, 6x, V-Sync off): -6.4 % time per frame, +13.2 % from the tick to the end; then presents stood and the driver kept the ticks. `LARP_PC_REFLEX_MFG`: `driver` as before, `hold` without the trial.
 
 When another application holds the old window buffers during a queue or frame generation change, `screen.rs` retires them after the queues settle.
 A resize gives overlays a chance to release their references. If DXGI still cannot attach a new chain to the window, `screen_over.rs` presents the
