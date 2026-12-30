@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Experimental channel of Patrontrox/tequila
+- **Two update channels in the launcher:** "Experimental channel" under Game (on by default) offers the test builds of `Patrontrox/tequila` and every official release. Off is the stable channel: official releases of `recompdev/tequila` alone, also the way back from a test build to the latest release. An official package brings its engine and leaves this launcher, so the switch stays.
+- **Textures decode faster with AVX-512 (classic and native):** on processors with AVX-512 (Ryzen 7000 and 9000, Xeon) packed textures go through a decoder that works on 16 streams at once. On a Xeon it took 14 to 26% less time than `fast-bcpack` 0.2.1, depending on the format. Other processors keep `fast-bcpack`. `LARP_BCPACK_STREAM=0` turns it off.
+- **Shorter line of frames without Reflex (native version, opt-in):** `LARP_PRESENTS_AHEAD=1` to `3` limits how many pictures wait for the card on AMD and Intel cards, or with Reflex off. It stands back for Reflex, Anti-Lag 2 and Frame Generation.
+
 ### Fixes
 - **DualSense over Bluetooth (classic and native):** the haptics thread sleeps for more of the time between two reports, and all of it while feedback is off. It kept about 7% of one processor core busy with waiting, now about 1%. `LARP_DS_BT_WAIT_OPT=0` brings the old wait back.
 - **Ray Reconstruction (classic and native):** it gathers its picture over at least 32 jitter positions, also at Quality, Ultra Quality and Native / DLAA (8 to 18 before), and is no longer made with auto exposure. DLSS Super Resolution is as before. (From Darner #1229.)
