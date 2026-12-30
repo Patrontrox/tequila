@@ -111,7 +111,7 @@ export interface LaunchOptions {
   fgCamera: string
   /** The cap on all frames shown, generated ones too: `off`, `auto` (just below the screen's refresh) or a rate. */
   frameCap: string
-  /** Updates may also be the pre-release builds of Ememas07/tequila. On by default. */
+  /** The experimental channel: updates may also be the test builds of Patrontrox/tequila. On by default. */
   allowDevUpdates: boolean
 }
 

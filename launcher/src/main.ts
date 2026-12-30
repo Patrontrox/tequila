@@ -218,7 +218,7 @@ let runtimeLoading = false
 let runtimeProgress: RuntimeProgress | undefined
 let updateInfo: UpdateInfo | undefined
 let updateChecking = false
-/** "Allow dev updates" was switched during a check: its answer is dropped, and asked for again. */
+/** "Experimental channel" was switched during a check: its answer is dropped, and asked for again. */
 let updateOutdated = false
 let updateInstalling = false
 let updateProgress: UpdateProgress | undefined
@@ -6442,9 +6442,9 @@ async function checkForUpdates(manual: boolean): Promise<void> {
   updateChecking = true
   drawUpdateUi()
   try {
-    // (The check reads "Allow dev updates" from the saved file.)
+    // (The check reads "Experimental channel" from the saved file.)
     await configQueue
-    const info = await invoke<UpdateInfo>('check_update')
+    const info = await invoke<UpdateInfo>('check_update', { larpExe: config.paths.larpExe })
     if (updateOutdated) return
     updateInfo = info
     if (info.updateAvailable) {

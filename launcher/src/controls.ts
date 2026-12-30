@@ -492,8 +492,8 @@ export const launchFields: LaunchFieldMeta[] = [
   },
   {
     key: 'allowDevUpdates',
-    label: 'Allow dev updates',
-    description: 'On by default. Also offers pre-release and release-candidate test builds from Ememas07/tequila, which can be less stable. Official releases from recompdev/tequila always come first.',
+    label: 'Experimental channel',
+    description: 'On: test builds with the newest improvements, which can be less stable, and every official release. Off, the stable channel: official Tequila releases alone. Going back to stable offers the latest official release, even if it is older.',
     control: 'toggle',
   },
   {
@@ -1004,6 +1004,7 @@ export const soundTabFields: string[] = [
 /** Game & everyday paths tab (launch preference + core user directories). */
 export const gameTabLaunchFields: string[] = [
   'engine',
+  'allowDevUpdates',
   'skipIntro',
   'skip_intro',
   'fastStartup',
@@ -1012,7 +1013,6 @@ export const gameTabLaunchFields: string[] = [
   'pause_idle',
   'screenshot_folder',
   'weatherFix',
-  'allowDevUpdates',
 ]
 export const gameTabPathKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'bindings']
 
