@@ -253,6 +253,23 @@ pub(crate) fn frame_with_raw(down: Keys, keep: Keep, reserved: Keys) -> (Keys, K
     (raw, held)
 }
 
+/// Keys that a panel beside the running game has now.
+static PANELS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+
+/// These keys do nothing in the game until it is said again: a small panel of ours has them while the game goes on. (None: all are the game's.)
+pub fn keep_from_game(keys: &[u8]) {
+    let mut all = Keys::default();
+    keys.iter().for_each(|&vk| all.insert(vk));
+    for (word, bits) in PANELS.iter().zip(all.0) {
+        word.store(bits, Relaxed);
+    }
+}
+
+/// The keys of [`keep_from_game`].
+pub(crate) fn of_panels() -> Keys {
+    Keys(std::array::from_fn(|i| PANELS[i].load(Relaxed)))
+}
+
 /// What the frame being made was given.
 pub(crate) fn held() -> Keys {
     Keys(std::array::from_fn(|i| HELD[i].load(Relaxed)))

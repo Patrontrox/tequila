@@ -33,6 +33,7 @@ const LOCAL_LAUNCH: &[&str] = &[
     "viceCityPack",
     "mfgUnlocker",
     "xemfgStandalone",
+    "fgBeforeXemfg",
     "dlssInt8FgEngine",
     "allowDevUpdates",
     "debugVars",

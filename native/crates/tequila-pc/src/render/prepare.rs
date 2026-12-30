@@ -35,7 +35,9 @@ use windows::Win32::System::Threading::{
     BELOW_NORMAL_PRIORITY_CLASS, GetCurrentThread, NORMAL_PRIORITY_CLASS, OpenProcess, PROCESS_SYNCHRONIZE, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, WaitForSingleObject,
 };
 
-use super::ahead::{OFTEN, Wanted, in_order, often};
+use super::ahead::{OFTEN, Wanted, often};
+#[cfg(test)]
+use super::ahead::in_order;
 use super::broken::{self, InHand};
 use super::compiled::{self, NAMELESS, Name};
 use super::desc::{Pipeline, Stage};
@@ -508,7 +510,7 @@ pub(super) fn before_play(device: &ID3D12Device, places: &Places) -> (Came, bool
     let seconds = seconds();
     // (Before what it goes by is put together: programs that crashed in an earlier run have others in their place, which may not be compiled yet.)
     theirs::crashed_on(&broken::Broken::open(&folder, &head));
-    let mut ready = Ready::new(&folder, &program, &goes_by(&head, &seconds), &depends(places));
+    let mut ready = Ready::new(&folder, &program, &goes_by(&head, &seconds, super::list_bias::on(device)), &depends(places));
     if super::dlss_inputs::says(WARM) {
         ready = ready.choices(&seconds, head);
     }
@@ -667,7 +669,7 @@ pub(super) fn has_rest(came: Came) -> bool {
 }
 
 /// Goes on with what the step before play left, until nothing is missing or the game ends: behind the game's own threads, and only while nobody wants a
-/// pipeline of the renderer's. `drawn`: what goes first ([`in_order`]). Nothing of it stays in memory: a draw has it from disk in no time.
+/// pipeline of the renderer's. `drawn`: what goes first ([`super::ahead::in_order`]). Nothing of it stays in memory: a draw has it from disk in no time.
 pub(super) fn beside_play(device: &ID3D12Device, places: &Places, pack: &Pack, pipelines: &Pipelines, mut drawn: Vec<Wanted>) {
     let (Some(threads), Some(folder)) = (rest_threads(), folder(places)) else { return };
     // (What this start still compiles is what it needs first.)
@@ -747,11 +749,13 @@ fn named_in(seconds: &str) -> impl Iterator<Item = Wanted> {
 
 /// What of this program and the player's choices a preparation goes by, besides the files ([`depends`]). A new version of Tequila has other programs of
 /// its own and other lists: without those here it would take the last one's preparation for whole, and compile them in the middle of play.
-fn goes_by(head: &[u8], seconds: &str) -> Vec<u8> {
+/// `list_bias`: shadows are kept without their depth bias, under other names ([`super::list_bias`]).
+fn goes_by(head: &[u8], seconds: &str, list_bias: bool) -> Vec<u8> {
     let (ours, renewed) = (super::pack::ours().to_le_bytes(), super::renewed::named().to_le_bytes());
     // (Pipelines with other samplers have other names. Without the choice nothing is added: that preparation is whole already.)
     let aniso: &[u8] = if super::samplers::programs_finer() { b"static aniso 16" } else { b"" };
-    [head, OFTEN, created::MET, &ours, &renewed, seconds.as_bytes(), theirs::named().as_bytes(), aniso].concat()
+    let bias: &[u8] = if list_bias { b"list bias 1" } else { b"" };
+    [head, OFTEN, created::MET, &ours, &renewed, seconds.as_bytes(), theirs::named().as_bytes(), aniso, bias].concat()
 }
 
 /// What was met on other drives ([`created::met`]) and this pack has the programs of.
@@ -1195,18 +1199,20 @@ fn all(
     // (Behind this PC's own. What fades elsewhere has its form for that compiled here, too.)
     let others = often(OFTEN, &listed, &drawn);
     let fast = when == When::Before && fast();
+    let scan = super::ahead::StateScan::for_device(pipelines);
     let wanted = if fast {
         let mut drawn = drawn;
         drawn.extend(others);
-        super::ahead::in_order_fast(listed, drawn)
+        super::ahead::in_order_fast(listed, drawn, scan)
     } else {
-        in_order(listed, [drawn, others].concat())
+        super::ahead::in_order_for(listed, [drawn, others].concat(), scan)
     };
     let many = wanted.len();
     let failed = Mutex::new(Vec::<String>::new());
     let (suspected, never) = (Mutex::new(HashMap::<usize, usize>::new()), AtomicUsize::new(0));
     let mut looks = |n: usize| look(Far { looked: n as u32, ..Far::default() });
     let mut checked = Vec::new();
+    let alike = AtomicUsize::new(0);
     let (looked, missing) = if fast && pack.stable() {
         // One slot per description. No global push lock or sort, and no second
         // lookup of the name, driver cache, bindings or selected shader pair.
@@ -1218,18 +1224,20 @@ fn all(
         })?;
         drop(scan);
         let mut missing = Vec::new();
-        let mut drawn_names = HashSet::new();
+        let (mut drawn_names, mut listed_names) = (HashSet::new(), HashSet::new());
         for (i, slot) in slots.into_iter().enumerate() {
             match slot.into_inner() {
                 Some(Ok(Some(job))) if job.missing == Missing::Never => {
                     never.fetch_add(1, Relaxed);
                 }
+                // (Of those that differ in their depth bias alone one is enough.)
+                Some(Ok(Some(job))) if pipelines.listed(&wanted[i].1.0) && !listed_names.insert(job.name) => drop(alike.fetch_add(1, Relaxed)),
                 Some(Ok(Some(job))) => {
                     missing.push((i, job.missing));
                     if let Some(&at) = suspects.get(&job.name) {
                         lock(&suspected).insert(i, at);
                     }
-                    // in_order deduplicates all but the explicit drawn list.
+                    // The description scan keeps duplicates in the explicit drawn list.
                     // If an extra compute form was already drawn, retain the
                     // ordinary late check for that second request only.
                     let unique = wanted[i].0 != 0 || drawn_names.insert(job.name);
@@ -1244,11 +1252,13 @@ fn all(
         (looked, missing)
     } else {
         let missing = Mutex::new(Vec::<(usize, Missing)>::new());
+        let listed = Mutex::new(HashSet::<Name>::new());
         let looked = batch(many, threads, when, None, &mut looks, &|i| {
             when.begins(pipelines);
             match pipelines.missing(&wanted[i].1.0, wanted[i].1.1) {
                 Ok((Missing::Nothing, _)) => {}
                 Ok((Missing::Never, _)) => drop(never.fetch_add(1, Relaxed)),
+                Ok((_, name)) if pipelines.listed(&wanted[i].1.0) && !lock(&listed).insert(name) => drop(alike.fetch_add(1, Relaxed)),
                 Ok((what, name)) => {
                     lock(&missing).push((i, what));
                     if let Some(&at) = suspects.get(&name) {
@@ -1262,7 +1272,7 @@ fn all(
         missing.sort_unstable_by_key(|(i, _)| *i);
         (looked, missing)
     };
-    let never = never.into_inner();
+    let (never, many) = (never.into_inner(), many - alike.into_inner());
     let there = many - missing.len() - lock(&failed).len() - never;
     let suspected = suspected.into_inner().unwrap_or_else(PoisonError::into_inner);
     if let Some(hand) = hand.filter(|_| looked) {
@@ -1407,7 +1417,7 @@ pub(super) fn alone(pack: &Pack) -> Vec<Pipeline> {
     pack.programs().filter(|(_, stage)| *stage == Stage::Compute).map(|(hash, _)| Pipeline::compute(hash, 0)).collect()
 }
 
-/// The order to compile `missing` in (places in `wanted`: [`in_order`]), each with what it costs.
+/// The order to compile `missing` in (places in `wanted`: [`super::ahead::in_order`]), each with what it costs.
 ///
 /// When the driver has just had the programs of a pipeline it is through with it in no time; but two threads with the same programs at the same time do
 /// all of it twice. So of what is wanted alike, one with each pair of programs goes first, and of these the largest: the game would stand still for

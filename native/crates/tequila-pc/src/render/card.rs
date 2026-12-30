@@ -19,6 +19,8 @@ use crate::d3d::err;
 use cvv::probe::{cards, check, in_turn, listed, name_of, named};
 pub(super) use cvv::probe::{ADAPTER_LUID, luid};
 
+#[path = "astray.rs"]
+mod astray;
 #[path = "governor.rs"]
 pub(super) mod governor;
 #[path = "residency.rs"]
@@ -199,6 +201,9 @@ pub(super) fn invalidate_look_cache() {
 pub(super) fn look() {
     static CACHE: OnceLock<bool> = OnceLock::new();
     let cache = *CACHE.get_or_init(|| super::dlss_inputs::says("LARP_PC_CARD_POLL_CACHE"));
+    if cache && super::budget_news::came(adapter) {
+        invalidate_look_cache();
+    }
     // Apply changes to the player's limit and run the pressure and RR policies every frame, even on a cache hit.
     let now = Instant::now();
     let memory = LOOK_CACHE.poll(now, cache, || memory_of(DXGI_MEMORY_SEGMENT_GROUP_LOCAL)).map(limited);
@@ -223,6 +228,7 @@ pub(super) fn look() {
     let [used, room] = memory.filter(|_| !refused).unwrap_or_default();
     SEEN[0].store(used, Relaxed);
     SEEN[1].store(room, Relaxed);
+    super::vram_tune_eh::frame([used, room], fg, short || early);
     super::rr::has_room(memory.map_or(0, |[_, room]| room), short);
 }
 
@@ -276,7 +282,7 @@ pub(super) const KEPT: Duration = Duration::from_secs(5);
 /// Whether memory nothing has been in since then goes back to the card. (By the clock and not by frames alone: those are longest when there is not
 /// enough memory.)
 pub(super) fn is_done_with(since: Instant) -> bool {
-    short() || TRIM_EARLY.load(Relaxed) || governor::urgent() || since.elapsed() >= KEPT
+    short() || TRIM_EARLY.load(Relaxed) || governor::urgent() || since.elapsed() >= KEPT || super::vram_tune_eh::cold(since)
 }
 
 /// This memory of the card's is to stay there when there is not enough for everybody. Windows puts away what counts least, and what it put away lies
@@ -291,15 +297,24 @@ pub(super) fn stays(device: &ID3D12Device, heap: &ID3D12Heap, above: bool) {
 /// DXGI local usage, the effective budget, and DXGI non-local usage. The last
 /// includes intentional allocations and is not a count of demoted local heaps.
 pub(super) fn memory() -> Option<[u64; 3]> {
-    let ([used, room], [beside, _]) = (memory_used()?, memory_of(DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL)?);
+    let ([used, room], [beside, _]) = (memory_used()?, shared_memory()?);
     Some([used, room, beside])
+}
+
+/// Reuse the existing panel, counter and log queries. Neither the frame nor an
+/// empty heap needs an extra call to the driver to check the shared budget.
+fn shared_memory() -> Option<[u64; 2]> {
+    let shared = memory_of(DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL);
+    super::vram_tune_eh::shared(shared);
+    shared
 }
 
 /// What Windows gives this process and what it has, of the card's own memory and of the PC's beside it. (Its own word: what the player says of
 /// it, and what a card of 6 GB counts as, [`super::limit`], is a wish of ours, and no lack of memory.)
 pub(super) fn groups() -> Option<[[u64; 2]; 2]> {
-    let of = |kind| memory_of(kind).map(|[used, room]| [room, used]);
-    Some([of(DXGI_MEMORY_SEGMENT_GROUP_LOCAL)?, of(DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL)?])
+    let [used, room] = memory_of(DXGI_MEMORY_SEGMENT_GROUP_LOCAL)?;
+    let [beside, shared] = shared_memory()?;
+    Some([[room, used], [shared, beside]])
 }
 
 /// A fresh DXGI diagnostic sample: usage and raw budget for LOCAL and NON_LOCAL, independently.
@@ -318,21 +333,15 @@ pub(super) fn shares_memory(uma: bool, groups: Option<[[u64; 2]; 2]>) -> bool {
     uma || groups.is_some_and(|[_, [non_local_room, _]]| non_local_room == 0)
 }
 
+pub(super) fn device_uma(card: &Card) -> Option<bool> {
+    let mut arch = D3D12_FEATURE_DATA_ARCHITECTURE1::default();
+    // SAFETY: a plain query for node 0 into a structure of the size given.
+    unsafe { card.device.CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE1, (&raw mut arch).cast(), size_of_val(&arch) as u32) }.ok()?;
+    Some(arch.UMA.as_bool())
+}
+
 pub(super) fn is_uma() -> bool {
-    let uma = get().is_some_and(|card| {
-        let mut arch = D3D12_FEATURE_DATA_ARCHITECTURE1::default();
-        // SAFETY: a plain query for node 0 into a structure of the size given.
-        unsafe {
-            card.device.CheckFeatureSupport(
-                D3D12_FEATURE_ARCHITECTURE1,
-                (&raw mut arch).cast(),
-                size_of_val(&arch) as u32,
-            )
-        }
-        .is_ok()
-            && arch.UMA.as_bool()
-    });
-    shares_memory(uma, groups())
+    shares_memory(get().and_then(device_uma).unwrap_or(false), groups())
 }
 
 /// The same in a few words, for the log.
@@ -361,8 +370,8 @@ fn state(gone: Option<windows::core::Error>, memory: impl FnOnce() -> Option<[u6
     memory().map_or("the card does not say what memory it has".into(), |[used, room]| format!("the card's device is there and has {} of {} MiB", used >> 20, room >> 20))
 }
 
-/// What this process has of one kind of memory, and what Windows gives it.
-fn memory_of(kind: DXGI_MEMORY_SEGMENT_GROUP) -> Option<[u64; 2]> {
+/// The card as Windows knows it, once there is one.
+fn adapter() -> Option<&'static IDXGIAdapter3> {
     static ADAPTER: OnceLock<Option<IDXGIAdapter3>> = OnceLock::new();
     let device = &get()?.device;
     // SAFETY: plain creations and questions.
@@ -370,9 +379,14 @@ fn memory_of(kind: DXGI_MEMORY_SEGMENT_GROUP) -> Option<[u64; 2]> {
         let factory: IDXGIFactory4 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
         factory.EnumAdapterByLuid(device.GetAdapterLuid()).ok()
     });
+    adapter.as_ref()
+}
+
+/// What this process has of one kind of memory, and what Windows gives it.
+fn memory_of(kind: DXGI_MEMORY_SEGMENT_GROUP) -> Option<[u64; 2]> {
     let mut said = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
-    // SAFETY: as above.
-    unsafe { adapter.as_ref()?.QueryVideoMemoryInfo(0, kind, &mut said) }.ok()?;
+    // SAFETY: a plain question.
+    unsafe { adapter()?.QueryVideoMemoryInfo(0, kind, &mut said) }.ok()?;
     Some([said.CurrentUsage, said.Budget])
 }
 
@@ -676,6 +690,28 @@ mod tests {
         assert_eq!(second, Some([2, 8]));
         assert_eq!(cache.poll(now, true, || Some([3, 8])), Some([3, 8]));
         assert_eq!(cache.poll(now, true, || panic!("already refreshed")), Some([3, 8]));
+    }
+
+    /// Another program takes 3 GiB a moment after a frame has asked. With the news the next frame knows; without, the one 50 ms later does.
+    #[test]
+    fn news_of_the_room_reaches_the_next_frame_and_costs_one_question() {
+        let start = Instant::now();
+        let run = |news: bool| {
+            let (cache, mut asked, mut knew) = (LookCache::default(), 0, None);
+            for ms in (0..100u64).step_by(10) {
+                if news && ms == 10 {
+                    cache.invalidate();
+                }
+                let room = if ms == 0 { 8 } else { 5 };
+                let said = cache.poll(start + Duration::from_millis(ms), true, || { asked += 1; Some([4, room]) });
+                if said == Some([4, 5]) {
+                    knew.get_or_insert(ms);
+                }
+            }
+            (knew, asked)
+        };
+        assert_eq!(run(true), (Some(10), 3)); // at 0, 10 and 60 ms
+        assert_eq!(run(false), (Some(50), 2)); // at 0 and 50 ms
     }
 
     #[test]

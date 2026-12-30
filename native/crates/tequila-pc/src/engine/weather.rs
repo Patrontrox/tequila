@@ -2078,13 +2078,14 @@ fn smooth() -> bool {
     *ON.get_or_init(|| parse_enabled(std::env::var("LARP_WEATHER_SMOOTH").ok().as_deref()))
 }
 
-/// Atomically places the 1 byte patch + 10 detours; if ANY site fails to patch
+/// Atomically places the three-byte patch and ten detours. If any site fails to patch
 /// or detour, rolls back every previously placed site and clears its original
 /// trampoline pointer so the title is never left half-patched (review fix on
 /// LarpCity PR #3715).
 fn install_all_atomic<FPatch, FDetour, FRestore>(
     w: Weather,
     base: usize,
+    installed: &OnceLock<At>,
     detours: &[(&str, Function, usize, &AtomicUsize); 10],
     mut apply_patch: FPatch,
     mut apply_detour: FDetour,
@@ -2114,6 +2115,8 @@ where
         placed_detours.push((base + f.rva, f.entry, original));
     }
 
+    // Publish the installation only after all eleven sites have succeeded.
+    let _ = installed.set(At { w, base });
     Ok(1 + placed_detours.len())
 }
 
@@ -2128,6 +2131,23 @@ unsafe fn restore_code_bytes(target: usize, orig: &[u8]) {
             tracing::error!("weather: rollback at {target:#x} failed: {e}");
         }
     }
+}
+
+/// The original bytes at the patch and all ten detours, in installation order.
+pub(super) fn expected_sites(w: &Weather) -> [(&'static str, usize, &'static [u8]); 11] {
+    [
+        ("overtime_persist_patch", w.overtime_persist_patch.rva, w.overtime_persist_patch.old),
+        ("clear_weather_persist", w.clear_weather_persist.rva, w.clear_weather_persist.entry),
+        ("reset_weather_overrides", w.reset_weather_overrides.rva, w.reset_weather_overrides.entry),
+        ("find_weather_in_season", w.find_weather_in_season.rva, w.find_weather_in_season.entry),
+        ("handoff_to_dynamic", w.handoff_to_dynamic.rva, w.handoff_to_dynamic.entry),
+        ("eval_offset_hours", w.eval_offset_hours.rva, w.eval_offset_hours.entry),
+        ("get_prev_day_pattern", w.get_prev_day_pattern.rva, w.get_prev_day_pattern.entry),
+        ("update_dynamic", w.update_dynamic.rva, w.update_dynamic.entry),
+        ("update_overtime", w.update_overtime.rva, w.update_overtime.entry),
+        ("weather_clock_save", w.weather_clock_save.rva, w.weather_clock_save.entry),
+        ("weather_clock_load", w.weather_clock_load.rva, w.weather_clock_load.entry),
+    ]
 }
 
 /// Installs the dynamic weather and season fixes in the mapped image at `base`
@@ -2148,20 +2168,7 @@ pub(super) fn install(base: usize) {
     // that arm state (the season sync, whose `PENDING_SEASON_SYNC` starts set,
     // and the watchdog) would then drive a schedule the missing site was
     // supposed to feed.
-    let expected: [(&str, usize, &[u8]); 11] = [
-        ("overtime_persist_patch", w.overtime_persist_patch.rva, w.overtime_persist_patch.old),
-        ("clear_weather_persist", w.clear_weather_persist.rva, w.clear_weather_persist.entry),
-        ("reset_weather_overrides", w.reset_weather_overrides.rva, w.reset_weather_overrides.entry),
-        ("find_weather_in_season", w.find_weather_in_season.rva, w.find_weather_in_season.entry),
-        ("handoff_to_dynamic", w.handoff_to_dynamic.rva, w.handoff_to_dynamic.entry),
-        ("eval_offset_hours", w.eval_offset_hours.rva, w.eval_offset_hours.entry),
-        ("get_prev_day_pattern", w.get_prev_day_pattern.rva, w.get_prev_day_pattern.entry),
-        ("update_dynamic", w.update_dynamic.rva, w.update_dynamic.entry),
-        ("update_overtime", w.update_overtime.rva, w.update_overtime.entry),
-        ("weather_clock_save", w.weather_clock_save.rva, w.weather_clock_save.entry),
-        ("weather_clock_load", w.weather_clock_load.rva, w.weather_clock_load.entry),
-    ];
-    for (name, rva, want) in expected {
+    for (name, rva, want) in expected_sites(&w) {
         // SAFETY: the table is for this exact image (its BLAKE3 hash), mapped
         // at `base`, and no title code runs yet.
         let got = unsafe { core::slice::from_raw_parts((base + rva) as *const u8, want.len()) };
@@ -2240,6 +2247,7 @@ pub(super) fn install(base: usize) {
     match install_all_atomic(
         w,
         base,
+        &AT,
         &detours,
         // SAFETY: all 11 sites were verified above before any title thread runs.
         |addr, old, new| unsafe { larp_loader::patch(addr, old, new) }.map_err(|e| e.to_string()),
@@ -2249,8 +2257,6 @@ pub(super) fn install(base: usize) {
         |addr, orig| unsafe { restore_code_bytes(addr, orig) },
     ) {
         Ok(placed) => {
-            // Publish `AT` ONLY after all 11 hooks succeed atomically.
-            let _ = AT.set(At { w, base });
             tracing::info!("weather: dynamic weather & season fixes installed ({placed}/11 hooks)");
         }
         Err(why) => {
@@ -2262,8 +2268,8 @@ pub(super) fn install(base: usize) {
 #[cfg(test)]
 mod tests {
     use super::{
-        AT, AtomicUsize, CLOCK_RUNNING_WINDOW, Duration, FREEROAM_TIMEOUT_SEC, HeldType, Hold, HoldWatch, IDLE_SCRIPT_SEC, Instant, KINDS,
-        MAX_SUBSEASONS, MAX_WEATHER_TYPES, Note, Ordering, POST_MISSION_GRACE_SEC, POST_SAVE_GRACE_SEC,
+        AtomicUsize, CLOCK_RUNNING_WINDOW, Duration, FREEROAM_TIMEOUT_SEC, HeldType, Hold, HoldWatch, IDLE_SCRIPT_SEC, Instant, KINDS,
+        MAX_SUBSEASONS, MAX_WEATHER_TYPES, Note, OnceLock, Ordering, POST_MISSION_GRACE_SEC, POST_SAVE_GRACE_SEC,
         RuntimeSeasonMap, SET_AGAIN_WINDOW, STANDS_STILL_SEC, STORY_AFTER_MISSION_SEC, STORY_SEC, WatchdogState, WeatherLog, held_by,
         hhmm, install_all_atomic, is_everyday, left_out, overtime_will_complete, parse_enabled, record_kind,
         should_fallback_unmapped_handoff, should_preserve_overtime_as_persist, should_reset_overrides_run,
@@ -3071,9 +3077,12 @@ mod tests {
         let patched: std::cell::RefCell<std::collections::BTreeMap<usize, Vec<u8>>> =
             std::cell::RefCell::new(std::collections::BTreeMap::new());
         let mut detour_calls = 0usize;
+        // The retail program test can already have installed the real hooks in this process.
+        let installed = OnceLock::new();
         let result = install_all_atomic(
             w,
             0x1000_0000,
+            &installed,
             &detours,
             |addr, _old, new| {
                 patched.borrow_mut().insert(addr, new.to_vec());
@@ -3094,7 +3103,7 @@ mod tests {
         );
 
         assert!(result.is_err(), "injected failure must fail installation");
-        assert!(AT.get().is_none(), "AT must stay unset on failed install");
+        assert!(installed.get().is_none(), "AT must stay unset on failed install");
         let patched = patched.borrow();
         // Byte patch and detours #1..#3 must all have been restored to original bytes.
         assert_eq!(patched.get(&(0x1000_0000 + w.overtime_persist_patch.rva)).map(Vec::as_slice), Some(w.overtime_persist_patch.old));

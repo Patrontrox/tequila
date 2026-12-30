@@ -35,6 +35,7 @@ use super::views::Mapped;
 use crate::d3d::err;
 use crate::title::get;
 
+pub(super) mod bvh_mem_eh;
 mod numbers;
 mod prebuild;
 pub(super) use prebuild::{MAX_GEOMETRIES, Prebuild};
@@ -102,11 +103,11 @@ const UNKEPT: u32 = NOWHERE - 1;
 
 /// Kinds of structures, as the API numbers them: one of instances, one of geometry.
 pub(super) const TOP: u32 = 0;
-const BOTTOM: u32 = 1;
+pub(super) const BOTTOM: u32 = 1;
 pub(super) const ALLOW_UPDATE: u32 = 1;
 pub(super) const ALLOW_COMPACTION: u32 = 2;
-const FAST_TRACE: u32 = 4;
-const FAST_BUILD: u32 = 8;
+pub(super) const FAST_TRACE: u32 = 4;
+pub(super) const FAST_BUILD: u32 = 8;
 const PERFORM_UPDATE: u32 = 0x20;
 /// The flags a PC has. (The engine's others are the console's own.)
 const KNOWN: u32 = 0x3f;
@@ -115,9 +116,9 @@ const KNOWN: u32 = 0x3f;
 /// PC's two floats).
 const PACKED: u32 = 53;
 const SMALL: u32 = 16;
-const NUMBERS_16: u32 = 57;
+pub(super) const NUMBERS_16: u32 = 57;
 const NUMBERS_32: u32 = 42;
-const FLOATS_3: u32 = 6;
+pub(super) const FLOATS_3: u32 = 6;
 /// The bytes in front of positions in 8 bytes that say how to read them.
 pub(super) const SMALL_HEAD: u64 = 32;
 /// Words before a packed buffer's blocks, and the least it has behind them.
@@ -155,7 +156,6 @@ impl Inputs {
         Inputs { kind: BOTTOM, flags: FAST_TRACE, count: 0, layout: 0, at: 0 }
     }
 
-    #[cfg(test)]
     pub(super) fn new(kind: u32, flags: u32, count: u32, at: u64) -> Inputs {
         Inputs { kind, flags, count, layout: 0, at }
     }
@@ -390,6 +390,8 @@ struct Taken {
     len: u64,
     /// It lies in the stretch the engine deals out by itself.
     dealt: bool,
+    /// It lies among all others in place of a piece of the stretch that begins there ([`bvh_mem_eh`]), and goes with that at the latest.
+    instead: Option<u64>,
     built: Option<Built>,
     /// The lookup table publishes a geometry offset here (instances publish NOWHERE).
     geometry: bool,
@@ -704,7 +706,7 @@ pub(super) fn inputs(kind: u32, flags: u32, count: u32, instances: u64, descript
 }
 
 /// How much a structure takes, a build's own notes, and an update's.
-fn ask(device: &ID3D12Device5, inputs: &D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS) -> [u64; 3] {
+pub(super) fn ask(device: &ID3D12Device5, inputs: &D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS) -> [u64; 3] {
     let mut info = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO::default();
     // SAFETY: a description that lives for the call, and our own answer.
     unsafe { device.GetRaytracingAccelerationStructurePrebuildInfo(inputs, &mut info) };
@@ -990,7 +992,7 @@ impl Rays {
         let mut stretches = self.dealt.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(i) = stretches.iter().position(|s| s.0 == at) {
             let (at, bytes) = stretches.swap_remove(i);
-            let left: Vec<_> = self.taken().extract_if(|a, _| (at..at + bytes).contains(a)).collect();
+            let left: Vec<_> = self.taken().extract_if(|a, t| (at..at + bytes).contains(a) || t.instead == Some(at)).collect();
             left.iter().for_each(|(at, t)| self.leaves(*at, t, now));
             self.structures.leave_bare(at, bytes, now);
             return true;
@@ -1327,11 +1329,12 @@ impl Rays {
     pub(crate) fn line(&self) -> String {
         let c = &self.counts;
         let n = |v: &AtomicU64| v.load(Relaxed);
-        let (mut alive, mut pieces, mut built) = (0u64, 0u64, 0u64);
+        let (mut alive, mut pieces, mut instead, mut built) = (0u64, 0u64, 0u64, 0u64);
         self.inspect(|taken| {
             for t in taken.values() {
                 alive += 1;
                 pieces += if t.dealt { t.len } else { 0 };
+                instead += if t.instead.is_some() { t.len } else { 0 };
                 built += u64::from(t.built.is_some());
             }
         });
@@ -1342,7 +1345,7 @@ impl Rays {
              {} triangles kept; {} lists of builds beside the graphics queue with {} KiB copied for them, {} times in its order; {alive} there ({built} built), {} MiB in pieces of the engine's {} MiB, {} MiB in all with {} MiB of memory, triangles beside them {} of {} MiB; \
              {} sizes asked, {} taken, {} given back, {} without memory; {} times one was named before it was built; \
              build calls: {} compute context, {} graphics with async off, {} captured, {} without a compute queue, {} eligible for async{}; \
-             {} file builds with matching metadata, packed indices reused {} on builds and {} on refits",
+             {} file builds with matching metadata, packed indices reused {} on builds and {} on refits; {} MiB among all others in place of pieces",
             n(&c.built),
             n(&c.of_files),
             n(&c.anew),
@@ -1375,6 +1378,7 @@ impl Rays {
             n(&c.repeated_files),
             n(&c.indices_reused[0]),
             n(&c.indices_reused[1]),
+            instead >> 20,
         )
     }
 }

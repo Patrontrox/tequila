@@ -105,6 +105,8 @@ export interface LaunchOptions {
   mfgUnlocker: string
   /** The MFG Unlocker generates with Intel XeSS ("XeMFG standalone"). */
   xemfgStandalone: boolean
+  /** The 3× or 4× of Frame Generation that XeMFG holds at 2×, for the time after it. Empty: none. */
+  fgBeforeXemfg: string
   /** OptiScaler v10 + dlssg-to-xefg + Intel XeSS Multi-Frame Generation (2×–6×) for RTX 20/30. */
   optiscalerXefg: boolean
   /** Multiplier for OptiScaler + dlssg-to-xefg MFG (2..=6). */
@@ -390,6 +392,8 @@ export interface MfgStatus {
   path: string | null
   /** NVIDIA Streamline is there, without which a start does not use the file. */
   streamline: boolean
+  /** Intel's XeSS FG pair is installed and discoverable for XeMFG standalone. */
+  xessPair: boolean
 }
 
 export interface SetupCheck {

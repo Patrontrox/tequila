@@ -184,7 +184,7 @@ pub(super) fn copies_full() -> bool {
 /// Include physical headroom in burst checks and the tuned unused-mip reserve.
 /// Never cut the budget itself: LocalRoom and live effects also use it.
 pub(super) fn headroom(room: u64, fg: bool) -> u64 {
-    usual_headroom(room, fg).max(room.saturating_sub(governor::target()))
+    usual_headroom(room, fg).max(room.saturating_sub(governor::burst_target()))
 }
 
 fn usual_headroom(room: u64, fg: bool) -> u64 {
@@ -200,7 +200,7 @@ fn usual_headroom(room: u64, fg: bool) -> u64 {
 impl Pressure {
     /// Keep the worker's DXGI latch separate from the governor's hysteresis.
     pub(super) fn sample(room: u64, used: u64, was_short: bool, fg: bool) -> (Self, bool) {
-        Self::with_cache(room, used, was_short, fg, governor::target(), governor::tight())
+        Self::with_cache(room, used, was_short, fg, governor::cache_target(), governor::tight())
     }
 
     fn with_cache(room: u64, used: u64, was_short: bool, fg: bool, target: u64, tight: bool) -> (Self, bool) {
@@ -474,6 +474,21 @@ mod tests {
         let eight = 7400 * MIB;
         assert_eq!(Pressure::with_cache(eight, 5600 * MIB, false, false, 5500 * MIB, false), (Tight, false));
         assert_eq!(Pressure::with_cache(eight, 5600 * MIB, false, false, u64::MAX, false), (Small, false));
+    }
+
+    #[test]
+    fn frame_generation_does_not_make_the_burst_check_a_cache_limit() {
+        use Pressure::*;
+        const MIB: u64 = 1 << 20;
+        let room = 10_800 * MIB;
+        let target = room - 1024 * MIB;
+        for fg in [false, true] {
+            let sample = |used, tight| Pressure::with_cache(room, used, false, fg, target, tight).0;
+            assert_eq!(sample(room - 1354 * MIB, false), Normal);
+            assert_eq!(sample(target, false), Normal);
+            assert_eq!(sample(target + 1, false), Tight);
+            assert_eq!(sample(room - 1200 * MIB, true), Tight);
+        }
     }
 
     #[test]

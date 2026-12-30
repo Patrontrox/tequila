@@ -335,7 +335,7 @@ const PACKAGES: &[Package] = &[
     Package {
         id: "streamline",
         title: "NVIDIA Streamline 2.14.16",
-        detail: "Native DLSS frame generation and Reflex (RTX 40/50 native; RTX 20/30 with MFG-Unlocker).",
+        detail: "Native DLSS frame generation and Reflex; also required by the experimental OptiScaler XeFG route on AMD/Intel.",
         folder: "streamline",
         source: Source::Archive {
             url: "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip",
@@ -393,7 +393,7 @@ const PACKAGES: &[Package] = &[
     Package {
         id: "optiscaler",
         title: "OptiScaler v10.0.1-pre1 (nightly-20261229)",
-        detail: "Required bridge for dlssg-to-xefg Multi-Frame Generation (2×–6×) on GeForce RTX 20/30. Reuses the Intel XeSS runtime for libxess_fg.dll and libxell.dll.",
+        detail: "Required bridge for OptiScaler XeSS Multi-Frame Generation (2×–6×) on NVIDIA, AMD, and Intel GPUs. Reuses the Intel XeSS runtime for libxess_fg.dll and libxell.dll.",
         // Distinct from `<root>\OptiScaler` because Windows paths are case-insensitive.
         folder: "optiscaler-runtime",
         source: Source::Archive {
@@ -409,7 +409,7 @@ const PACKAGES: &[Package] = &[
     Package {
         id: "dlssg-to-xefg",
         title: "dlssg-to-xefg build-34",
-        detail: "Custom OptiScaler plugin translating DLSS Frame Generation to Intel XeSS Multi-Frame Generation (2×–6×) on RTX 20/30 (FakeMichau/dlssg-to-xefg).",
+        detail: "Custom OptiScaler plugin translating DLSS Frame Generation to Intel XeSS Multi-Frame Generation (2×–6×) across NVIDIA, AMD, and Intel GPUs (FakeMichau/dlssg-to-xefg).",
         folder: "dlssg-to-xefg",
         source: Source::Archive {
             url: "https://github.com/FakeMichau/dlssg-to-xefg/releases/download/build-34/dlssg-to-xefg-34.zip",

@@ -103,13 +103,16 @@ pub(crate) struct LimiterInfo {
 }
 
 impl LimiterInfo {
-    /// `None` unless `d` is a problem ([`Diagnosis::is_problem`]).
+    /// `None` unless `d` is a problem ([`Diagnosis::is_problem`]) or the
+    /// idle power saver, whose figures look like one.
     pub(crate) fn from_diagnosis(d: &Diagnosis) -> Option<Self> {
         let tag = match d {
             Diagnosis::VramFull { .. } => VRAM_FULL,
             Diagnosis::LowMemory { shared: true, .. } => "SHARED FULL",
             Diagnosis::LowMemory { shared: false, .. } => "LOW MEMORY",
             Diagnosis::CompilingShaders { .. } => "SHADERS",
+            // Nothing is wrong, but the figures look as if something were.
+            Diagnosis::IdleSaver { .. } => "IDLE SAVER",
             Diagnosis::Measuring
             | Diagnosis::FrameCap { .. }
             | Diagnosis::GpuBound { .. }
@@ -1364,6 +1367,7 @@ fn tag_title(tag: &str) -> DrawText {
         "SHARED FULL" => super::tr("perf.tag.shared_full", ""),
         "LOW MEMORY" => super::tr("perf.tag.low_memory", ""),
         "SHADERS" => super::tr("perf.tag.shaders", ""),
+        "IDLE SAVER" => super::tr("perf.tag.idle_saver", ""),
         _ => "",
     };
     if !translated.is_empty() {
@@ -1780,6 +1784,9 @@ impl PipelinePace {
     }
 }
 
+/// The longest time left that is shown, in seconds: a longer one is too uncertain to be of use.
+const LONGEST_ETA: f64 = 30.0 * 60.0;
+
 fn format_eta(seconds: f64) -> String {
     if !seconds.is_finite() || seconds <= 0.0 {
         return "<1s".to_owned();
@@ -1787,7 +1794,7 @@ fn format_eta(seconds: f64) -> String {
     let total = seconds.round() as u64;
     if total < 60 {
         format!("~{}s", total.max(1))
-    } else if total < 3600 {
+    } else {
         let mins = total / 60;
         let secs = total % 60;
         if secs == 0 {
@@ -1795,20 +1802,13 @@ fn format_eta(seconds: f64) -> String {
         } else {
             format!("~{mins}m {secs:02}s")
         }
-    } else {
-        let hours = total / 3600;
-        let mins = (total % 3600) / 60;
-        format!("~{hours}h {mins:02}m")
     }
 }
 
+/// The rate alone where more than [`LONGEST_ETA`] is left.
 fn format_pace(rate_per_sec: f64, eta_seconds: f64) -> String {
-    let eta = format_eta(eta_seconds);
-    if rate_per_sec >= 10.0 {
-        format!("{:.0}/s · {eta}", rate_per_sec)
-    } else {
-        format!("{:.1}/s · {eta}", rate_per_sec)
-    }
+    let rate = if rate_per_sec >= 10.0 { format!("{rate_per_sec:.0}/s") } else { format!("{rate_per_sec:.1}/s") };
+    if eta_seconds > LONGEST_ETA { rate } else { format!("{rate} · {}", format_eta(eta_seconds)) }
 }
 
 fn update_pipeline_pace(made: u64, total: u64) -> Option<String> {
@@ -2208,10 +2208,11 @@ pub(crate) mod tests {
             (Diagnosis::LowMemory { left: 1 << 30, shared: false }, Some("LOW MEMORY")),
             (Diagnosis::LowMemory { left: 0, shared: true }, Some("SHARED FULL")),
             (Diagnosis::CompilingShaders { left: 42 }, Some("SHADERS")),
+            (Diagnosis::IdleSaver { cap: 5 }, Some("IDLE SAVER")),
         ] {
             let info = LimiterInfo::from_diagnosis(&d);
             assert_eq!(info.as_ref().map(|i| i.tag), tag, "{d:?}");
-            assert_eq!(info.is_some(), d.is_problem(), "{d:?}");
+            assert_eq!(info.is_some(), d.is_problem() || matches!(d, Diagnosis::IdleSaver { .. }), "{d:?}");
             if let Some(info) = info {
                 assert_eq!(info.severity == LimiterSeverity::Danger, d.is_memory(), "{d:?}");
             }
@@ -2756,7 +2757,11 @@ pub(crate) mod tests {
         assert_eq!(format_eta(42.4), "~42s");
         assert_eq!(format_eta(120.0), "~2m");
         assert_eq!(format_eta(125.0), "~2m 05s");
-        assert_eq!(format_eta(3720.0), "~1h 02m");
+        // Up to 30 minutes the time is shown, and past that the rate alone.
+        assert_eq!(format_pace(12.0, 1799.0), "12/s · ~29m 59s");
+        assert_eq!(format_pace(12.0, 1800.0), "12/s · ~30m");
+        assert_eq!(format_pace(12.0, 1800.1), "12/s");
+        assert_eq!(format_pace(2.5, 5400.0), "2.5/s");
 
         let t0 = std::time::Instant::now();
         let mut pace = PipelinePace::new(100, 1000, t0);

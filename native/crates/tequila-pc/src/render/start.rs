@@ -286,6 +286,7 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     tracing::info!(prepared, check_ms = ms(checked - began), cache_ms = ms(opened - checked), pack_ms = ms(mapped - opened),
         pipelines_ms = ms(workers - mapped), memory_views_ms = ms(viewed - workers), device_renderer_ms = ms(viewed.elapsed()),
         "loading: renderer setup on startup thread");
+    super::rays_warm::start(&device, &r.rays);
     let thread = |name: String, f: Box<dyn FnOnce() + Send>| {
         std::thread::Builder::new().name(name).spawn(f).map(drop).map_err(|e| format!("PC renderer: a thread: {e}"))
     };

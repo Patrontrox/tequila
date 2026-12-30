@@ -156,6 +156,8 @@ static SPEAKER: AtomicBool = AtomicBool::new(false);
 static BT_SPEAKER: AtomicBool = AtomicBool::new(true);
 static PLAYING: AtomicBool = AtomicBool::new(false);
 static BT_SPEAKER_LIVE: AtomicBool = AtomicBool::new(false);
+/// The pad speaker's sounds go to a DualShock 4 ([`crate::ds4_audio`]).
+static DS4_LIVE: AtomicBool = AtomicBool::new(false);
 static PAD_GROUP: AtomicUsize = AtomicUsize::new(0);
 static PAD_ROUTE: AtomicU32 = AtomicU32::new(NO_GROUP);
 static PAD_MANAGER: AtomicUsize = AtomicUsize::new(0);
@@ -401,7 +403,7 @@ unsafe extern "system" fn output_step(group: usize) -> usize {
                 if ENABLED.load(Ordering::Acquire) && feedback.enabled() && crate::frame::pads_focused() {
                     take(group, feedback);
                 }
-            } else if SPEAKER.load(Ordering::Relaxed)
+            } else if (SPEAKER.load(Ordering::Relaxed) || DS4_LIVE.load(Ordering::Relaxed))
                 && group != 0
                 && PAD_GROUP.load(Ordering::Acquire) == group
             {
@@ -554,8 +556,8 @@ fn only_police_radio(text: Option<&str>) -> bool {
     text.is_some_and(|text| text.trim().eq_ignore_ascii_case("police"))
 }
 
-fn should_hook_pad_speaker(speaker_enabled: bool) -> bool {
-    speaker_enabled
+fn should_hook_pad_speaker(speaker_enabled: bool, ds4_audio: bool) -> bool {
+    speaker_enabled || ds4_audio
 }
 
 pub(super) fn speaker_live_for(bluetooth: bool) -> bool {
@@ -573,8 +575,9 @@ pub(super) fn speaker_live_for(bluetooth: bool) -> bool {
 
 pub(super) fn speaker_live() -> bool {
     ACTIVE.load(Ordering::Relaxed)
-        && (PLAYING.load(Ordering::Relaxed) || BT_SPEAKER_LIVE.load(Ordering::Relaxed))
-        && SPEAKER.load(Ordering::Relaxed)
+        && ((PLAYING.load(Ordering::Relaxed) || BT_SPEAKER_LIVE.load(Ordering::Relaxed))
+            && SPEAKER.load(Ordering::Relaxed)
+            || DS4_LIVE.load(Ordering::Relaxed))
         && PAD_GROUP.load(Ordering::Acquire) != 0
         && PAD_ROUTE.load(Ordering::Acquire) != NO_GROUP
 }
@@ -609,6 +612,12 @@ fn set_playing(playing: bool) {
 
 fn set_bt_speaker_live(live: bool) {
     if BT_SPEAKER_LIVE.swap(live, Ordering::AcqRel) != live {
+        refresh_route_six();
+    }
+}
+
+fn set_ds4_live(live: bool) {
+    if DS4_LIVE.swap(live, Ordering::AcqRel) != live {
         refresh_route_six();
     }
 }
@@ -1029,6 +1038,7 @@ pub(super) fn stop() {
     BLUETOOTH_STREAMING.store(false, Ordering::Release);
     set_playing(false);
     set_bt_speaker_live(false);
+    set_ds4_live(false);
     clear_rings();
     wake_player();
 }
@@ -1044,6 +1054,7 @@ pub(super) fn reset_for_test() {
     ACTIVE.store(false, Ordering::Release);
     BLUETOOTH_STREAMING.store(false, Ordering::Release);
     set_bt_speaker_live(false);
+    set_ds4_live(false);
 }
 
 fn ps5_feel_enabled(
@@ -1133,7 +1144,7 @@ pub(super) unsafe fn install(base: usize, size: usize) {
         tracing::warn!(%error, "haptics: none, the mixer's output step is not as expected");
         return;
     }
-    if should_hook_pad_speaker(speaker) {
+    if should_hook_pad_speaker(speaker, crate::ds4_audio::route().is_some()) {
         if !unsafe { hook_pad_speaker(base, size) } {
             tracing::warn!(
                 "haptics: the pad speaker is not hooked (another build?); its sounds stay on the TV"
@@ -1373,10 +1384,11 @@ mod player {
         BACKLOG, BAND, BLUETOOTH_STREAMING, BT_BLOCK, BT_SPEAKER, BT_SPEAKER_BITRATE,
         BT_SPEAKER_FRAME_MAX, BT_SPEAKER_FRAMES, BT_SPEAKER_TAIL, BT_STEP, GAIN, Hum, LOG, RATE,
         ROUTED, SPEAKER, SPEAKER_GAIN, STOPPING, SpeakerResampler, at_strength, bluetooth_samples,
-        clear_rings, interleave, lock, lock_speaker, motors, set_bt_speaker_live, set_playing,
+        clear_rings, interleave, lock, lock_speaker, motors, set_bt_speaker_live, set_ds4_live, set_playing,
+        soft_limit,
     };
     use crate::band::Band;
-    use crate::playstation::{BluetoothHaptics, bluetooth_audio_report, haptics_report};
+    use crate::playstation::{BluetoothHaptics, Ds4Stream, bluetooth_audio_report, haptics_report};
     use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
 
@@ -1437,6 +1449,7 @@ mod player {
             return;
         }
         let mut announced = false;
+        let mut ds4 = Ds4Tries::default();
         while !STOPPING.load(Ordering::Acquire) {
             let before_probe = super::wake_seq();
             let hid_bt = crate::playstation::dualsense_transport();
@@ -1471,6 +1484,7 @@ mod player {
                                 play_bluetooth(&link);
                             }
                         }
+                        AudioTransport::None if hid_bt.is_none() && ds4.play() => announced = false,
                         AudioTransport::None if !announced => {
                             if hid_bt == Some(true) {
                                 tracing::warn!(
@@ -1795,6 +1809,129 @@ mod player {
             let _ = client.Stop();
             Ok(())
         }
+    }
+
+    /// The DualShock 4's audio, tried a few times on each connection: on a pad that will not take it the sounds stay
+    /// on the main output.
+    #[derive(Default)]
+    pub(super) struct Ds4Tries {
+        pad: Option<u64>,
+        failed: u32,
+    }
+
+    impl Ds4Tries {
+        const MAX: u32 = 3;
+
+        pub(super) fn given_up(&self) -> Option<u64> {
+            self.pad.filter(|_| self.failed >= Self::MAX)
+        }
+
+        /// Whether this was the last try on `pad`.
+        pub(super) fn count(&mut self, pad: u64, worked: bool) -> bool {
+            if self.pad != Some(pad) {
+                *self = Self { pad: Some(pad), failed: 0 };
+            }
+            self.failed = if worked { 0 } else { self.failed + 1 };
+            self.failed == Self::MAX
+        }
+
+        /// Plays while there is a pad to play on; `false` when there is none, or nobody asked.
+        fn play(&mut self) -> bool {
+            let Some(route) = crate::ds4_audio::route() else {
+                return false;
+            };
+            let Some(link) = Ds4Stream::open(self.given_up()) else {
+                return false;
+            };
+            let worked = play_ds4(&link, route.output);
+            set_ds4_live(false);
+            if self.count(link.id(), worked) {
+                tracing::warn!("haptics: this DualShock 4 does not take Bluetooth audio; its sounds stay on the main output until it is connected again");
+            }
+            true
+        }
+    }
+
+    /// The game's controller sounds on a DualShock 4 over Bluetooth, until it goes away, a DualSense comes or the
+    /// game ends. `false` when the pad did not take them.
+    fn play_ds4(link: &Ds4Stream, output: crate::ds4_audio::Output) -> bool {
+        use crate::ds4_audio::{BLOCK, Stream};
+        use windows_sys::Win32::Media::{timeBeginPeriod, timeEndPeriod};
+
+        struct TimerPeriod;
+        impl Drop for TimerPeriod {
+            fn drop(&mut self) {
+                // SAFETY: balances `timeBeginPeriod` below.
+                unsafe { timeEndPeriod(1) };
+            }
+        }
+
+        const PERIOD: Duration = Duration::from_millis(16);
+        const FAILED_MAX: u32 = 5;
+        let here = || {
+            !STOPPING.load(Ordering::Acquire)
+                && link.connected()
+                && crate::playstation::dualsense_transport().is_none()
+        };
+
+        // The pad's reader switches the audio on, with its next report.
+        let asked = Instant::now();
+        while !link.armed() {
+            if !here() {
+                return true;
+            }
+            if asked.elapsed() > Duration::from_secs(2) {
+                tracing::warn!("haptics: the DualShock 4's audio could not be switched on");
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
+        // SAFETY: balanced by the guard's drop.
+        unsafe { timeBeginPeriod(1) };
+        let _timer = TimerPeriod;
+        let mut stream = Stream::new();
+        let mut frames = [[0f32; 2]; BLOCK];
+        let (mut flowing, mut failed, mut sent) = (false, 0u32, 0u64);
+        clear_rings();
+        tracing::info!(?output, "haptics: playing the controller's sounds on the Bluetooth DualShock 4 (experimental, LARP_DS4_BT_AUDIO)");
+        let mut next = Instant::now();
+        while here() {
+            let now = Instant::now();
+            if next > now {
+                super::rest_until(next, super::bluetooth_awake(true, true));
+            } else if now - next > PERIOD * 4 {
+                next = now;
+            }
+            next += PERIOD;
+            let got = {
+                let mut guard = lock_speaker();
+                let Some(ring) = guard.as_mut() else {
+                    return true;
+                };
+                ring.trim(BACKLOG);
+                // Two reports' worth before it starts, whole ones while it goes on.
+                flowing = ring.len >= if flowing { BLOCK } else { BLOCK * 2 };
+                if flowing { ring.pop_into(&mut frames) } else { 0 }
+            };
+            frames[got..].fill([0.0; 2]);
+            let gain = f32::from_bits(SPEAKER_GAIN.load(Ordering::Relaxed));
+            let sound = std::array::from_fn(|i| soft_limit(frames[i][0] * gain));
+            if link.send(&stream.next(&sound, output, link.length())) {
+                failed = 0;
+                sent += 1;
+                // Only a pad that takes the stream gets the game's sounds.
+                set_ds4_live(sent >= 3);
+            } else {
+                failed += 1;
+                if failed >= FAILED_MAX && here() {
+                    tracing::warn!(sent, "haptics: the DualShock 4 stopped taking audio reports");
+                    // One that played for half a minute lost its link; it is tried again.
+                    return sent > 2000;
+                }
+            }
+        }
+        true
     }
 
     fn play_bluetooth(link: &BluetoothHaptics) {
@@ -2770,6 +2907,18 @@ mod tests {
         assert_eq!(route_slot.load(Ordering::SeqCst), 2);
         assert_eq!(radio_slot.load(Ordering::SeqCst), 0);
 
+        // A DualShock 4 takes the sounds with the DualSense's speaker off, and only while it plays them.
+        SPEAKER.store(false, Ordering::SeqCst);
+        assert_eq!(route_slot.load(Ordering::SeqCst), 2);
+        set_ds4_live(true);
+        assert_eq!((route_six(), route_slot.load(Ordering::SeqCst), radio_slot.load(Ordering::SeqCst)), (6, 6, 1));
+        assert_eq!(speaker_route(0, 6, 0), FAKE_PAD_ID as i32);
+        assert!(!speaker_live_for(true) && !speaker_live_for(false), "a DualSense's speaker stays off");
+        set_ds4_live(false);
+        assert_eq!((route_six(), route_slot.load(Ordering::SeqCst), radio_slot.load(Ordering::SeqCst)), (2, 2, 0));
+        assert_eq!(speaker_route(0, 6, 0), 0);
+        SPEAKER.store(true, Ordering::SeqCst);
+
         set_playing(true);
         SPEAKER.store(false, Ordering::SeqCst);
         assert_eq!(speaker_route(0, 6, 0), 0);
@@ -3037,8 +3186,9 @@ mod tests {
 
     #[test]
     fn speaker_off_skips_pad_speaker_hook_and_mutes_radio_and_supports_plus_12db() {
-        assert!(!should_hook_pad_speaker(false));
-        assert!(should_hook_pad_speaker(true));
+        assert!(!should_hook_pad_speaker(false, false));
+        assert!(should_hook_pad_speaker(true, false));
+        assert!(should_hook_pad_speaker(false, true));
         // +12 dB speaker gain (#141): 10^(12/20) ~= 3.98107
         let gain_12 = speaker_gain_from_text(Some("12"));
         assert!((gain_12 - 10f32.powf(12.0 / 20.0)).abs() < 1e-4, "got {gain_12}");
@@ -3079,6 +3229,19 @@ mod tests {
             max_err = max_err.max((got - expected).abs());
         }
         assert!(max_err < 0.002, "max_err={max_err}");
+    }
+
+    #[test]
+    fn a_dualshock_4_that_takes_no_audio_is_left_alone_until_it_comes_back() {
+        let mut tries = super::player::Ds4Tries::default();
+        assert!(!tries.count(7, false) && !tries.count(7, false));
+        assert_eq!(tries.given_up(), None);
+        assert!(!tries.count(7, true), "one that played starts over");
+        assert!(!tries.count(7, false) && !tries.count(7, false) && tries.count(7, false));
+        assert_eq!(tries.given_up(), Some(7));
+        // The same pad connected again has another number.
+        assert!(!tries.count(8, false));
+        assert_eq!(tries.given_up(), None);
     }
 
     #[test]

@@ -68,9 +68,8 @@ struct SPIRV_Cross_Input
 // Full tile reductions after sov87 and mr-zetra/hyperport 57ca6e5.
 // Each 8x8 tile has two Wave32 halves. Reserve sixteen dwords per tile for
 // their votes, sums, minima and leader values, plus one for the atlas entry.
-// At most four tiles per group (68 dwords). No wave assumes a thread order.
+// At most four tiles per group (68 dwords).
 groupshared uint _79[68];
-groupshared uint lampWaveCounter;
 
 #include "trace_shadow_rays.hlsli"
 
@@ -124,13 +123,10 @@ void comp_main(uint groupIndex)
 #if LAMP_TILES == 1
     uint _108 = WaveActiveAnyTrue(groupIndex == 0u) ? 0u : 32u;
 #else
-    if (groupIndex == 0u)
-        lampWaveCounter = 0u;
-    GroupMemoryBarrierWithGroupSync();
-    uint _107 = 0u;
-    if (WaveIsFirstLane())
-        InterlockedAdd(lampWaveCounter, 32u, _107);
-    uint _108 = WaveReadLaneFirst(_107);
+    // Which 32 of the group's threads these are. No shared counter hands them
+    // out: on Radeon it counted some waves twice (up to 448 in a group of 256),
+    // and rays of tiles that do not exist hung the card.
+    uint _108 = WaveReadLaneFirst(groupIndex) & ~31u;
 #endif
     uint lampTile = _108 >> 6u;
     uint tileBase = 17u * lampTile;

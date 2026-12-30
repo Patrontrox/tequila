@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap as Map, BTreeSet as Set};
 use std::io::{Read, Write};
 mod assets;
+mod extras;
 mod gc;
 mod history;
 mod settings;
@@ -141,7 +142,7 @@ fn policy(rel: &str) -> Result<()> {
             s,
             "vicehook.dll" | "vise_core.dll" | "vicehook.ini" | "vise.ini" | "xinput1_4.dll"
         )
-        || ["mods/", "plugins/", "scripts/", "profiles/"]
+        || ["mods/", "plugins/", "scripts/", "profiles/", "packages/"]
             .iter()
             .any(|a| s.starts_with(a));
     ensure!(
@@ -276,6 +277,16 @@ fn filekey(s: &str) -> String {
 }
 fn entrypoint(rel: &str) -> bool {
     let s = rel.strip_prefix("native/").unwrap_or(rel);
+    if let Some(rest) = s.strip_prefix("packages/") {
+        let Some((_id, inner)) = rest.split_once('/') else {
+            return false;
+        };
+        return match inner.split_once('/') {
+            Some(("plugins", f)) => !f.contains('/') && install::has_extension(f, &["asi", "dll"]),
+            Some(("scripts", f)) => !f.contains('/') && install::has_extension(f, &["luau", "lua"]),
+            _ => false,
+        };
+    }
     let Some((folder, f)) = s.split_once('/') else {
         return false;
     };
@@ -706,9 +717,9 @@ fn builtins() -> Vec<Release> {
         (
             "vise",
             "VISE Runner",
-            "1.2.1",
-            "letilav0/VISE/releases/download/v1.2.1/VISE-Runner-Bundle-1.2.1-windows-x64.zip",
-            "b874dc72a866b4664751e998f58dc87a9cf3fdd95afe233f6984e1f7f20348aa",
+            "1.2.2",
+            "letilav0/VISE/releases/download/v1.2.2/VISE-Runner-Bundle-1.2.2-windows-x64.zip",
+            "06f92c6684e45f3eb51930889db33a2e8033fbecb0dd18bd5c2ab4086c249cdd",
         ),
         (
             "vicehook",
@@ -862,7 +873,7 @@ fn left_out(dir: &str, kind: &str) -> bool {
 /// when a mod file or a game folder lies outside it too.
 fn payload_folder(items: &[install::Item], kind: &str) -> Option<String> {
     fn game_folder(dir: &str) -> bool {
-        matches!(dir, "mods" | "plugins" | "scripts" | "profiles")
+        matches!(dir, "mods" | "plugins" | "scripts" | "profiles" | "packages")
     }
     let keys: Vec<_> = items
         .iter()
@@ -910,6 +921,8 @@ fn route(
     let mut skipped = Vec::new();
     let mut beside = Vec::new();
     let payload = payload_folder(items, kind);
+    let companions = extras::Companions::find(items, kind)?;
+    let mut patches = extras::Patches::default();
     let mut shader_id = None;
     // Resolve matching settings even if the archive lists them before the ASI.
     // Key by relative stem so unrelated folders and classic mods stay separate.
@@ -924,6 +937,26 @@ fn route(
             }
         }
     }
+    let vise_packages: Set<String> = items
+        .iter()
+        .filter_map(|item| {
+            let dirs: Vec<_> = item.rel.split('/').collect();
+            let last = dirs.last()?;
+            if !last.eq_ignore_ascii_case("vise.mod.json") || dirs.len() < 3 {
+                return None;
+            }
+            let parent = dirs[dirs.len() - 3];
+            parent.eq_ignore_ascii_case("packages").then(|| {
+                let mut key = dirs[..dirs.len() - 1]
+                    .iter()
+                    .map(|s| s.to_ascii_lowercase())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                key.push('/');
+                key
+            })
+        })
+        .collect();
     let shallow = items
         .iter()
         .filter(|i| install::has_extension(&i.rel, &["dll", "asi", "luau", "lua"]))
@@ -969,17 +1002,27 @@ fn route(
             beside.push(file.to_owned());
             continue;
         }
+        if patches.take(item)? {
+            continue;
+        }
         let bin = install::has_extension(file, &["dll", "asi"]);
         if bin {
             if let Err(f) = pe::inspect(&item.from)? {
                 bail!("{file}: {}", f.code())
             }
         }
-        let idx = dirs.iter().position(|v| {
-            matches!(
-                v.to_ascii_lowercase().as_str(),
-                "mods" | "plugins" | "scripts" | "profiles"
-            )
+        let idx = dirs.iter().enumerate().position(|(i, v)| {
+            let lower = v.to_ascii_lowercase();
+            matches!(lower.as_str(), "mods" | "plugins" | "scripts" | "profiles")
+                || (lower == "packages" && i + 3 <= dirs.len() && {
+                    let mut key = dirs[..=i + 1]
+                        .iter()
+                        .map(|s| s.to_ascii_lowercase())
+                        .collect::<Vec<_>>()
+                        .join("/");
+                    key.push('/');
+                    vise_packages.contains(&key)
+                })
         });
         let short = rel.strip_prefix(&shallow).unwrap_or(rel);
         // Installation instructions beside the mod. Inside a folder of its own,
@@ -1020,6 +1063,8 @@ fn route(
                 continue;
             }
             format!("{folder}/{}", dirs[i + 1..].join("/"))
+        } else if let Some(dest) = companions.destination(rel).filter(|_| !bin) {
+            dest
         } else if k.ends_with(".luau") || k.ends_with(".lua") {
             format!("scripts/{short}")
         } else if bin {
@@ -1075,6 +1120,7 @@ fn route(
             || dest.starts_with("scripts/")
             || dest.starts_with("plugins/")
             || dest.starts_with("profiles/")
+            || dest.starts_with("packages/")
             || matches!(
                 k.as_str(),
                 "vise_core.dll" | "vicehook.dll" | "vise.ini" | "vicehook.ini" | "xinput1_4.dll"
@@ -1098,7 +1144,7 @@ fn route(
         // A VISE asset pack needs no script or ASI. Only import its data files.
         data.retain(|(rel, _)| assets::recognized(rel));
         ensure!(
-            !data.is_empty(),
+            !data.is_empty() || !patches.staged.is_empty(),
             "{label} has no supported plugin, script, shader profile or VISE assets"
         );
         let name = Path::new(label)
@@ -1106,7 +1152,8 @@ fn route(
             .and_then(|s| s.to_str())
             .unwrap_or(label);
         let key = hex::encode(Sha256::digest(filekey(name).as_bytes()));
-        (format!("vise-assets-{}", &key[..16]), name.to_owned())
+        let prefix = if data.is_empty() { "patch" } else { "vise-assets" };
+        (format!("{prefix}-{}", &key[..16]), name.to_owned())
     };
     if vise
         && entries
@@ -1120,6 +1167,13 @@ fn route(
         id = r.id.clone();
         title = r.name.clone();
     }
+    for (target, from) in patches.destinations(root, &id) {
+        policy(&target)?;
+        check(root, &target)?;
+        ensure!(names.insert(filekey(&target)), "Repeated path {target}");
+        data.push((target, from));
+    }
+    notes.extend(patches.note(items));
     if !skipped.is_empty() {
         notes.push(format!(
             "Skipped {} unsupported files: {}",
@@ -1329,6 +1383,51 @@ fn drop_provided(
     }
     for rel in provided {
         p.files.remove(&rel);
+    }
+    if let Some(vise) = new.packages.get("vise") {
+        let vise_owned: Set<String> = vise.files.keys().map(|r| filekey(r)).collect();
+        let kept = |rel: &str| {
+            had.is_some_and(|h| h.files.keys().any(|n| install::same(n, rel)))
+                || !vise_owned.contains(&filekey(rel))
+        };
+        let vise_dup: Vec<String> = p
+            .files
+            .keys()
+            .filter(|r| !kept(r))
+            .cloned()
+            .collect();
+        if !vise_dup.is_empty() {
+            let had_entry = p.files.keys().any(|r| entrypoint(r));
+            let keeps_entry = p.files.keys().any(|r| entrypoint(r) && kept(r));
+            let keeps_other = p
+                .files
+                .keys()
+                .any(|r| !loader_dll(r) && !config_file(r) && kept(r));
+            if keeps_other && (!had_entry || keeps_entry) {
+                for rel in &vise_dup {
+                    p.files.remove(rel);
+                    p.defaults.remove(rel);
+                }
+                let n = vise_dup.len();
+                let mut note = if n == 1 {
+                    format!(
+                        "Skipped 1 bundled {} file because {} already provides it.",
+                        vise.title, vise.title
+                    )
+                } else {
+                    format!(
+                        "Skipped {n} bundled {} files because {} already provides them.",
+                        vise.title, vise.title
+                    )
+                };
+                if !vise.enabled {
+                    note += &format!(" Turn {} on to use them.", vise.title);
+                }
+                if !notes.contains(&note) {
+                    notes.push(note);
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -1776,7 +1875,8 @@ fn needs(
     }
     for path in p.files.keys() {
         let name = install::file_part(path).to_ascii_lowercase();
-        if path.starts_with("plugins/")
+        if (path.starts_with("plugins/")
+            || (path.starts_with("packages/") && path.contains("/plugins/")))
             && name.ends_with(".asi")
             && !present.contains("vise_core.dll")
             && p.enabled
@@ -3423,14 +3523,175 @@ mod tests {
         );
         action(&root, "adopt", "", "")?;
         let l = read(&root)?;
-        println!(
-            "{} packages, {} paths",
-            l.packages.len(),
-            l.packages.values().map(|p| p.files.len()).sum::<usize>()
-        );
+        println!("{} packages, {} paths", l.packages.len(), l.packages.values().map(|p| p.files.len()).sum::<usize>());
         for p in l.packages.values() {
             println!("{} ({})", p.title, p.files.len());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn bundled_vise_files_are_skipped_when_vise_is_installed() -> Result<()> {
+        let t = tempfile::tempdir()?;
+        let root = t.path();
+        let mut old = Library::default();
+        let mut vise_files = Files::new();
+        for rel in [
+            "vise_core.dll",
+            "native/vise_core.dll",
+            "plugins/vise-luau.asi",
+            "native/plugins/vise-luau.asi",
+            "scripts/lib/debug_draw.luau",
+            "native/scripts/lib/debug_draw.luau",
+        ] {
+            let p = root.join(rel);
+            fs::create_dir_all(p.parent().unwrap())?;
+            fs::write(&p, b"v")?;
+            vise_files.insert(rel.into(), remember(root, &p)?);
+        }
+        old.packages.insert(
+            "vise".into(),
+            Package {
+                id: "vise".into(),
+                title: "VISE Runner".into(),
+                version: "1.2.0".into(),
+                enabled: true,
+                manual: false,
+                files: vise_files,
+                defaults: Files::new(),
+            },
+        );
+        save(root, STATE, &old)?;
+        let src = root.join("in/mod");
+        fs::create_dir_all(src.join("scripts/lib"))?;
+        fs::write(src.join("scripts/web_swing.luau"), b"return 1")?;
+        fs::write(src.join("scripts/lib/debug_draw.luau"), b"other")?;
+        fs::write(src.join("vise_core.dll"), pe::sample::dll(&[]))?;
+        let shown = preview(root, &[src.clone()])?;
+        assert!(shown.blockers.is_empty(), "{:?}", shown.blockers);
+        assert!(
+            shown
+                .notes
+                .iter()
+                .any(|n| n.contains("bundled VISE Runner") && n.contains("already provides")),
+            "{:?}",
+            shown.notes
+        );
+        let files: Vec<&str> = shown.packages[0]
+            .files
+            .iter()
+            .map(|f| f.0.as_str())
+            .collect();
+        assert!(files.contains(&"scripts/web_swing.luau"));
+        assert!(files.contains(&"native/scripts/web_swing.luau"));
+        assert!(!files.iter().any(|f| f.ends_with("debug_draw.luau")));
+        assert!(!files.iter().any(|f| f.ends_with("vise_core.dll")));
+        add(root, &[src], false, None)?;
+        assert!(root.join("scripts/web_swing.luau").is_file());
+        assert_eq!(fs::read(root.join("scripts/lib/debug_draw.luau"))?, b"v");
+        Ok(())
+    }
+
+    #[test]
+    fn vise_only_bundle_is_not_stripped_empty() -> Result<()> {
+        let t = tempfile::tempdir()?;
+        let root = t.path();
+        let mut old = Library::default();
+        let mut vise_files = Files::new();
+        vise_files.insert("scripts/lib/debug_draw.luau".into(), "h1".into());
+        vise_files.insert("plugins/vise-luau.asi".into(), "h2".into());
+        old.packages.insert(
+            "vise".into(),
+            Package {
+                id: "vise".into(),
+                title: "VISE Runner".into(),
+                version: "1.2.0".into(),
+                enabled: true,
+                manual: false,
+                files: vise_files,
+                defaults: Files::new(),
+            },
+        );
+        let new = old.clone();
+        let mut cand = Package {
+            id: "renamed-vise".into(),
+            title: "Renamed".into(),
+            version: "1".into(),
+            enabled: true,
+            manual: false,
+            files: Files::from([
+                ("scripts/lib/debug_draw.luau".into(), "h9".into()),
+                ("plugins/vise-luau.asi".into(), "h8".into()),
+            ]),
+            defaults: Files::new(),
+        };
+        let mut notes = Vec::new();
+        drop_provided(root, &old, &new, &Map::new(), &mut cand, &mut notes)?;
+        assert_eq!(cand.files.len(), 2);
+        assert!(notes.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn vise_package_stays_intact_and_mirrors_to_native() -> Result<()> {
+        let t = tempfile::tempdir()?;
+        let root = t.path();
+        fs::create_dir_all(root.join("native"))?;
+        fs::write(root.join("native/vise_core.dll"), b"")?;
+        let pkg = root.join("in/pkg/packages/atm_mod");
+        fs::create_dir_all(pkg.join("plugins"))?;
+        fs::create_dir_all(pkg.join("scripts/lib"))?;
+        fs::write(
+            pkg.join("vise.mod.json"),
+            br#"{"schema":"vise.mod.v1","id":"atm_mod","entry":"scripts/main.luau","plugins":["plugins/atm-mod.asi"]}"#,
+        )?;
+        fs::write(pkg.join("plugins/atm-mod.asi"), pe::sample::vise())?;
+        fs::write(pkg.join("scripts/main.luau"), b"require('@/atm_bank')")?;
+        fs::write(pkg.join("scripts/lib/atm_bank.luau"), b"return {}")?;
+        let src = root.join("in/pkg");
+        let shown = preview(root, &[src.clone()])?;
+        assert!(shown.blockers.is_empty(), "{:?}", shown.blockers);
+        let files: Vec<&str> = shown.packages[0]
+            .files
+            .iter()
+            .map(|f| f.0.as_str())
+            .collect();
+        for expected in [
+            "packages/atm_mod/vise.mod.json",
+            "packages/atm_mod/plugins/atm-mod.asi",
+            "packages/atm_mod/scripts/main.luau",
+            "packages/atm_mod/scripts/lib/atm_bank.luau",
+            "native/packages/atm_mod/vise.mod.json",
+            "native/packages/atm_mod/plugins/atm-mod.asi",
+            "native/packages/atm_mod/scripts/main.luau",
+            "native/packages/atm_mod/scripts/lib/atm_bank.luau",
+        ] {
+            assert!(files.contains(&expected), "missing {expected} in {files:?}");
+        }
+        assert!(!files.contains(&"scripts/main.luau"));
+        assert!(!files.contains(&"plugins/atm-mod.asi"));
+        add(root, &[src], false, None)?;
+        assert!(root.join("native/packages/atm_mod/scripts/main.luau").is_file());
+        assert!(root.join("native/packages/atm_mod/plugins/atm-mod.asi").is_file());
+        assert!(!root.join("native/scripts/main.luau").exists());
+        assert!(!root.join("native/plugins/atm-mod.asi").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn packages_folder_without_manifest_keeps_legacy_routing() -> Result<()> {
+        let t = tempfile::tempdir()?;
+        let root = t.path();
+        let src = root.join("in/loose/packages/foo/scripts");
+        fs::create_dir_all(&src)?;
+        fs::write(src.join("only.luau"), b"return 1")?;
+        let shown = preview(root, &[root.join("in/loose")])?;
+        let files: Vec<&str> = shown.packages[0]
+            .files
+            .iter()
+            .map(|f| f.0.as_str())
+            .collect();
+        assert_eq!(files, ["scripts/only.luau"]);
         Ok(())
     }
 }

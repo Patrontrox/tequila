@@ -416,6 +416,8 @@ impl Rebuilt {
 static CONTEXTS: Mutex<Option<HashMap<usize, Asked>>> = Mutex::new(None);
 /// Count the actual backend, including a failed FSR/XeSS creation falling back to DLSS.
 static DLSS_CONTEXTS: AtomicUsize = AtomicUsize::new(0);
+/// Those that AMD's or Intel's library serves.
+static OTHER_CONTEXTS: AtomicUsize = AtomicUsize::new(0);
 
 pub(super) fn has_dlss() -> bool {
     there() && DLSS_CONTEXTS.load(Acquire) != 0
@@ -425,6 +427,14 @@ pub(super) fn has_dlss() -> bool {
 pub(super) fn pipe_opt() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| says("LARP_PC_DLSS_PIPE_OPT"))
+}
+
+/// Whether a question of the engine's ([`query`]) has to look at its context. Only another's context has an answer of its own. The engine asks for
+/// the next picture's place within a pixel while the picture before it may still be recorded, which holds [`CONTEXTS`] for all of NVIDIA's call.
+/// `LARP_PC_DLSS_CPU_FAST=0`: every question waits for that, as before.
+fn asks_context() -> bool {
+    static FAST: OnceLock<bool> = OnceLock::new();
+    OTHER_CONTEXTS.load(Acquire) != 0 || !*FAST.get_or_init(|| says("LARP_PC_DLSS_CPU_FAST"))
 }
 
 /// Features nobody records with any more, which lists on their way may still use.
@@ -576,6 +586,8 @@ extern "system" fn create(context: *mut usize, desc: *const u8, _memory: usize) 
                 upscaler::dlss_stands_in();
                 make_ahead(&asked, [field(desc, 0x1C), field(desc, 0x20)]);
             }
+        } else {
+            OTHER_CONTEXTS.fetch_add(1, Release);
         }
         let name = NEXT.fetch_add(1, Relaxed);
         held(&CONTEXTS).get_or_insert_default().insert(name, asked);
@@ -594,6 +606,8 @@ extern "system" fn destroy(context: *mut usize, _memory: usize) -> u32 {
         Some(asked) => {
             if asked.other.is_none() {
                 DLSS_CONTEXTS.fetch_sub(1, Release);
+            } else {
+                OTHER_CONTEXTS.fetch_sub(1, Release);
             }
             leave(asked.feature);
             leave(asked.rays);
@@ -630,6 +644,7 @@ extern "system" fn query(context: *mut usize, desc: *mut u8) -> u32 {
     if desc.is_null() {
         return WRONG;
     }
+    let context = if asks_context() { context } else { std::ptr::null_mut() };
     let desc = desc.cast_const();
     // (Whether another than DLSS makes the pictures of what is asked about.)
     let mut other = false;
@@ -766,6 +781,19 @@ fn is_older(name: &str) -> bool {
     let has = |part: &str| name.contains(part);
     let newer = name.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w == "ADA") || has("L40") || has("BLACKWELL") || !has("QUADRO") && (has("RTX 40") || has("RTX 50"));
     !newer && ["RTX 30", "RTX 20", "RTX A", "QUADRO RTX", "TITAN RTX"].into_iter().any(has)
+}
+
+/// Whether a card of this name is an RTX 40 or a workstation card of that time (Ada), which makes one picture to a frame by itself. (What the driver offers
+/// does not tell: where it has no number an RTX 30 says one too.) From Tequila's `crates/larp-gpu/src/framewarp/mfg.rs`.
+fn is_ada(name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    name.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w == "ADA") || name.contains("L40") || name.contains("RTX 40") && !name.contains("QUADRO")
+}
+
+/// [`is_ada`] of the card in use.
+pub(super) fn on_ada() -> bool {
+    static ADA: OnceLock<bool> = OnceLock::new();
+    *ADA.get_or_init(|| super::figures::card_name().is_some_and(|name| is_ada(&name)))
 }
 
 /// The models to try for DLSS, in turn. Nothing chosen: M, but K on RTX 20 and 30, which M takes a quarter of their frame rate and twice the memory;
@@ -1150,8 +1178,12 @@ fn plain_ones() -> (u32, bool) {
     })
 }
 
+fn is_menu_state(plain_menus: bool, paused: bool, photo_mode: bool, loading: bool) -> bool {
+    plain_menus && ((paused && !photo_mode) || loading)
+}
+
 fn menu_open() -> bool {
-    plain_ones().1 && (tequila_input::paused() || tequila_input::on_loading_screen())
+    is_menu_state(plain_ones().1, tequila_input::paused(), tequila_input::photo_mode(), tequila_input::on_loading_screen())
 }
 
 // VK #4251. Even a busy map or a long load can outlive the stale-guide
@@ -2109,6 +2141,14 @@ mod tests {
     }
 
     #[test]
+    fn photo_mode_is_not_treated_as_a_pause_menu() {
+        assert!(!is_menu_state(true, true, true, false));
+        assert!(is_menu_state(true, true, false, false));
+        assert!(is_menu_state(true, false, true, true));
+        assert!(!is_menu_state(false, true, false, true));
+    }
+
+    #[test]
     fn a_busy_map_never_needs_a_cold_sr_even_during_a_budget_pause() {
         for short in [false, true] {
             assert!(menu_fallback(true, false, short, None));
@@ -2246,6 +2286,9 @@ mod tests {
         assert!(["NVIDIA GeForce RTX 3080 Ti", "NVIDIA GeForce RTX 2070", "NVIDIA RTX A4000", "Quadro RTX 4000"].into_iter().all(is_older));
         let newer = ["NVIDIA GeForce RTX 4080 SUPER", "NVIDIA GeForce RTX 5070", "NVIDIA RTX 2000 Ada Generation", "AMD Radeon RX 9070"];
         assert!(!newer.into_iter().any(is_older));
+        assert_eq!(newer.map(is_ada), [true, false, true, false]);
+        assert!(!["NVIDIA GeForce RTX 3060", "NVIDIA GeForce RTX 2070", "Quadro RTX 4000", "NVIDIA RTX PRO 6000 Blackwell"].into_iter().any(is_ada));
+        assert!(["NVIDIA GeForce RTX 4090", "NVIDIA GeForce RTX 4060 Laptop GPU", "NVIDIA L40S"].into_iter().all(is_ada));
         let asked = |model| [(false, true), (true, true), (true, false)].map(|(performance, has_f)| rays_model(model, performance, has_f));
         assert_eq!([asked(0), asked(RAYS_F), asked(4)], [[5, 6, 5], [6, 6, 5], [4, 4, 4]]);
     }
@@ -2613,5 +2656,99 @@ mod tests {
         assert_eq!((query(std::ptr::null_mut(), desc.as_mut_ptr().cast()), count), (DONE, 32));
         desc[0] = 5;
         assert_eq!(query(std::ptr::null_mut(), desc.as_mut_ptr().cast()), UNKNOWN);
+    }
+
+    /// All the engine asks of a context, by its name: how many places there are, one of them, the memory it takes, and what nobody knows.
+    fn answers(name: usize) -> (i32, [u32; 2], [u64; 2], u32) {
+        let (mut context, mut count, mut place, mut memory) = (name, 0i32, [0f32; 2], [7u64; 2]);
+        let (count_at, place_at, memory_at) = (&raw mut count as u64, (&raw mut place).cast::<f32>(), &raw mut memory as u64);
+        let mut ask = |words: [u64; 5]| query(&mut context, words.as_ptr().cast_mut().cast());
+        assert_eq!(ask([0x1_0004, 0, 1712 | 2560 << 32, count_at, 0]), DONE);
+        assert_eq!(ask([0x1_0005, 0, 21 | 18 << 32, place_at as u64, place_at.wrapping_add(1) as u64]), DONE);
+        assert_eq!(ask([0x1_0008, 0, memory_at, 0, 0]), DONE);
+        let unknown = ask([5, 0, 0, 0, 0]);
+        (count, place.map(f32::to_bits), memory, unknown)
+    }
+
+    #[test]
+    fn a_question_does_not_wait_for_the_picture_that_is_recorded() {
+        let name = NEXT.fetch_add(1, Relaxed);
+        held(&CONTEXTS).get_or_insert_default().insert(name, Asked::default());
+        let wanted = (18, [halton(4, 2) - 0.5, halton(4, 3) - 0.5].map(f32::to_bits), [0; 2], UNKNOWN);
+        // While there is another's context, all of them are looked at.
+        OTHER_CONTEXTS.fetch_add(1, Release);
+        assert!(asks_context());
+        assert_eq!(answers(name), wanted);
+        OTHER_CONTEXTS.fetch_sub(1, Release);
+        std::thread::scope(|s| {
+            let (answer, answered) = mpsc::channel();
+            // As `evaluate` has it.
+            let recorded = held(&CONTEXTS);
+            s.spawn(move || answer.send(answers(name)));
+            if !asks_context() {
+                assert_eq!(answered.recv_timeout(Duration::from_secs(10)), Ok(wanted));
+            }
+            drop(recorded);
+            if asks_context() {
+                assert_eq!(answered.recv(), Ok(wanted));
+            }
+        });
+        held(&CONTEXTS).get_or_insert_default().remove(&name);
+    }
+
+    /// How long the engine waits for an answer while a picture is recorded. Run it with LARP_PC_DLSS_CPU_FAST=0 and without.
+    #[test]
+    #[ignore = "manual CPU microbenchmark, needs a card and a driver that have it, and NVIDIA's files"]
+    fn a_question_beside_a_recorded_picture() {
+        use super::super::passes::{texture, turn};
+        use super::super::testgpu::Gpu;
+        use windows::Win32::Graphics::Dxgi::Common::*;
+        let gpu = Gpu::get().expect("a card");
+        prepare(&gpu.device, &super::super::nvidia_files::folders()).unwrap();
+        let ngx = NGX.get().expect("the driver's part");
+        let (render, output) = ([1712, 960], [2560, 1440]);
+        let f = feature_alone(&gpu.device, Request::of(HDR | DEPTH_INVERTED | AUTO_EXPOSURE, render, render, output, true), false).unwrap();
+        let of = |size, format| texture(&gpu.device, size, format).unwrap();
+        let wide = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        let (color, out) = (of(render, wide), of(output, wide));
+        let (depth, vectors) = (of(render, DXGI_FORMAT_R32_FLOAT), of(render, DXGI_FORMAT_R16G16_FLOAT));
+        let numbers = Numbers { jitter: [0.0; 2], vectors_scale: [1.0; 2], milliseconds: 16.0, before_exposure: 1.0 };
+        let name = NEXT.fetch_add(1, Relaxed);
+        held(&CONTEXTS).get_or_insert_default().insert(name, Asked::default());
+        let (mut recorded, mut waited) = (Vec::new(), Vec::new());
+        std::thread::scope(|s| {
+            let ((begin, begun), (answer, answered)) = (mpsc::channel::<()>(), mpsc::channel());
+            s.spawn(move || {
+                for () in begun {
+                    let at = Instant::now();
+                    answers(name);
+                    answer.send(at.elapsed()).unwrap();
+                }
+            });
+            for n in 0..500 {
+                gpu.run(|list| {
+                    turn(list, &out, Is::Home, Is::Written);
+                    let told = Told { color: &color, depth: &depth, vectors: &vectors, exposure: None, mask: None, out: &out, render, numbers: &numbers, reset: n == 0 };
+                    let all = held(&CONTEXTS);
+                    let at = Instant::now();
+                    begin.send(()).unwrap();
+                    tell(ngx, list, &f, &told).unwrap();
+                    recorded.push(at.elapsed());
+                    drop(all);
+                    turn(list, &out, Is::Written, Is::Home);
+                });
+                waited.push(answered.recv().unwrap());
+            }
+        });
+        held(&CONTEXTS).get_or_insert_default().remove(&name);
+        for (what, all) in [("the library records for", &mut recorded), ("four questions meanwhile take", &mut waited)] {
+            all.sort();
+            println!("{what} {:?} (median), {:?} (one in ten is longer)", all[all.len() / 2], all[all.len() * 9 / 10]);
+        }
+        // SAFETY: made by the library for us; the card is through with it.
+        unsafe {
+            (ngx.release)(f.handle as *mut c_void);
+            (ngx.destroy)(f.params as *mut Params);
+        }
     }
 }

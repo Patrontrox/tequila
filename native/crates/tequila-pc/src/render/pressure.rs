@@ -289,17 +289,22 @@ pub(crate) fn kept_cap(most: u64, budget: Option<(u64, u64)>) -> u64 {
         return most;
     };
     let dedicated = card::get().map_or(0, |c| c.memory);
+    kept_under(most, [used, room], dedicated, TIER.load(Relaxed), LEVEL.load(Relaxed), VICE_COOL.load(Relaxed) > 0)
+}
+
+/// Tier 2 cuts the cache of cards below 10 GiB only. A larger one has some 0.8 to 3.4 GiB to spare there (85 to 91 % of its budget), and `most` leaves a
+/// seventh of the budget free already (`files::kept_room`), less once memory is short. A cut to 48 MiB brought it below 85 % again, the cache filled up,
+/// and so on: textures the engine wanted back a moment later were read and uploaded anew, gigabytes of them, with nothing short.
+fn kept_under(most: u64, [used, room]: [u64; 2], dedicated: u64, t: u32, lvl: u32, cooling: bool) -> u64 {
     let tight = is_tight_card(dedicated, room);
-    if !tight && LEVEL.load(Relaxed) == 0 && TIER.load(Relaxed) < 2 {
+    if !tight && lvl == 0 && t < 3 {
         return most;
     }
     let (_, target) = target_for(room, dedicated);
-    let t = TIER.load(Relaxed);
-    let lvl = LEVEL.load(Relaxed);
     if lvl >= 2 || t >= 3 || used >= target {
         return most.min(16 * MIB);
     }
-    if lvl == 1 || t == 2 || VICE_COOL.load(Relaxed) > 0 {
+    if lvl == 1 || t == 2 || cooling {
         return most.min(48 * MIB);
     }
     let spare = target.saturating_sub(used).saturating_sub(u64::from(t) * 64 * MIB);
@@ -457,6 +462,69 @@ mod tests {
         }
         assert_eq!(s, (4, 0));
         assert_eq!(step_tier(4, 0, 0), (3, 10));
+    }
+
+    /// Dedicated memory and budget, in MiB, of cards players sent logs of.
+    const LARGE: [[u64; 2]; 5] = [[11_997, 10_830], [12_113, 11_366], [16_045, 14_336], [16_048, 14_401], [24_142, 23_369]];
+
+    #[test]
+    fn a_large_card_keeps_its_cache_until_its_memory_is_nearly_full() {
+        let most = 320 * MIB;
+        for [dedicated, room] in LARGE.map(|c| c.map(|mib| mib * MIB)) {
+            let cap = |percent: u64, level, cooling| {
+                let used = (room * percent).div_ceil(100);
+                kept_under(most, [used, room], dedicated, usage_tier(used, room), level, cooling)
+            };
+            for percent in [50, 74, 75, 84, 85, 87, 91] {
+                assert_eq!([false, true].map(|cooling| cap(percent, 0, cooling)), [most; 2], "{percent} % of {room}");
+                assert_eq!(cap(percent, 1, false), 48 * MIB);
+                assert_eq!(cap(percent, 2, false), 16 * MIB);
+            }
+            for percent in [92, 95, 96, 100, 110] {
+                assert_eq!(cap(percent, 0, false), 16 * MIB, "{percent} % of {room}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_small_card_gives_its_cache_up_as_before() {
+        // RTX 3070, 4060 (8 GB) and RTX 3080 (10 GB, but less than 10 GiB).
+        for (dedicated, room, used) in [(8_018, 7_121, 5_800), (10_051, 9_318, 7_000)] {
+            let cap = |used: u64, tier, level, cooling| kept_under(384 * MIB, [used * MIB, room * MIB], dedicated * MIB, tier, level, cooling) / MIB;
+            assert_eq!([0, 1, 2, 3, 4].map(|tier| cap(used, tier, 0, false)), [192, 192, 48, 16, 16]);
+            assert_eq!((cap(used, 0, 0, true), cap(used, 0, 1, false), cap(used, 0, 2, false)), (48, 48, 16));
+            assert_eq!(cap(room, 0, 0, false), 16);
+        }
+    }
+
+    /// A cache that fills by 8 MiB a frame beside `others` MiB: the least it had after a second, and what was thrown out in ten.
+    fn play([dedicated, room]: [u64; 2], others: u64) -> (u64, u64) {
+        let (mut tier, mut kept, mut least, mut out) = ((0, 0), 0, u64::MAX, 0);
+        for frame in 0..600 {
+            kept += 8;
+            let budget = [(others + kept) * MIB, room * MIB];
+            tier = step_tier(tier.0, tier.1, usage_tier(budget[0], target_for(budget[1], dedicated * MIB).0));
+            let cap = kept_under(320 * MIB, budget, dedicated * MIB, tier.0, 0, tier.0 >= 2) / MIB;
+            out += kept.saturating_sub(cap);
+            kept = kept.min(cap);
+            if frame >= 60 {
+                least = least.min(kept);
+            }
+        }
+        (least, out)
+    }
+
+    #[test]
+    fn a_cache_that_crosses_85_percent_is_not_flushed_and_filled_in_turns() {
+        for [dedicated, room] in LARGE {
+            // The cache itself takes the card over the line.
+            let others = room * 85 / 100 - 100;
+            let (least, out) = play([dedicated, room], others);
+            assert_eq!(least, 320, "{room}");
+            // No more goes than what is new beyond the limit.
+            assert_eq!(out, 600 * 8 - 320);
+        }
+        assert!(play([8_018, 7_121], 5_700).0 <= 48);
     }
 
     #[test]
