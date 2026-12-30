@@ -14,6 +14,7 @@ export type SettingsTab =
   | 'keybinds'
   | 'game'
   | 'advanced'
+  | 'tests'
   | 'debug'
 /** An output of Windows': its name for it, and the one people see. */
 export interface AudioOutput {

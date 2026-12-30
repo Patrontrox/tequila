@@ -14,7 +14,7 @@ use larp_core::i18n;
 use tequila_overlay::overlay::{Band, Panel, Row, Span, Tone};
 
 use super::{Pick, now, try_value};
-use crate::render::{frames, renewed};
+use crate::render::frames;
 use crate::settings;
 
 /// How an effect goes off.
@@ -23,8 +23,6 @@ enum Way {
     /// It does not: the player's picture.
     Yours,
     Setting(&'static str),
-    /// [`renewed::turn_light`]: the switch in the settings counts at the next start only.
-    SteadyLight,
 }
 
 /// The rows, each with its text (a name that is the same everywhere stands for itself).
@@ -32,7 +30,7 @@ const ROWS: [(&str, Way); 8] = [
     ("quick.check.yours", Way::Yours),
     ("setting.frame_generation.label", Way::Setting("frame_generation")),
     ("DLSS 5", Way::Setting("neural_rendering")),
-    ("setting.steady_indirect_light.label", Way::SteadyLight),
+    ("setting.steady_indirect_light.label", Way::Setting("steady_indirect_light")),
     ("look.start.path_tracing.label", Way::Setting("path_tracing")),
     ("setting.ray_reconstruction.label", Way::Setting("ray_reconstruction")),
     ("look.start.standalone_rtao.label", Way::Setting("standalone_rtao")),
@@ -108,7 +106,6 @@ impl Check {
     fn can(row: usize) -> bool {
         match ROWS[row].1 {
             Way::Yours => true,
-            Way::SteadyLight => renewed::light_turns() && renewed::light_is_steady(),
             Way::Setting(key) => {
                 let later = super::def_of(key).is_none_or(|def| matches!(settings::when_of(def), larp_game::settings::When::Start(_)));
                 let fixed = settings::shown().iter().any(|s| s.def.key == key && s.fixed.is_some());
@@ -119,7 +116,6 @@ impl Check {
 
     /// The player's picture again.
     fn back(&mut self) {
-        renewed::turn_light(false);
         if let Some((key, pick)) = self.was.take() {
             _ = settings::try_pick(key, pick);
         }
@@ -135,7 +131,6 @@ impl Check {
         }
         match ROWS[row].1 {
             Way::Yours => {}
-            Way::SteadyLight => renewed::turn_light(true),
             Way::Setting(key) => {
                 self.was = now(key).map(|(pick, ..)| (key, pick));
                 try_value(key, "off");
@@ -201,7 +196,6 @@ impl Check {
     fn can_now(&self) -> bool {
         match ROWS[self.cursor].1 {
             Way::Yours => true,
-            Way::SteadyLight => Self::can(self.cursor),
             Way::Setting(_) => self.was.is_some(),
         }
     }
@@ -240,7 +234,6 @@ impl Check {
             let what = match way {
                 Way::Yours => "the player's picture".to_owned(),
                 Way::Setting(key) => format!("without {key}"),
-                Way::SteadyLight => "without steady_indirect_light".to_owned(),
             };
             let less = self.shorter(row).map_or_else(String::new, |less| format!(", a frame {less:.1} ms shorter"));
             let how = if self.saved[row].is_some() { " (measured in turns)" } else { "" };

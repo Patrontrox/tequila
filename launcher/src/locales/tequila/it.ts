@@ -656,7 +656,7 @@ export default {
   "Play anyway": "Gioca comunque",
   "Force on and play": "Forza e gioca",
   "Steady Indirect Light": "Luce indiretta stabile",
-  "Keeps light reflected from walls and floors steady, so soft spots do not flash with DLSS or while the camera turns. Turn it off if trees flicker, or if light or shade trails behind vehicles (applies on next launch).": "Mantiene stabile la luce riflessa da pareti e pavimenti, così le macchie sfumate non lampeggiano con il DLSS o quando la telecamera ruota. Disattivala se gli alberi sfarfallano o se la luce o l'ombra lascia scie dietro i veicoli (si applica al prossimo avvio).",
+  "Keeps light reflected from walls and floors steady, so soft spots do not flash with DLSS or while the camera turns. Turn it off if trees flicker, or if light or shade trails behind vehicles. Changes at once, also while you play.": "Mantiene stabile la luce riflessa da pareti e pavimenti, così le macchie sfumate non lampeggiano con il DLSS o quando la telecamera ruota. Disattivala se gli alberi sfarfallano o se la luce o l'ombra lascia scie dietro i veicoli. Cambia subito, anche mentre giochi.",
   "Far RT Reflections": "Riflessi RT lontani",
   "Includes cars and pedestrians in ray-traced reflections from farther away (reduces reflection pop-in on wet roads, uses more CPU; applies on next launch).": "Include auto e pedoni nei riflessi in ray tracing da più lontano (riduce la comparsa improvvisa sulle strade bagnate, usa più CPU; si applica al prossimo avvio).",
   "Only with the native engine.": "Solo con il motore nativo.",

@@ -178,6 +178,9 @@ fn card_options(at: &Folders) -> render::cvv::Options {
             String::new()
         }
     };
+    if render::only_compiles().is_some() {
+        settings::trials::read(&text);
+    }
     render::cvv::options(&text, variable("LARP_CVV").as_deref(), variable("LARP_ADAPTER").as_deref())
 }
 
@@ -275,6 +278,7 @@ fn set_up() -> Result<Option<usize>, String> {
         engine::install(base)?;
         render::watch_scene_bars(base);
         settings::install(base)?;
+        settings::follow();
         // VISE initializes its bridge in parallel with device setup.
         // Classic clients register before profile resolution and game entry.
         vicehook_clients.finish();

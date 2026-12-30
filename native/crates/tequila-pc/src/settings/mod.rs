@@ -9,12 +9,14 @@
 //! wins over it.
 mod controller;
 mod file;
+mod follow;
 mod foreign;
 mod held;
 mod late;
 pub(crate) mod pad_menu;
 mod shape;
 pub(crate) mod sound;
+pub(crate) mod trials;
 
 pub use controller::{bind_pad, keep_macro};
 #[allow(unused_imports)]
@@ -442,6 +444,9 @@ fn write(path: &Path, before: Option<&str>, text: &str) -> std::io::Result<()> {
             std::fs::rename(&new, path)
         })
     })();
+    if done.is_ok() {
+        follow::wrote(before, text);
+    }
     if done.is_err() {
         let _ = std::fs::remove_file(&new);
     }
@@ -540,6 +545,7 @@ pub fn load(path: PathBuf) {
             String::new()
         }
     };
+    follow::begins(&text);
     let file = file::File::parse(&text);
     tequila_input::pad_bindings::load(file.entries().map(|e| (e.key, e.value)));
     pad_menu::load(file.entries().map(|e| (e.key, e.value)));
@@ -553,6 +559,13 @@ pub fn load(path: PathBuf) {
     opts.iter().for_each(tell);
     crate::render::generate::at_start();
     *state() = Some(State { path, unread, turned_off, opts, output: None, changed: Vec::new() });
+}
+
+/// From now on what somebody else writes into the file counts too ([`follow`]).
+pub(crate) fn follow() {
+    if let Some(path) = state().as_ref().map(|s| s.path.clone()) {
+        follow::start(path);
+    }
 }
 
 /// The player's own folder: where the settings are, and beside them the saves. (Tequila has no other one: `LARP_DATA_DIR`, which its launcher names,
@@ -775,7 +788,9 @@ fn tell_ours(what: Ours, value: Option<f64>) {
         Ours::HdrBrightness => crate::render::hdr::set_brightness(value.unwrap_or(1.0) as f32),
         Ours::DolbyVision => crate::render::hdr::dolby::set(crate::render::hdr::dolby::Mode::of(value)),
         Ours::HdrPeak => crate::render::hdr::set_peak(value.unwrap_or(0.0) as f32),
-        Ours::CameraNotice | Ours::ScreenshotFolder | Ours::AspectRatio | Ours::Supersampling | Ours::AudioCores | Ours::SteadyLight => {}
+        Ours::CameraNotice | Ours::ScreenshotFolder | Ours::AspectRatio | Ours::Supersampling | Ours::AudioCores => {}
+        Ours::SteadyLight | Ours::SteadyLeaves | Ours::TickPacing | Ours::TexturePacing | Ours::MemoryGuard | Ours::RrWater | Ours::LeafShadows
+        | Ours::FacadePrograms | Ours::EngineFunctions | Ours::FineHair | Ours::DetailedLog => trials::tell(what, value)
     }
 }
 

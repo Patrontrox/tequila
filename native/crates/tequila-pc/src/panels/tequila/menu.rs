@@ -55,7 +55,9 @@ pub(super) const INTERFACE_PAGE: usize = 8;
 pub(super) const CONTROLS_PAGE: usize = 9;
 /// The installed mods, to be looked at (`mods_page`).
 pub(super) const MODS_PAGE: usize = 10;
-pub(super) const PAGE_COUNT: usize = 11;
+/// What is still being tried, and helps to find where a fault comes from.
+pub(super) const TESTS_PAGE: usize = 11;
+pub(super) const PAGE_COUNT: usize = 12;
 
 pub(super) fn page_names() -> [&'static str; PAGE_COUNT] {
     let t = larp_core::i18n::text;
@@ -71,6 +73,7 @@ pub(super) fn page_names() -> [&'static str; PAGE_COUNT] {
         t("menu.f10.tab.interface"),
         t("menu.f10.tab.controls"),
         t("menu.f10.mods.tab"),
+        t("menu.f10.tab.tests"),
     ]
 }
 
@@ -189,6 +192,10 @@ pub(super) fn page_of_key(key: &str) -> Option<usize> {
         // 9. Interface
         "f10_style" | "overlay_mode" | "overlay_key" | "panel_scale" | "panel_opacity"
         | "panel_side" | "perf_alerts" | "hud_placement" | "hud_scale" | "screen_overlay" => INTERFACE_PAGE,
+
+        // 12. Tests
+        "steady_leaves" | "tick_pacing" | "texture_pacing" | "memory_guard" | "rr_water"
+        | "leaf_shadows" | "facade_programs" | "engine_functions" | "fine_hair" | "detailed_log" => TESTS_PAGE,
 
         _ => return None,
     })

@@ -928,7 +928,7 @@ fn every_shown_setting_lands_in_a_category() {
     assert_eq!(menu::page_of_key("supersampling"), Some(menu::DISPLAY_PAGE));
     assert_eq!(menu::page_of_key("f10_style"), Some(menu::INTERFACE_PAGE));
     assert_eq!(menu::page_of_key("audio_volume"), Some(menu::AUDIO_PAGE));
-    assert_eq!(menu::page_names().len(), 11);
+    assert_eq!(menu::page_names().len(), 12);
     std::fs::remove_dir_all(folder).ok();
 }
 

@@ -120,6 +120,18 @@ fn bootstrap(state: State<'_, Launcher>) -> Bootstrap {
                 Ok(false) => {}
                 Err(error) => eprintln!("launcher: Force Ray Reconstruction stays a switch of its own: {error:#}"),
             }
+            // (What was typed into the Debug tab before there was a switch for it. Where that cannot be written the variables stay, and count.)
+            let moved = config::data_dir(&config.paths.data_dir)
+                .and_then(|dir| settings::take_over_tests(&dir, &mut config.launch));
+            match moved {
+                Ok(true) => {
+                    if let Err(error) = config.save(&state.base) {
+                        eprintln!("launcher: the variables that are switches now could not be taken out of the Debug tab: {error:#}");
+                    }
+                }
+                Ok(false) => {}
+                Err(error) => eprintln!("launcher: the Debug tab's variables stay variables: {error:#}"),
+            }
             (config, None)
         }
         Err(error) => (Config::initial(&state.base), Some(format!("{error:#}"))),

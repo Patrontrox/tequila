@@ -319,7 +319,7 @@ mod tests {
         let panel = menu.mods_panel();
         assert!(says(&panel, "No mods found") && says(&panel, "1/2"));
         menu.act_on_mods(RIGHT);
-        assert_eq!(menu.page, DISPLAY_PAGE);
+        assert_eq!(menu.page, super::super::menu::TESTS_PAGE);
         menu.page = MODS_PAGE;
         menu.act_on_mods(f1::PREV_PAGE);
         assert_eq!(menu.page, CONTROLS_PAGE);

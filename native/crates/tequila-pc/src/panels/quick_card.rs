@@ -230,11 +230,6 @@ fn key_named(text: &str) -> Option<u8> {
     Some(choice.value as u8).filter(|&vk| vk != 0)
 }
 
-/// Whether the player asked for the card.
-pub(super) fn there() -> bool {
-    own_key().is_some()
-}
-
 fn own_key() -> Option<u8> {
     static KEY: OnceLock<Option<u8>> = OnceLock::new();
     *KEY.get_or_init(|| {

@@ -131,6 +131,7 @@ fn file_settings() -> impl Iterator<Item = FileSetting> {
         .chain(native_upscaling())
         .chain(native_ray_tracing())
         .chain(native_picture_and_effects())
+        .chain(native_tests())
         .chain(native_display_and_system())
         .chain(overlay())
         .chain(sound())
@@ -395,6 +396,135 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
             "game",
         ),
     ]
+}
+
+/// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
+/// runs, so those that can change in play do.
+fn native_tests() -> [FileSetting; 10] {
+    use title::Choice;
+    const fn c(text: &'static str, value: f64) -> Choice {
+        Choice { text, value }
+    }
+    const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
+    const TICKS: &[Choice] = &[c("try", 0.0), c("driver", 1.0), c("tequila", 2.0)];
+    const TEXTURES: &[Choice] = &[c("usual", 0.0), c("patient", 1.0), c("strict", 2.0)];
+    [
+        native(
+            "steady_leaves",
+            "Steady light on leaves",
+            "With steady indirect light: leaves and other things that sway keep their light for a few frames too, so trees flicker less. Changes at once, also while you play.",
+            SWITCH,
+            "off",
+        ),
+        native(
+            "leaf_shadows",
+            "PS5 Pro leaf shadows",
+            "The sun's ray-traced shadows of leaves as on the PS5 Pro. Applies at the next launch.",
+            SWITCH,
+            "off",
+        ),
+        native(
+            "fine_hair",
+            "Fine hair",
+            "Thinner strands and less blur in hair. Only with DLSS or DLAA. The next launch converts two shaders again. Applies at the next launch.",
+            SWITCH,
+            "off",
+        ),
+        native(
+            "facade_programs",
+            "Our facade shaders",
+            "Our own shaders for building fronts and layered surfaces. Turn it off if walls turn black: the game's own run then. Applies at the next launch.",
+            SWITCH,
+            "on",
+        ),
+        native(
+            "rr_water",
+            "Water in Ray Reconstruction",
+            "Tells Ray Reconstruction where the surface of the water is, for clearer reflections. Only with Ray Reconstruction. Changes at once, also while you play.",
+            SWITCH,
+            "on",
+        ),
+        native(
+            "tick_pacing",
+            "Pacing at 3x to 6x",
+            "Who times the frames with frame generation at 3x or more. Try: both take turns, and the better one stays. Changes at once, also while you play.",
+            TICKS,
+            "try",
+        ),
+        native(
+            "texture_pacing",
+            "Textures while you turn",
+            "Usual: new textures are spread over frames, for 0.1 s at most. Patient: for as long as it takes. Strict: sharper versions of textures count too. Changes at once, also while you play.",
+            TEXTURES,
+            "usual",
+        ),
+        native(
+            "memory_guard",
+            "Video memory guard",
+            "Gives up stored textures before the card runs out of memory. Off: more stays on the card, but it stutters once that is full. Changes at once, also while you play.",
+            SWITCH,
+            "on",
+        ),
+        native(
+            "engine_functions",
+            "Faster engine functions",
+            "Some of the engine's functions run in a version made for your processor (AVX2 or AVX-512). Applies at the next launch.",
+            SWITCH,
+            "off",
+        ),
+        native(
+            "detailed_log",
+            "Detailed log for tests",
+            "The log says what the card spends its time on and what holds long frames up. A little slower: turn it off after the test. Applies at the next launch.",
+            SWITCH,
+            "off",
+        ),
+    ]
+}
+
+/// What the switches of [`native_tests`] were before: variables of the Debug tab, with what each value is called now.
+const TESTS_WERE: &[(&str, &str, &[(&str, &str)])] = &[
+    ("LARP_STEADY_LEAVES", "steady_leaves", OFF_ON),
+    ("LARP_PRO_LEAF_SHADOWS", "leaf_shadows", OFF_ON),
+    ("LARP_PC_RENDER_HAIR", "fine_hair", OFF_ON),
+    ("LARP_PC_LAYERED_GBUFFER", "facade_programs", OFF_ON),
+    ("LARP_RR_WATER", "rr_water", OFF_ON),
+    ("LARP_PC_REFLEX_MFG", "tick_pacing", &[("auto", "try"), ("driver", "driver"), ("0", "driver"), ("off", "driver"), ("hold", "tequila")]),
+    ("LARP_PC_TURN_SMOOTH", "texture_pacing", &[("0", "patient"), ("off", "patient"), ("1", "strict"), ("on", "strict")]),
+    ("LARP_MEMORY_GOVERNOR", "memory_guard", OFF_ON),
+    ("LARP_PC_HOT_FUNCTIONS", "engine_functions", OFF_ON),
+];
+const OFF_ON: &[(&str, &str)] = &[("0", "off"), ("off", "off"), ("1", "on"), ("on", "on")];
+
+/// Moves such variables out of the Debug tab into their switches, so that a player keeps what he has and the switch says so. A value no switch has
+/// (one function of the engine by its name) stays where it is. Notes and all other lines stay. `true`: `launch` has changed and wants saving.
+pub fn take_over_tests(data_dir: &Path, launch: &mut crate::config::LaunchOptions) -> Result<bool> {
+    let mut changes = Values::new();
+    let left: Vec<&str> = launch
+        .debug_vars
+        .lines()
+        .filter(|line| {
+            let read = crate::debug_vars::read(line, |_| false).active;
+            let moved = read.first().and_then(|(name, value)| {
+                let (_, key, values) = TESTS_WERE.iter().find(|(was, ..)| was == name)?;
+                Some((*key, values.iter().find(|(said, _)| said.eq_ignore_ascii_case(value))?.1))
+            });
+            // (A later line has the last word, as with the variables.)
+            moved.map(|(key, value)| changes.insert(key.into(), value.into())).is_none() && moved.is_none()
+        })
+        .collect();
+    if changes.is_empty() {
+        return Ok(false);
+    }
+    let left = left.join("\n");
+    save(data_dir, &changes)?;
+    launch.debug_vars = left;
+    Ok(true)
+}
+
+/// Whether hair is to be finer: the maker of the pack has to hear it too, who reads no settings.ini.
+pub fn fine_hair(data_dir: &Path) -> bool {
+    load(data_dir).is_ok_and(|values| values.get("fine_hair").is_some_and(|value| value == "on"))
 }
 
 /// Display, camera, overlay, world & system rows that only the native version keeps.
@@ -1592,6 +1722,28 @@ mod tests {
         for mode in ["off", "on"] {
             let changes = Values::from([("sharper_textures".into(), mode.into())]);
             assert_eq!(parse(&rewrite("[picture]\nsharper_textures = on # keep\n", &changes).unwrap()), changes);
+        }
+    }
+
+    #[test]
+    fn variables_of_the_debug_tab_become_switches_and_the_rest_stays() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(path(temp.path()).parent().unwrap()).unwrap();
+        std::fs::write(path(temp.path()), "[picture]\nhdr = on ; mine\nsteady_leaves = off\n").unwrap();
+        let mut launch = crate::config::LaunchOptions {
+            debug_vars: "# from a guide\nLARP_PC_HOT_FUNCTIONS=1\nset LARP_STEADY_LEAVES=0\nLARP_STEADY_LEAVES=1\nLARP_PC_TURN_SMOOTH=0\nLARP_PC_RENDER_TIMES=2".into(),
+            ..Default::default()
+        };
+        assert!(take_over_tests(temp.path(), &mut launch).unwrap());
+        assert_eq!(launch.debug_vars, "# from a guide\nLARP_PC_RENDER_TIMES=2");
+        let values = load(temp.path()).unwrap();
+        let of = |key: &str| values.get(key).map(String::as_str);
+        assert_eq!([of("engine_functions"), of("steady_leaves"), of("texture_pacing"), of("hdr")], [Some("on"), Some("on"), Some("patient"), Some("on")]);
+        assert!(!take_over_tests(temp.path(), &mut launch).unwrap(), "once");
+        launch.debug_vars = "LARP_PC_HOT_FUNCTIONS=some_name".into();
+        assert!(!take_over_tests(temp.path(), &mut launch).unwrap(), "no switch says that");
+        for (_, key, values) in TESTS_WERE {
+            assert!(values.iter().all(|(_, value)| valid_choice(key, value)), "{key}");
         }
     }
 
