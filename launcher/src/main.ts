@@ -196,6 +196,15 @@ const TITLE_CASE: Values = {
   high: 'High',
   ultra: 'Ultra',
   full: 'Full',
+  vanilla_plus: 'Vanilla+',
+  photopic_drt: 'PhotopicDRT',
+  psychov: 'PsychoV-37',
+  sdr: 'SDR',
+  dci_p3: 'DCI-P3',
+  bt2020: 'BT.2020',
+  square_dpad_down: 'Square + D-pad down',
+  stick_clicks: 'Both sticks pressed',
+  steam_grip: 'Steam Grip',
 }
 
 const MAX_LOG_LINES = 8000
@@ -1437,8 +1446,9 @@ function renderSegmentedHtml(
   current: string,
   options: SegmentedOption[],
   disabled = false,
+  name = definitions.get(key)?.label ?? key,
 ): string {
-  return `<div class="segmented" role="radiogroup" aria-label="${esc(key)}">${options
+  return `<div class="segmented" role="radiogroup" aria-label="${esc(name)}">${options
     .map(opt => {
       const pressed = opt.matches ? opt.matches.includes(current) : current === opt.value
       const isDisabled = disabled || Boolean(opt.disabled)
@@ -2198,7 +2208,7 @@ function renderQuickGraphicsInner(): string {
         renderSegmentedHtml('option', 'console', config.launch.console, [
           { value: 'series-s', label: 'Series S' },
           { value: 'series-x', label: 'Series X' },
-        ]) + renderPs5ProPills(),
+        ], false, 'Console profile') + renderPs5ProPills(),
       )}
       ${row('Resolution', 'Size of the game window.', renderResolutionSelectHtml('quick-resolution'))}
       ${row(
@@ -2637,6 +2647,7 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
       String(val),
       field.choices.map(([v, l]) => ({ value: v, label: l })),
       dim.disabled,
+      field.label,
     )
     if (field.key === 'console') controlHtml = `<div class="console-pair">${controlHtml}${renderPs5ProPills()}</div>`
   } else if (field.control === 'select' && field.choices) {
