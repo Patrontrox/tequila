@@ -23,6 +23,7 @@ pub unsafe extern "system" fn tequila_start() {
 }
 
 extern "system" fn begin() -> usize {
+    tequila_pc::build_name::set(option_env!("TEQUILA_BUILD_ID"), option_env!("TEQUILA_VERSION"));
     /// After how many milliseconds memory given back goes back to Windows, and that a page of it only counts once it is used.
     const GOES_BACK_AFTER: i32 = 15;
     const ONLY_WHEN_USED: i32 = 40;

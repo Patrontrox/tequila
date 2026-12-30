@@ -392,7 +392,7 @@ impl Overlay {
             numbers: numbers.clone(),
             size,
             model: crate::system::model(),
-            build: option_env!("TEQUILA_BUILD_ID").unwrap_or("dev"),
+            build: crate::build_name::id(),
             made: render::figures::made(size),
             each: self.each,
             pipelines: counted.pipelines,

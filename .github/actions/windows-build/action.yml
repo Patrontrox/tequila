@@ -13,12 +13,6 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Set the version
-      shell: bash
-      env:
-        RELEASE_TAG: ${{ inputs.tag }}
-      run: python scripts/set-version.py "$RELEASE_TAG"
-
     # The virus scanner reads every file a build writes. (The machine is thrown away afterwards; where it refuses, the build is only slower.)
     - name: Leave the build folders to the compiler
       shell: pwsh
@@ -51,7 +45,7 @@ runs:
         if ('${{ inputs.cache }}' -ne 'launcher') {
           $flags = @('-C', 'target-cpu=x86-64-v3') + $flags
           $lines += "DXC=$dxc", 'CC_SHELL_ESCAPED_FLAGS=1', "CFLAGS='/d1trimfile:$repo\'",
-            "CARGO_PROFILE_RELEASE_LTO=$env:LTO", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=$(if ($env:LTO -eq 'fat') { 1 } else { 16 })"
+            "TEQUILA_VERSION=$('${{ inputs.tag }}'.TrimStart('v'))", "CARGO_PROFILE_RELEASE_LTO=$env:LTO", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=$(if ($env:LTO -eq 'fat') { 1 } else { 16 })"
         }
         $lines += "CARGO_ENCODED_RUSTFLAGS=$($flags -join [string][char]0x1F)"
         $lines >> $env:GITHUB_ENV
@@ -62,7 +56,18 @@ runs:
         workspaces: ${{ inputs.workspace }}
         shared-key: ${{ inputs.cache }}-${{ env.LTO }}
 
+    # The launcher's manifests carry the version. The two others are told it (TEQUILA_VERSION) and their manifests stay as they are: a new number there
+    # has every crate compiled anew. (After the cache, whose key has the manifests in it.)
+    - name: Set the launcher's version
+      if: inputs.cache == 'launcher'
+      shell: bash
+      env:
+        RELEASE_TAG: ${{ inputs.tag }}
+      run: python scripts/set-version.py "$RELEASE_TAG"
+
+    # (Not for the launcher: of it, only the crates of others could come from there, and those are in the cache above.)
     - name: Restore what was compiled before
+      if: inputs.cache != 'launcher'
       uses: actions/cache/restore@v4
       with:
         path: ${{ env.SCCACHE_DIR }}
@@ -70,6 +75,7 @@ runs:
         restore-keys: sccache-${{ inputs.cache }}-
 
     - name: Install sccache
+      if: inputs.cache != 'launcher'
       shell: pwsh
       env:
         GH_TOKEN: ${{ github.token }}

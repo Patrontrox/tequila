@@ -114,6 +114,7 @@ jobs:
           # (One after the other: at once they write over each other's files.)
           cargo build --release --locked -p tequila-game --lib --target x86_64-pc-windows-msvc --timings
           if ($LASTEXITCODE -ne 0) { throw "Native lib build failed with exit code $LASTEXITCODE." }
+          python ../scripts/build-timings.py target/cargo-timings/cargo-timing.html
           cargo build --release --locked -p tequila-game --bin tequila-native --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { throw "Native bin build failed with exit code $LASTEXITCODE." }
           sccache --show-stats
@@ -129,14 +130,6 @@ jobs:
           path: |
             native/target/x86_64-pc-windows-msvc/release/tequila_native.dll
             native/target/x86_64-pc-windows-msvc/release/tequila-native.exe
-
-      - name: Upload what took how long
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: native-timings
-          retention-days: 3
-          path: native/target/cargo-timings/cargo-timing.html
 
       - name: Keep what was compiled
         if: always() && steps.compile.outcome == 'success'
@@ -179,10 +172,9 @@ jobs:
           pnpm run build
           if ($LASTEXITCODE -ne 0) { throw "pnpm run build failed with exit code $LASTEXITCODE." }
           Set-Location src-tauri
-          cargo build --release --locked
+          cargo build --release --locked --timings
           if ($LASTEXITCODE -ne 0) { throw "Launcher build failed with exit code $LASTEXITCODE." }
-          sccache --show-stats
-          sccache --stop-server | Out-Null
+          python ../../scripts/build-timings.py target/cargo-timings/cargo-timing.html
 
       - name: Upload launcher binary
         uses: actions/upload-artifact@v4
@@ -192,13 +184,6 @@ jobs:
           retention-days: 1
           compression-level: 1
           path: launcher/src-tauri/target/release/tequila-launcher.exe
-
-      - name: Keep what was compiled
-        if: always() && steps.compile.outcome == 'success'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ env.SCCACHE_DIR }}
-          key: sccache-launcher-${{ github.run_id }}-${{ github.run_attempt }}
 
   classic:
     needs: prepare
@@ -240,6 +225,23 @@ jobs:
             throw "Unexpected D3D12Core.dll SHA256: $hash"
           }
 
+      # apps/larp/build.rs compiles what is older than its source, and a checkout makes every source new.
+      - name: Clear old replacement shaders
+        shell: bash
+        run: rm -rf target/shader-replace
+
+      - name: Cache the replacement shaders
+        id: shaders
+        uses: actions/cache@v4
+        with:
+          path: target/shader-replace
+          key: shader-replace-${{ hashFiles('shaders/**', 'apps/larp/build.rs', 'apps/larp/build_support/**') }}
+
+      - name: Take them as they are
+        if: steps.shaders.outputs.cache-hit == 'true'
+        shell: bash
+        run: find target/shader-replace -type f -exec touch {} +
+
       - name: Unpack the list of pipelines
         shell: pwsh
         run: |
@@ -266,6 +268,7 @@ jobs:
           Get-Content prebuild.log -Tail 60
           $failed = @(Select-String -Path prebuild.log -Pattern '^\s*error: (could not compile|failed to run custom build command for) `([^` ]+)' | ForEach-Object { $_.Matches[0].Groups[2].Value } | Select-Object -Unique)
           if ($failed.Count -ne 1 -or $failed[0] -ne 'larp') { throw "Expected larp alone to wait for the native files, got: $($failed -join ', ')." }
+          python scripts/build-timings.py target/cargo-timings/cargo-timing.html
           sccache --show-stats
           sccache --stop-server | Out-Null
           exit 0
@@ -293,7 +296,7 @@ jobs:
               fi
               ended=$(gh api "$api/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" --jq ".jobs[] | select(.name == \"$2\") | .conclusion // empty" | tr -d '\r')
               if [[ -n "$ended" && "$ended" != success ]]; then echo "The $2 job ended: $ended." >&2; exit 1; fi
-              sleep 10
+              sleep 5
             done
             echo "$1 did not come within an hour." >&2
             exit 1
@@ -305,8 +308,9 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
-          cargo build --release --locked -p larp --features native-pack --target x86_64-pc-windows-msvc
+          cargo build --release --locked -p larp --features native-pack --target x86_64-pc-windows-msvc --timings
           if ($LASTEXITCODE -ne 0) { throw "Classic build failed with exit code $LASTEXITCODE." }
+          python scripts/build-timings.py target/cargo-timings/cargo-timing.html
 
           $ErrorActionPreference = 'Stop'
           $targetDir = Join-Path $env:GITHUB_WORKSPACE 'target'
@@ -329,17 +333,14 @@ jobs:
           if (-not $carried) { throw 'tequila.exe does not carry the list of pipelines.' }
           Write-Host 'tequila.exe carries the list of pipelines.'
 
-      - name: Upload what took how long
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: classic-timings
-          retention-days: 3
-          path: target/cargo-timings/cargo-timing.html
-
       - name: Package portable Windows x64 release
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         run: |
+          # (The packer compares the manifests, which the build left as they were.)
+          python scripts/set-version.py $env:RELEASE_TAG
+          if ($LASTEXITCODE -ne 0) { throw "The version could not be set: exit code $LASTEXITCODE." }
           pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -AllowDirty -SkipBuild -SkipInstaller -BuildId $env:TEQUILA_BUILD_ID
           if ($LASTEXITCODE -ne 0) { throw "Packaging failed with exit code $LASTEXITCODE." }
 

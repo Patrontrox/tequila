@@ -19,6 +19,7 @@
 //! [`title`] names the build all addresses are of; [`d3d`] is what every caller of Direct3D shares.
 mod achievements;
 mod advice;
+pub mod build_name;
 pub mod d3d;
 pub mod engine;
 mod impulse;

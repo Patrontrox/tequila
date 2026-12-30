@@ -474,7 +474,7 @@ impl Default for PerfSnapshot {
             hdr_active: false,
             reflex_label: None,
             console_profile: "XSX",
-            build_version: env!("CARGO_PKG_VERSION"),
+            build_version: crate::version::version(),
             limiter: None,
             gpu_busy_pct: None,
             gpu_copied_mb: None,

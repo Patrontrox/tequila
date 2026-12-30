@@ -286,7 +286,7 @@ fn start_session() {
         if unsafe { atexit(close) } != 0 {
             return give_up("Cannot register NR session cleanup".into());
         }
-        begin_run(dir.join("nr-session.lock"), env!("CARGO_PKG_VERSION"));
+        begin_run(dir.join("nr-session.lock"), crate::version::version());
     });
 }
 
