@@ -153,6 +153,8 @@ fn clock() -> u64 {
 struct State {
     state: ID3D12PipelineState,
     used: OnceLock<()>,
+    /// The same with another program, for the quick card's Check, and whether that was set before ([`super::renewed::other`]).
+    other: Option<(ID3D12PipelineState, OnceLock<()>)>,
     born: Instant,
     /// How often lists had it set, while somebody wants to know ([`slow::begins`]).
     sets: AtomicU32,
@@ -401,7 +403,8 @@ impl Made {
     /// threads that set the same new state at the same moment have brought NVIDIA's driver down; it seems to finish a state when it is
     /// first set, and not to guard that.
     pub fn set(&self, list: &ID3D12GraphicsCommandList) -> bool {
-        let Some(State { state, used, sets, .. }) = self.there() else { return false };
+        let Some(State { state, used, sets, other, .. }) = self.there() else { return false };
+        let (state, used) = other.as_ref().filter(|_| super::renewed::light_turned()).map_or((state, used), |(state, used)| (state, used));
         let began = slow::begins();
         // SAFETY: a live list. (It does not hold on to the state: that stays until the card is through with every list that may have it.)
         let set = || unsafe { list.SetPipelineState(state) };
@@ -469,12 +472,16 @@ impl Made {
 
     /// For whoever began to make it.
     fn finish(&self, result: Result<ID3D12PipelineState, String>) {
+        self.finish_with(result, None);
+    }
+
+    fn finish_with(&self, result: Result<ID3D12PipelineState, String>, other: Option<ID3D12PipelineState>) {
         let mut done = lock(&self.done);
         self.since.store(0, Ordering::Release);
         match result {
             Ok(state) => {
                 let state = State {
-                    state, used: OnceLock::new(), born: Instant::now(), sets: AtomicU32::new(0),
+                    state, used: OnceLock::new(), other: other.map(|other| (other, OnceLock::new())), born: Instant::now(), sets: AtomicU32::new(0),
                     #[cfg(test)]
                     released: None,
                 };
@@ -1658,7 +1665,8 @@ impl Shared {
         let there = result.is_ok();
         if there { &self.made } else { &self.failed }.fetch_add(1, Ordering::AcqRel);
         self.making.fetch_sub(1, Ordering::AcqRel);
-        made.finish(result);
+        let other = if there { recipe.other(&self.device) } else { None };
+        made.finish_with(result, other);
         if there {
             lock(&self.there).push(made.clone());
         }
@@ -2160,6 +2168,22 @@ impl Recipe {
             self.compile(device, first, pixel, compiled, name).map(|state| Some((state, false)))
         })?;
         made.ok_or_else(|| format!("{}: this driver's compiler crashes on it, so it is left out ({:032x})", self.programs, left_out.unwrap_or_default()))
+    }
+
+    /// The same pipeline with the program the quick card's Check compares with. (Not kept on disk: it is one, and only there with a card.)
+    fn other(&self, device: &ID3D12Device2) -> Option<ID3D12PipelineState> {
+        let first = &self.programs.first;
+        let code = super::renewed::other(first.hash, first.stage, &first.code)?;
+        match self.make_of(device, code, None, None) {
+            Ok(state) => {
+                super::renewed::has_other();
+                Some(state)
+            }
+            Err(why) => {
+                tracing::warn!("PC renderer: the quick card cannot compare Steady Indirect Light: {why}");
+                None
+            }
+        }
     }
 
     /// `finished`: none where nobody knows what Windows has; then what is kept is all there is.

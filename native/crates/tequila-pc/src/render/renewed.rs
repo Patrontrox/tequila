@@ -21,6 +21,7 @@
 //! It is made with `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug shaders/programs/<hash>.compute.hlsl`,
 //! the second with `-Gis` too, as Beer makes it. Its two other builds have `-D SHORT_HISTORY=1` (`_short`) and `-D STEADY_LEAVES=1` (`_leaves`).
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use super::desc::Stage;
 
@@ -100,6 +101,43 @@ fn light_choice(stays: bool, leaves: bool, raw: bool) -> Option<&'static [u8]> {
     } else {
         None
     }
+}
+
+/// Whether [`other`] runs in the place of the light's program: the quick card's Check compares the two in play.
+static OTHER: AtomicBool = AtomicBool::new(false);
+/// Some list has the light's program, and the other one of it is there.
+static HAS_OTHER: AtomicBool = AtomicBool::new(false);
+
+/// The light's program is to be the other one: without Steady Indirect Light where it is on, with it where it is off.
+pub(crate) fn turn_light(on: bool) {
+    OTHER.store(on, Relaxed);
+}
+
+pub(super) fn light_turned() -> bool {
+    OTHER.load(Relaxed)
+}
+
+/// Whether there is something to turn ([`turn_light`]).
+pub(crate) fn light_turns() -> bool {
+    HAS_OTHER.load(Relaxed)
+}
+
+pub(super) fn has_other() {
+    HAS_OTHER.store(true, Relaxed);
+}
+
+pub(crate) fn light_is_steady() -> bool {
+    !light_stays()
+}
+
+/// The program that stands for [`LIGHT`] with the switch the other way round, if `code` runs now. Only with a quick card, as nobody else can turn it.
+pub(super) fn other(hash: u64, stage: Stage, code: &[u8]) -> Option<&'static [u8]> {
+    (hash == LIGHT && crate::panels::has_quick_card()).then(|| other_of(stage, code, light_stays(), steady_leaves())).flatten()
+}
+
+fn other_of(stage: Stage, code: &[u8], stays: bool, leaves: bool) -> Option<&'static [u8]> {
+    // (Off, it is the short one also where the pack's own would run: that is what it is like, and it has the same rules at a car.)
+    light_of(stage, code, !stays, leaves, true)
 }
 
 /// The choice for a process that reads no settings.ini.
@@ -298,6 +336,17 @@ mod tests {
         assert_eq!(steady, named_for(light_choice(false, false, true)));
         // Without the steady light there are no steadier leaves.
         assert_eq!([short, pack], [named_for(light_choice(true, true, true)), named_for(light_choice(true, true, false))]);
+    }
+
+    #[test]
+    fn the_other_light_is_the_one_with_the_switch_the_other_way_round() {
+        let of = |code, stays, leaves| other_of(Stage::Compute, code, stays, leaves).map(<[u8]>::as_ptr);
+        assert_eq!(of(LIGHT_STEADY, false, false), Some(LIGHT_SHORT.as_ptr()));
+        assert_eq!(of(LIGHT_LEAVES, false, true), Some(LIGHT_SHORT.as_ptr()));
+        assert_eq!(of(LIGHT_SHORT, true, false), Some(LIGHT_STEADY.as_ptr()));
+        assert_eq!(of(LIGHT_SHORT, true, true), Some(LIGHT_LEAVES.as_ptr()));
+        assert!(other_of(Stage::Pixel, LIGHT_STEADY, false, false).is_none());
+        assert!(other_of(Stage::Compute, &[], false, false).is_none(), "one that binds something else has none");
     }
 
     #[test]

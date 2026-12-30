@@ -166,6 +166,11 @@ pub(crate) fn page_changed() {
     tell(Event::Page);
 }
 
+/// Whether the player asked for the quick card.
+pub(crate) fn has_quick_card() -> bool {
+    quick_card::there()
+}
+
 /// Whether this key is the performance overlay's.
 pub(crate) fn is_overlay_key(vk: usize) -> bool {
     vk != 0 && vk == usize::from(OVERLAY_KEY.load(Relaxed))

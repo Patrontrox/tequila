@@ -1011,12 +1011,17 @@ fn paint_dlss5_card(panel: &Panel, out_w: u32, out_h: u32) -> Option<Prepared> {
     let w = (364.0 * s).round() as u32;
     let row_h = 24.0 * s;
     let header_h = 39.0 * s;
-    let has_tabs = panel.tabs.len() == 2;
+    let has_tabs = panel.tabs.len() >= 2;
     let tab_bar_h = if has_tabs { 34.0 * s } else { 0.0 };
     let footer_h = 25.0 * s;
     let pad_x = 15.0 * s;
     let pad_top = 7.0 * s;
-    let n_rows = panel.rows.len().max(1);
+    // (A page that has other keys says so itself, in a last row of its own.)
+    let (rows, hint) = match panel.rows.split_last() {
+        Some((last, rows)) if last.band == Band::Title => (rows, last.spans.first().map_or("", |sp| sp.text.as_str())),
+        _ => (&panel.rows[..], "PgUp/PgDn Tab  •  Arrows  •  Home A/B  •  End Save"),
+    };
+    let n_rows = rows.len().max(1);
     let has_split = n_rows >= 18;
     let split_gap = if has_split { 9.0 * s } else { 0.0 };
     let splits = if has_split { 2.0 } else { 0.0 };
@@ -1055,7 +1060,7 @@ fn paint_dlss5_card(panel: &Panel, out_w: u32, out_h: u32) -> Option<Prepared> {
     let nr_on = nr_row
         .and_then(|r| r.spans.get(1))
         .is_some_and(|sp| sp.text != "off");
-    let title = if panel.active_tab == 1 { "PRO / RT" } else { "DLSS 5 PRO" };
+    let title = if panel.active_tab == 0 { "DLSS 5 PRO" } else { panel.tabs.get(panel.active_tab).map_or("", String::as_str) };
     c.draw_text(
         pad_x,
         11.5 * s,
@@ -1073,25 +1078,28 @@ fn paint_dlss5_card(panel: &Panel, out_w: u32, out_h: u32) -> Option<Prepared> {
     } else {
         ([58, 48, 78, 220], [186, 176, 206, 255], "OFF")
     };
-    c.fill_rounded_rect(pill, pill_h * 0.5, pill_bg);
-    c.draw_text(
-        pill.x + pill.w * 0.5,
-        pill.y + 3.0 * s,
-        FontStyle::UiBold,
-        10.5 * s,
-        pill_fg,
-        TextAlign::Center,
-        pill_txt,
-    );
+    // (A page of another kind says nothing of DLSS 5.)
+    if rows.len() == panel.rows.len() {
+        c.fill_rounded_rect(pill, pill_h * 0.5, pill_bg);
+        c.draw_text(
+            pill.x + pill.w * 0.5,
+            pill.y + 3.0 * s,
+            FontStyle::UiBold,
+            10.5 * s,
+            pill_fg,
+            TextAlign::Center,
+            pill_txt,
+        );
+    }
 
     // Dedicated pill tab bar right below header
     if has_tabs {
         let gap = 8.0 * s;
-        let tab_w = (w as f32 - 2.0 * pad_x - gap) * 0.5;
+        let n = panel.tabs.len() as f32;
+        let tab_w = (w as f32 - 2.0 * pad_x - gap * (n - 1.0)) / n;
         let tab_h = 24.0 * s;
         let ty = header_h + 2.0 * s;
-        let labels = ["DLSS 5", "PRO / RT"];
-        for (i, label) in labels.iter().enumerate() {
+        for (i, label) in panel.tabs.iter().enumerate() {
             let active = panel.active_tab == i;
             let tr = Rect::new(pad_x + i as f32 * (tab_w + gap), ty, tab_w, tab_h);
             if active {
@@ -1130,7 +1138,7 @@ fn paint_dlss5_card(panel: &Panel, out_w: u32, out_h: u32) -> Option<Prepared> {
 
     // Setting rows with subtle dividers between Automation / DLSS 5 / Color & Optics
     let mut y = header_h + tab_bar_h + pad_top;
-    for (idx, row) in panel.rows.iter().enumerate() {
+    for (idx, row) in rows.iter().enumerate() {
         if has_split && (idx == 6 || idx == 16) {
             c.fill_rounded_rect(
                 Rect::new(pad_x, y + 3.0 * s, w as f32 - 2.0 * pad_x, 1.0),
@@ -1191,7 +1199,7 @@ fn paint_dlss5_card(panel: &Panel, out_w: u32, out_h: u32) -> Option<Prepared> {
         10.0 * s,
         [168, 160, 192, 210],
         TextAlign::Center,
-        "PgUp/PgDn Tab  •  Arrows  •  Home A/B  •  End Save",
+        hint,
     );
 
     Some(Image::of(c.width, c.height, &c.pixels, 0))

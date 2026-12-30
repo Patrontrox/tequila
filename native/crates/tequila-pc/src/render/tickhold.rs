@@ -1116,11 +1116,10 @@ pub(super) fn tick(frame: u64, keep: bool, slept: u64) -> u64 {
     }
     let at = if keep {
         // (With XeMFG the driver would not do better, but far worse: `reflex::xemfg`.)
-        if focused && state.stuck() && !xemfg {
+        // (While the two take turns, or once the hold has won them, frames were or are held against the driver's: that says more than presents, which stand
+        // with generated pictures whoever has the ticks, for each of them waits for its place on the screen.)
+        if focused && state.stuck() && !xemfg && !(each != 0 && state.tries) {
             give_up();
-            if world && state.tries && let Some(line) = state.trial.fails("presents stand however late the ticks begin") {
-                tracing::info!("{line}");
-            }
         }
         state.plan(frame, before)
     } else {
