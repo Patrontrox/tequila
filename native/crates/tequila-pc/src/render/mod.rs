@@ -148,6 +148,7 @@ pub(crate) mod textures;
 mod theirs;
 mod mip_bias;
 pub mod upscaler;
+mod holdtrial;
 mod tickhold;
 mod xefg;
 mod xess;

@@ -10,7 +10,8 @@
 //!
 //! With the mode on the tick is held by us as a rule and not by the driver ([`super::tickhold`]), whose own mode is off then: its sleep has no margin,
 //! and with it on a present stands until the card is nearly done. The markers go on. The driver has the ticks where the screen's refresh holds the
-//! presents, where more than one picture is generated to a frame, and where the hold gave up ([`own_hold`]). `LARP_SL_REFLEX_SLEEP`: `1` the driver
+//! presents, and where the hold gave up ([`own_hold`]). Where more than one picture is generated to a frame it is found out in play who does better
+//! ([`super::holdtrial`], `LARP_PC_REFLEX_MFG`). `LARP_SL_REFLEX_SLEEP`: `1` the driver
 //! always, `hold` always the hold, `0` nobody. The rules are those of Tequila's `crates/larp-gpu/src/reflex.rs`.
 //!
 //! Where NVIDIA's Streamline is set up ([`super::streamline`]) the mode, the sleeps and the markers go through it, which passes them on to the driver: its
@@ -170,6 +171,34 @@ fn cap_holds() -> bool {
     *ON.get_or_init(|| super::dlss_inputs::says("LARP_PC_REFLEX_FG_CAP")) && super::pace::capped()
 }
 
+/// `LARP_PC_REFLEX_MFG`: whose the ticks are where DLSS itself makes two pictures or more to a frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Many {
+    /// Both take turns in play, and the better one keeps them ([`super::holdtrial`]).
+    Tried,
+    Driver,
+    Hold,
+}
+
+fn many_by(value: &str) -> Many {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "0" | "off" | "false" | "driver" => Many::Driver,
+        "hold" => Many::Hold,
+        _ => Many::Tried,
+    }
+}
+
+fn many() -> Many {
+    static MANY: OnceLock<Many> = OnceLock::new();
+    *MANY.get_or_init(|| many_by(&std::env::var("LARP_PC_REFLEX_MFG").unwrap_or_default()))
+}
+
+/// Whether nothing but who is better says whose the ticks are with `each` pictures to a frame: the rules of 2x, but for the number. `paced`:
+/// [`driver_paces`] says so of 2x.
+fn open(holder: Holder, many: Many, each: u32, paced: bool, refresh: bool) -> bool {
+    holder == Holder::Auto && many != Many::Driver && each > 1 && !paced && !refresh
+}
+
 /// With a binding flip cap, an idle GPU can coexist with several queued ticks.
 /// Keep slReflexSleep before input instead of disabling low latency behind Streamline.
 fn driver_paces(each: u32, fix: bool, refused: bool, capped: bool, unlocked: impl FnOnce() -> bool) -> bool {
@@ -318,7 +347,13 @@ fn meant() -> (u8, u32) {
     let xemfg = dlss && xemfg();
     let (counted, useful, given_up) = kept(xemfg, each, super::tickhold::useful(), super::tickhold::given_up(), super::tickhold::blind());
     let left = FG_REFUSED.load(Relaxed) || HALVED.load(Relaxed);
-    let paced = streamline && dlss && driver_paces(counted, fg_fix(), left, cap_holds(), || !xemfg && super::generate::unlocked());
+    let of = |each| driver_paces(each, fg_fix(), left, cap_holds(), || !xemfg && super::generate::unlocked());
+    // An RTX 50's own 3x and more: the hold has the ticks there if it proved the better one, by the rules of 2x.
+    let open = streamline && dlss && !xemfg && mode != OFF && least == 0 && open(policy, many(), each, each > 1 && of(1), super::refresh::interval() != 0);
+    let tried = super::tickhold::tried(open && many() == Many::Tried);
+    let counted = if tried || open && many() == Many::Hold { 1 } else { counted };
+    let useful = if tried { true } else { useful };
+    let paced = streamline && dlss && of(counted);
     // Streamline does not report refresh headroom for generated pictures. Don't infer it from the last ordinary frame.
     let refresh = if each == 0 {
         super::refresh::holds()
@@ -851,6 +886,25 @@ pub(super) mod tests {
         assert!(!own_hold(Holder::Auto, 1, true, false, true, false), "the hold gave up");
         assert!(!driver_sleeps(BOOST | STREAMLINE | GENERATES, Holder::Nobody));
         assert!(!driver_sleeps(BOOST | PAUSED, Holder::Driver));
+    }
+
+    #[test]
+    fn with_more_pictures_the_ticks_are_open_only_where_nothing_else_has_a_say() {
+        let of = |holder, many, each, paced, refresh| open(holder, many, each, paced, refresh);
+        for many in [Many::Tried, Many::Hold] {
+            assert!((2..=5).all(|each| of(Holder::Auto, many, each, false, false)));
+            assert!((0..=1).all(|each| !of(Holder::Auto, many, each, false, false)), "2x has rules of its own");
+            assert!(!of(Holder::Auto, many, 2, true, false) && !of(Holder::Auto, many, 2, false, true));
+            assert!([Holder::Driver, Holder::Nobody, Holder::Hold].into_iter().all(|h| !of(h, many, 2, false, false)));
+        }
+        assert!(!of(Holder::Auto, Many::Driver, 2, false, false));
+        assert_eq!(["", "auto", "driver", "0", " Hold "].map(many_by), [Many::Tried, Many::Tried, Many::Driver, Many::Driver, Many::Hold]);
+        // What an unlocker makes, a frame limit or a driver that refused: as with 2x, the driver's.
+        assert!(driver_paces(1, true, false, false, || true) && driver_paces(1, true, true, false, || false) && driver_paces(1, true, false, true, || false));
+        // Counted as one picture, the hold has them, and the driver's mode is off behind Streamline.
+        let own = own_hold(Holder::Auto, 1, true, false, false, driver_paces(1, true, false, false, || false));
+        assert!(own && !driver_sleeps(ON | STREAMLINE | GENERATES | OWN, Holder::Auto));
+        assert_eq!(through_streamline(ON | STREAMLINE | GENERATES | OWN), (1, true));
     }
 
     #[test]
