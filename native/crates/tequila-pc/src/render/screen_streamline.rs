@@ -1185,7 +1185,7 @@ mod tests {
         // (A hundred presents of a menu are in the first answer.)
         assert_eq!([flow.counts(true, 101), flow.counts(true, 4), flow.counts(true, 1), flow.counts(true, 0)], [0, 3, 0, 0]);
         assert_eq!([flow.counts(false, 1), flow.counts(true, 9), flow.counts(true, 2)], [0, 0, 1]);
-        assert_eq!(flow.counts(true, u32::MAX), 16, "no such number is taken at its word");
+        assert_eq!(flow.counts(true, u32::MAX), 4 * (MOST + 1), "no such number is taken at its word");
     }
 
     #[test]

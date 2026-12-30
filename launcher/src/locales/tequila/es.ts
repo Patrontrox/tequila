@@ -391,6 +391,8 @@ export default {
   "Projection": "Proyección",
   "Turn on Frame Generation above to change its camera.": "Activa Frame Generation arriba para cambiar su cámara.",
   "MFGUnlocker.dll found: with the native engine, an RTX 40 can make 3× and 4×.": "MFGUnlocker.dll encontrado: con el motor nativo, una RTX 40 puede hacer 3× y 4×.",
+  "5× and 6× need DLSS on an RTX 50.": "5× y 6× necesitan DLSS en una RTX 50.",
+  "Intel XeSS Frame Generation makes 4× at the most.": "La generación de fotogramas de Intel XeSS llega como máximo a 4×.",
   "MFGUnlocker.dll not found: with the native engine, an RTX 40 stays at 2×.": "MFGUnlocker.dll no encontrado: con el motor nativo, una RTX 40 se queda en 2×.",
   "NVIDIA Streamline not found: MFGUnlocker.dll needs it.": "NVIDIA Streamline no encontrado: MFGUnlocker.dll lo necesita.",
   "MFG-Unlocker is off: with the native engine, an RTX 40 stays at 2×.": "MFG-Unlocker está desactivado: con el motor nativo, una RTX 40 se queda en 2×.",

@@ -191,6 +191,8 @@ const TITLE_CASE: Values = {
   '2x': '2×',
   '3x': '3×',
   '4x': '4×',
+  '5x': '5×',
+  '6x': '6×',
   low: 'Low',
   medium: 'Medium',
   high: 'High',
@@ -386,6 +388,10 @@ function isIntelGpu(): boolean {
   return Boolean(hardware?.gpu && /\bintel\b|\barc\b/i.test(hardware.gpu))
 }
 
+function isRtx50(): boolean {
+  return /RTX\s*50\d\d/i.test(hardware?.gpu ?? '')
+}
+
 /** What 3x and 4x of the native engine wait for on an RTX 40. */
 type NativeMfg = 'found' | 'missing' | 'streamline' | 'off'
 
@@ -399,7 +405,7 @@ const nativeMfgTexts: Record<NativeMfg, string> = {
 /** That, or nothing where it is no question: the classic engine makes them without the file, an RTX 50 does by itself. */
 function nativeMfg(): NativeMfg | undefined {
   if (config.launch.engine !== 'native' || !mfgStatus) return undefined
-  if (!isNvidiaGpu() || /RTX\s*50\d\d/i.test(hardware?.gpu ?? '')) return undefined
+  if (!isNvidiaGpu() || isRtx50()) return undefined
   if (['fsr', 'xess'].includes(settingValue('frame_generator'))) return undefined
   if (!mfgStatus.found) return 'missing'
   if (mfgStatus.streamline === false) return 'streamline'
@@ -439,20 +445,27 @@ function settleXemfgMultiplier(): void {
   void flushSettingWrites()
   setNotice(next.change === 'held' ? xemfgCountText() : 'XeMFG is off: your Frame Generation choice from before is back.')
 }
+const ABOVE_4X = ['5x', '6x']
+const ABOVE_2X = ['3x', '4x', ...ABOVE_4X]
 
 function frameGenerationOptions(): SegmentedOption[] {
   const gen = settingValue('frame_generator')
   const above2x = (change: Partial<SegmentedOption>): SegmentedOption[] =>
     segmentedTitleControls.frame_generation.map(opt =>
-      opt.value === '3x' || opt.value === '4x' ? { ...opt, ...change } : opt,
+      ABOVE_2X.includes(opt.value) ? { ...opt, ...change } : opt,
     )
+  const above4x = (options: SegmentedOption[], title: string): SegmentedOption[] =>
+    options.map(opt => (ABOVE_4X.includes(opt.value) ? { ...opt, disabled: true, title } : opt))
   if (gen === 'fsr') return above2x({ disabled: true, title: 'FSR Frame Generation supports 2× only.' })
   if (gen === 'xess' && !isIntelGpu()) {
     return above2x({ disabled: true, title: 'Intel XeSS Frame Generation runs at 2× on NVIDIA/AMD GPUs (3×/4× require Intel Arc).' })
   }
   if (xemfgCounts()) return above2x({ disabled: true, title: xemfgCountText() })
+  if (gen === 'xess') return above4x(segmentedTitleControls.frame_generation, 'Intel XeSS Frame Generation makes 4× at the most.')
   const mfg = nativeMfg()
-  return mfg ? above2x({ title: nativeMfgTexts[mfg] }) : segmentedTitleControls.frame_generation
+  const options = mfg ? above2x({ title: nativeMfgTexts[mfg] }) : segmentedTitleControls.frame_generation
+  // (A card that is not known yet has all of them: the game takes what the driver offers.)
+  return !hardware?.gpu || isRtx50() ? options : above4x(options, '5× and 6× need DLSS on an RTX 50.')
 }
 
 function larpRootDir(): string {
@@ -1014,10 +1027,10 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
     values.beer_rr = pendingSettingWrites.beer_rr = 'off'
   }
 
-  // Clamp 3x/4x down to 2x when switching to a generator that caps this GPU at 2x.
+  // Clamp 3x and above down to 2x when switching to a generator that caps this GPU at 2x.
   if (key === 'frame_generator' && (nextValue === 'fsr' || (nextValue === 'xess' && !isIntelGpu()))) {
     const fg = settingValue('frame_generation')
-    if (fg === '3x' || fg === '4x') {
+    if (ABOVE_2X.includes(fg)) {
       values.frame_generation = '2x'
       pendingSettingWrites.frame_generation = '2x'
     }
@@ -2166,7 +2179,7 @@ function renderQuickGraphicsInner(): string {
   const fgOff = fg === 'default' || fg === 'off'
   const gen = settingValue('frame_generator')
   const native = config.launch.engine === 'native'
-  const mfg = fg === '3x' || fg === '4x' ? nativeMfg() : undefined
+  const mfg = ABOVE_2X.includes(fg) ? nativeMfg() : undefined
 
   const row = (label: string, hint: string, control: string): string => `
       <div class="quick-item">

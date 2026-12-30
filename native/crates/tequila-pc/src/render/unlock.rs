@@ -16,7 +16,6 @@ use std::ffi::CStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::*};
 
-use super::generate::MOST;
 
 /// The player's own library is there.
 static UNLOCKER: AtomicBool = AtomicBool::new(false);
@@ -442,8 +441,11 @@ pub(super) fn most(most: u32) -> u32 {
     most_with(UNLOCKER.load(Relaxed) || INT8_MAKES.load(Relaxed), var("LARP_MFG_STREAMLINE_MOST").as_deref(), most)
 }
 
+/// Neither of them makes more than 4x.
+const MOST: u32 = 3;
+
 fn most_with(helped: bool, said: Option<&str>, most: u32) -> u32 {
-    if helped && said != Some("1") { MOST } else { most }
+    if helped && said != Some("1") { most.max(MOST) } else { most }
 }
 
 /// Whether pictures beyond what the card is offered, or all of them, are somebody else's work: `each` to a frame.
@@ -612,6 +614,8 @@ mod tests {
         assert_eq!((most_with(false, None, 1), most_with(true, Some("1"), 1)), (1, 1));
         // An RTX 50 has them without either.
         assert_eq!((most_with(false, None, 3), most_with(true, Some("1"), 3)), (3, 3));
+        // 6x is its own, and a library that is there all the same takes none of it away.
+        assert_eq!((most_with(false, None, 5), most_with(true, None, 5)), (5, 5));
     }
 
     #[test]
