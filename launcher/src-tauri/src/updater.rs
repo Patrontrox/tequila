@@ -20,10 +20,13 @@ use zip::ZipArchive;
 
 use crate::{config::Config, process};
 
-/// Asked first, and the only one where the player turned off "Allow dev updates".
+/// The stable channel. Asked first, and alone where the player turned the experimental channel off. Its packages come
+/// with a launcher that knows nothing of our channel: this one stays ([`Installed`]).
 pub const OFFICIAL_REPO: &str = "recompdev/tequila";
-/// Dev and release-candidate builds, asked only with "Allow dev updates" on (the default).
-pub const DEV_REPO: &str = "Ememas07/tequila";
+/// The experimental channel, on by default: the test builds of `.github/workflows/release.yml`, `v0.8.3-test.12`.
+pub const DEV_REPO: &str = "Patrontrox/tequila";
+/// What the versions of those say behind the `-`.
+const TEST_BUILD: &str = "test.";
 
 /// A build made with `TEQUILA_UPDATE_REPO` knows that repository alone.
 const PINNED_REPO: Option<&str> = option_env!("TEQUILA_UPDATE_REPO");
@@ -44,7 +47,7 @@ struct Source {
 }
 
 const MAIN: Source = Source { repo: REPO, name: "GitHub", prereleases: false };
-const DEV: Source = Source { repo: DEV_REPO, name: "GitHub (Ememas07/tequila)", prereleases: true };
+const DEV: Source = Source { repo: DEV_REPO, name: "GitHub (Patrontrox/tequila)", prereleases: true };
 
 impl Source {
     fn api(self) -> String {
@@ -132,7 +135,7 @@ fn experimental_tag(tag: &str) -> bool {
 
 /// `TEQUILA_EXPERIMENTAL_UPDATES=1`: also offer the dev repository's experimental test builds. Without it they are
 /// left out, because `0.8.3-rc1.exp` sorts above `0.8.3-rc1` and would otherwise replace the release candidate on
-/// every launcher that allows dev updates (the default).
+/// every launcher that is on the experimental channel (the default).
 fn experimental_updates_allowed() -> bool {
     std::env::var("TEQUILA_EXPERIMENTAL_UPDATES").is_ok_and(|v| v.trim() == "1")
 }
@@ -331,9 +334,52 @@ fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(os)
 }
 
-/// The release to offer: the official one if it is newer than this build, else, only where the player allowed it, a
-/// newer one from [`DEV_REPO`].
-pub fn check(allow_dev_updates: bool) -> Result<UpdateInfo> {
+/// The official release whose files are beside this launcher, of another version than its own. True as long as
+/// `tequila.exe` is that release's: any other package puts its own there, and the launcher that belongs to it.
+#[derive(Serialize, Deserialize)]
+struct Installed {
+    version: String,
+    tequila_sha: String,
+}
+
+const INSTALLED: &str = ".tequila-installed.json";
+
+fn note_installed(dir: &Path, version: &str) -> Result<()> {
+    let installed = Installed { version: version.to_owned(), tequila_sha: sha_hex(&fs::read(dir.join("tequila.exe"))?) };
+    write_atomic_file(&dir.join(INSTALLED), &serde_json::to_vec(&installed)?)
+}
+
+fn noted_version(dir: &Path) -> Option<String> {
+    let installed: Installed = serde_json::from_slice(&fs::read(dir.join(INSTALLED)).ok()?).ok()?;
+    parse_semver(&installed.version)?;
+    (sha_hex(&fs::read(dir.join("tequila.exe")).ok()?) == installed.tequila_sha).then_some(installed.version)
+}
+
+/// The version that is installed: this launcher's own, unless the engine is from an official release.
+pub fn installed_version(core_exe: &Path) -> String {
+    install_dir(core_exe).ok().and_then(|dir| noted_version(&dir)).unwrap_or_else(|| CURRENT_VERSION.to_owned())
+}
+
+fn install_dir(core_exe: &Path) -> Result<PathBuf> {
+    if let Some(dir) = core_exe.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        return Ok(dir.to_owned());
+    }
+    let exe = std::env::current_exe().context("Locating current launcher executable")?;
+    exe.parent().map(Path::to_owned).context("Could not determine TEQUILA install directory")
+}
+
+/// What a source has, for an install of version `current`.
+fn seen_from(mut info: UpdateInfo, current: &str) -> UpdateInfo {
+    if info.current_version != current {
+        info.update_available = info.asset_url.is_some() && is_newer(current, &info.latest_version);
+        info.current_version = current.to_owned();
+    }
+    info
+}
+
+/// The release to offer: the official one if it is newer than what is installed, else, only where the player allowed
+/// it, a newer one from [`DEV_REPO`].
+pub fn check(allow_dev_updates: bool, core_exe: &Path) -> Result<UpdateInfo> {
     if REPO.is_empty() {
         return Ok(UpdateInfo {
             current_version: CURRENT_VERSION.to_owned(),
@@ -348,14 +394,19 @@ pub fn check(allow_dev_updates: bool) -> Result<UpdateInfo> {
             source: "Local".to_owned(),
         });
     }
-    check_sources(allow_dev_updates && PINNED_REPO.is_none(), check_source)
+    let current = installed_version(core_exe);
+    check_sources(allow_dev_updates && PINNED_REPO.is_none(), |source| Ok(seen_from(check_source(source)?, &current)))
 }
 
 fn check_sources(
     allow_dev_updates: bool,
     mut fetch: impl FnMut(Source) -> Result<UpdateInfo>,
 ) -> Result<UpdateInfo> {
-    let main = fetch(MAIN);
+    let mut main = fetch(MAIN);
+    if !allow_dev_updates && let Ok(info) = &mut main {
+        // Back to the stable channel: a test build's version is above the release it was made from.
+        info.update_available |= info.asset_url.is_some() && leaves_experimental(&info.current_version, &info.latest_version);
+    }
     if !allow_dev_updates || main.as_ref().is_ok_and(|info| info.update_available) {
         return main;
     }
@@ -367,6 +418,12 @@ fn check_sources(
             main
         }
     }
+}
+
+/// Whether `current` is a build of the experimental channel, and `latest` a release.
+fn leaves_experimental(current: &str, latest: &str) -> bool {
+    let pre = |version| parse_semver(version).map(|v| v.pre);
+    pre(current).is_some_and(|p| p.starts_with(TEST_BUILD)) && pre(latest).is_some_and(|p| p.is_empty())
 }
 
 fn check_source(source: Source) -> Result<UpdateInfo> {
@@ -945,7 +1002,8 @@ fn collect_retired_shaders(
 /// Extract validated payload entries from `archive_file` into `install_dir`.
 /// Returns any new `tequila-launcher.exe` bytes separately so the caller can perform
 /// self-replacement only after every non-launcher file (including `tequila.exe`) succeeds.
-fn apply_archive(archive_file: File, install_dir: &Path) -> Result<(Option<Vec<u8>>, bool)> {
+/// With `keeps_launcher` the archive's is left out.
+fn apply_archive(archive_file: File, install_dir: &Path, keeps_launcher: bool) -> Result<(Option<Vec<u8>>, bool)> {
     ensure!(!install_dir.join(JOURNAL).try_exists()?, "Restart TEQUILA to recover the previous update");
     let mut archive = ZipArchive::new(archive_file).context("Opening downloaded ZIP archive")?;
     let mut entries: Vec<(PathBuf, Vec<u8>)> = Vec::new();
@@ -983,6 +1041,9 @@ fn apply_archive(archive_file: File, install_dir: &Path) -> Result<(Option<Vec<u
             rel.display()
         );
         if rel == Path::new("tequila-launcher.exe") {
+            if keeps_launcher {
+                continue;
+            }
             launcher_bytes = Some(bytes);
         } else {
             if rel == Path::new("tequila.exe") {
@@ -1059,24 +1120,15 @@ pub fn install_and_restart(
     core_exe: &Path,
     allow_dev_updates: bool,
 ) -> Result<UpdateInfo> {
-    let info = check(allow_dev_updates)?;
+    let info = check(allow_dev_updates, core_exe)?;
     if !info.update_available {
         bail!("TEQUILA v{} is already up to date", info.current_version);
     }
 
     let current_exe = std::env::current_exe().context("Locating current launcher executable")?;
-    let install_dir = if !core_exe.as_os_str().is_empty() {
-        core_exe
-            .parent()
-            .map(Path::to_owned)
-            .or_else(|| current_exe.parent().map(Path::to_owned))
-            .context("Could not determine TEQUILA install directory")?
-    } else {
-        current_exe
-            .parent()
-            .map(Path::to_owned)
-            .context("Could not determine TEQUILA install directory")?
-    };
+    let install_dir = install_dir(core_exe)?;
+    // An official package on top of ours: its engine, and this launcher, or nobody could go back to our channel.
+    let keeps_launcher = PINNED_REPO.is_none() && info.source == MAIN.name;
 
     let client = http_client(Duration::from_secs(300))?;
     let temp = download_verified_zip(app, &client, &info, &install_dir)?;
@@ -1091,7 +1143,7 @@ pub fn install_and_restart(
     let archive_file = temp.reopen().context("Reopening downloaded update archive")?;
     let lock = install_lock(&install_dir)?;
     ensure!(!install_dir.join(JOURNAL).try_exists()?, "Restart to finish the previous update");
-    let applied = apply_archive(archive_file, &install_dir).and_then(|(launcher_bytes, installed)| {
+    let applied = apply_archive(archive_file, &install_dir, keeps_launcher).and_then(|(launcher_bytes, installed)| {
         if let Some(new_launcher) = &launcher_bytes {
             self_replace_executable(&current_exe, new_launcher)?;
         }
@@ -1104,6 +1156,10 @@ pub fn install_and_restart(
             return Err(error);
         }
     };
+    // (Not said, the same release would only be offered again.)
+    if keeps_launcher && let Err(error) = note_installed(&install_dir, &info.latest_version) {
+        eprintln!("updater: the installed version could not be noted: {error:#}");
+    }
     drop(temp);
     drop(lock);
 
@@ -1339,7 +1395,7 @@ mod tests {
 
     #[test]
     fn the_dev_repository_is_never_asked_unless_allowed() {
-        assert_eq!((MAIN.repo, DEV.repo), (REPO, "Ememas07/tequila"));
+        assert_eq!((MAIN.repo, DEV.repo), (REPO, "Patrontrox/tequila"));
         let (info, asked) = offered("0.8.0", false, "v0.8.0", &["v0.8.1-rc1"]);
         assert!(!info.update_available);
         assert_eq!(asked, [MAIN.repo]);
@@ -1347,6 +1403,63 @@ mod tests {
         let mut asked = Vec::new();
         assert!(check_sources(false, |source| { asked.push(source.repo); bail!("offline") }).is_err());
         assert_eq!(asked, [MAIN.repo]);
+    }
+
+    #[test]
+    fn the_stable_channel_takes_a_test_build_back_to_the_release() {
+        for (current, official, offers) in [
+            ("0.8.3-test.12", "v0.8.2", true),
+            ("0.8.3-test.12", "v0.8.3", true),
+            // Nobody else is taken to an older one, and nobody anywhere with the experimental channel on.
+            ("0.8.3-rc2", "v0.8.2", false),
+            ("0.8.3", "v0.8.2", false),
+            ("0.8.2", "v0.8.2", false),
+        ] {
+            assert_eq!(offered(current, false, official, &[]).0.update_available, offers, "{current} -> {official}");
+        }
+        assert!(!offered("0.8.3-test.12", true, "v0.8.2", &["v0.8.3-test.12"]).0.update_available);
+        for (current, offers) in [("0.8.3-test.9", "0.8.3-test.10"), ("0.8.2", "0.8.3-test.10")] {
+            let (info, _) = offered(current, true, "v0.8.2", &["v0.8.3-test.9", "v0.8.3-test.10"]);
+            assert_eq!((info.update_available, info.latest_version.as_str()), (true, offers), "{current}");
+        }
+        // The release is above the test builds made before it, and those above its candidates.
+        assert!(is_newer("0.8.3-test.12", "0.8.3") && is_newer("0.8.3-rc3", "0.8.3-test.1"));
+    }
+
+    #[test]
+    fn an_official_engine_beside_this_launcher_says_its_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("tequila.exe");
+        assert_eq!(installed_version(&exe), CURRENT_VERSION);
+        fs::write(&exe, b"official").unwrap();
+        note_installed(dir.path(), "0.8.2").unwrap();
+        assert_eq!(installed_version(&exe), "0.8.2");
+        // The one that is installed is not offered again; what a source says of our own version is put right.
+        let info = |tag: &str| release_info(MAIN, serde_json::from_value(release(MAIN, tag)).unwrap(), "0.1.0");
+        assert!(info("v0.8.2").update_available && !seen_from(info("v0.8.2"), "0.8.2").update_available);
+        assert!(seen_from(info("v0.8.3"), "0.8.2").update_available);
+        // Another package brings its own engine, and is its launcher's version again.
+        fs::write(&exe, b"ours").unwrap();
+        assert_eq!(installed_version(&exe), CURRENT_VERSION);
+        fs::write(dir.path().join(INSTALLED), b"{").unwrap();
+        assert_eq!(installed_version(&exe), CURRENT_VERSION);
+    }
+
+    #[test]
+    fn an_official_package_leaves_this_launcher() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut zw = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for name in ["tequila.exe", "tequila-launcher.exe"] {
+            zw.start_file(name, SimpleFileOptions::default()).unwrap();
+            zw.write_all(b"theirs").unwrap();
+        }
+        let mut zip = tempfile::tempfile().unwrap();
+        zip.write_all(&zw.finish().unwrap().into_inner()).unwrap();
+        fs::write(dir.path().join("tequila-launcher.exe"), b"this one").unwrap();
+        let (launcher, installed) = apply_archive(zip, dir.path(), true).unwrap();
+        assert!(launcher.is_none() && installed);
+        assert_eq!(fs::read(dir.path().join("tequila.exe")).unwrap(), b"theirs");
+        assert_eq!(fs::read(dir.path().join("tequila-launcher.exe")).unwrap(), b"this one");
     }
 
     #[test]
@@ -1454,7 +1567,7 @@ mod tests {
 
     #[test]
     fn dev_releases_are_read_from_the_list_and_fall_back_when_limited() {
-        assert_eq!(DEV.api(), "https://api.github.com/repos/Ememas07/tequila/releases?per_page=15");
+        assert_eq!(DEV.api(), "https://api.github.com/repos/Patrontrox/tequila/releases?per_page=15");
         assert!(MAIN.api().ends_with("/releases/latest"));
         let respond = |status: u16, body: String| -> Response {
             http::Response::builder().status(status).body(body).unwrap().into()
@@ -1472,7 +1585,7 @@ mod tests {
         let info = check_response(DEV, respond(403, String::new()), || Ok(page(DEV.repo))).unwrap();
         assert_eq!(
             info.asset_url.unwrap(),
-            "https://github.com/Ememas07/tequila/releases/download/v99.0.0/tequila-win64.zip"
+            "https://github.com/Patrontrox/tequila/releases/download/v99.0.0/tequila-win64.zip"
         );
         // Each repository's redirect has to stay in it.
         for (source, other) in [(DEV, OFFICIAL_REPO), (MAIN, DEV_REPO)] {
@@ -1594,7 +1707,7 @@ mod tests {
             .unwrap();
         archive.write_all(b"declaration").unwrap();
         drop(archive.finish().unwrap());
-        let error = apply_archive(File::open(zip).unwrap(), root).unwrap_err();
+        let error = apply_archive(File::open(zip).unwrap(), root, false).unwrap_err();
         assert!(error.to_string().contains("Orphaned shader file"));
         assert_eq!(fs::read(root.join("tequila.exe")).unwrap(), b"original");
         assert!(!root.join(JOURNAL).exists());
@@ -1644,7 +1757,7 @@ mod tests {
             .unwrap();
         archive.write_all(b"variant").unwrap();
         drop(archive.finish().unwrap());
-        apply_archive(File::open(zip).unwrap(), root).unwrap();
+        apply_archive(File::open(zip).unwrap(), root, false).unwrap();
         for name in stale {
             assert!(!dir.join(name).exists());
         }
@@ -1678,7 +1791,7 @@ mod tests {
         for name in mine.into_iter().chain(retired.iter().map(String::as_str)).chain(shipped).chain(["tequila.exe"]) {
             put(name, b"old");
         }
-        let (launcher, installed) = apply_archive(File::open(&zip).unwrap(), root).unwrap();
+        let (launcher, installed) = apply_archive(File::open(&zip).unwrap(), root, false).unwrap();
         assert!(installed && launcher.is_some_and(|bytes| bytes.starts_with(b"MZ")));
         let mut archive = ZipArchive::new(File::open(&zip).unwrap()).unwrap();
         let (mut arrived, mut left_out) = (0, Vec::new());
@@ -1742,7 +1855,7 @@ mod tests {
         }
 
         let (launcher, installed_tequila) =
-            apply_archive(File::open(&zip_path).unwrap(), dir.path()).unwrap();
+            apply_archive(File::open(&zip_path).unwrap(), dir.path(), false).unwrap();
         assert!(installed_tequila);
         assert_eq!(launcher.as_deref(), Some(b"NEW-LAUNCHER".as_slice()));
         assert_eq!(fs::read(dir.path().join("tequila.exe")).unwrap(), b"NEW-TEQUILA-CORE");

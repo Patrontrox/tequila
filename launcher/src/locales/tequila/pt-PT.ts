@@ -683,8 +683,6 @@ export default {
   "Turn on OptiScaler + dlssg-to-xefg MFG above to choose the multiplier.": "Ative OptiScaler + dlssg-to-xefg MFG acima para escolher o multiplicador.",
   "Disabled while OptiScaler + dlssg-to-xefg MFG is active.": "Desativado enquanto OptiScaler + dlssg-to-xefg MFG estiver ativo.",
   "Install OptiScaler XeFG": "Instalar OptiScaler XeFG",
-  "Allow dev updates": "Permitir atualizações de desenvolvimento",
-  "On by default. Also offers pre-release and release-candidate test builds from Ememas07/tequila, which can be less stable. Official releases from recompdev/tequila always come first.": "Ativado por predefinição. Também oferece versões de teste preliminares e candidatas a lançamento de Ememas07/tequila, que podem ser menos estáveis. As versões oficiais de recompdev/tequila têm sempre prioridade.",
   "Full-detail reflections": "Reflexos com detalhe total",
   "Reflections in water and glass look sharper. Costs some FPS.": "Os reflexos na água e no vidro ficam mais nítidos. Custa alguns FPS.",
   "Xbox impulse triggers": "Gatilhos de impulso Xbox",
