@@ -60,6 +60,8 @@ alone. Set `LARP_PC_LAYERED_GBUFFER=0` before launch to use the pack's shaders f
   (LF line ends). The version in commit `934d72a5` is another one and gives other programs.
 - `64ea0f3428db6a24.quad-mask-pixel`: made with `-D QUAD_MASK=1`, but the source tests `QUAD_MASK`. The tracked program is
   therefore byte for byte the pixel program and has no coverage mask. `-D QUAD_MASK=1` compiles the masked path.
+- `f0c91b4d2578f5bf.compute`: made with the 1.8.2502 release for Linux. The source before its last change gave the same
+  instructions with it as with the SDK's; only the compiler's name in the file differs.
 - `3e6992c064c72c10.mesh`: after `restore_mad`, the unreferenced `t255, space1` view and an empty primitive signature were
   added to the listing by hand. No script here does that, so the bytes are not reproduced.
 
