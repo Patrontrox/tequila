@@ -221,6 +221,10 @@ impl Work {
             // SAFETY: the answers of this list, which the card has written: the list is through, and is not used again before this call is.
             let [from, to] = unsafe { (seen as *const [u64; 2]).read_volatile() };
             self.sums().worked(from, to);
+            if number >= LISTS && super::clock::running().is_some() {
+                SHOWING[0].fetch_add(to.saturating_sub(from), Relaxed);
+                SHOWING[1].fetch_add(1, Relaxed);
+            }
         }
     }
 }
@@ -299,7 +303,7 @@ pub(super) fn landed(kind: usize, number: usize) {
 pub(super) fn window_begins(list: &ID3D12GraphicsCommandList7, number: usize, computes: bool) {
     if let Some(work) = there().filter(|work| number < WINDOWS && (!computes || work.one_clock)) {
         work.landed(LISTS + number);
-        work.begins(list, LISTS + number, asked());
+        work.begins(list, LISTS + number, asked() || super::clock::running().is_some());
     }
 }
 
@@ -308,6 +312,14 @@ pub(super) fn window_ends(list: &ID3D12GraphicsCommandList7, number: usize) {
     if let Some(work) = there().filter(|_| number < WINDOWS) {
         work.ends(list, LISTS + number);
     }
+}
+
+/// The ticks the window's lists took and how many there were, for [`super::clock`]'s report alone.
+static SHOWING: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+
+/// The same since the last question.
+pub(super) fn showing() -> [u64; 2] {
+    [0, 1].map(|i| SHOWING[i].swap(0, Relaxed))
 }
 
 /// This window recording will never execute. In particular, a failed Close may have marked its query as ended.

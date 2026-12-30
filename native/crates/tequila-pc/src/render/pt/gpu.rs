@@ -939,14 +939,17 @@ fn prepare(
                 if ic && exp.is_some() {
                     words[23] |= camera::IC_BOUND;
                 } else {
-                    static WARNED: std::sync::Once = std::sync::Once::new();
-                    WARNED.call_once(|| {
+                    // (One picture after a cut is no fault. The count tells it from a world without this light.)
+                    static LACKED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+                    let times = LACKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    if times == 1 || times >= 64 && times.is_power_of_two() {
                         tracing::warn!(
                             ic,
                             exposure = exp.is_some(),
+                            times,
                             "Native PT diffuse bounce lacks live inputs, using contact shadows"
-                        )
-                    });
+                        );
+                    }
                 }
                 for (i, flag) in [
                     (4, camera::ALBEDO_BOUND),

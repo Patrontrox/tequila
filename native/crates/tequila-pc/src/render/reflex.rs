@@ -199,6 +199,13 @@ fn open(holder: Holder, many: Many, each: u32, paced: bool, refresh: bool) -> bo
     holder == Holder::Auto && many != Many::Driver && each > 1 && !paced && !refresh
 }
 
+/// Whether the screen has a say in when DLSS's pictures go out: with V-Sync on (`synced`), unless all of them together, the generated ones too, take far
+/// fewer refreshes than there are ([`super::tickhold::roomy`]). A player's RTX 5070 Ti on a screen of 240 Hz showed 26 frames of 6 pictures, 156 a second:
+/// no present waited, but V-Sync alone kept the ticks the driver's, and the card stood without work for 4 to 7 of 40 ms.
+const fn crowded(synced: bool, roomy: bool) -> bool {
+    synced && !roomy
+}
+
 /// With a binding flip cap, an idle GPU can coexist with several queued ticks where the hold does not go by the cap's clock ([`super::tickhold::by_clock`]).
 /// Keep slReflexSleep before input instead of disabling low latency behind Streamline.
 fn driver_paces(each: u32, fix: bool, refused: bool, capped: bool, unlocked: impl FnOnce() -> bool) -> bool {
@@ -358,7 +365,7 @@ fn meant() -> (u8, u32) {
     let of = |n| driver_paces(n, fg_fix(), left, cap_holds(), || !xemfg && alike == each && super::generate::unlocked());
     // An RTX 50's own 3x and more: the hold has the ticks there if it proved the better one, by the rules of 2x. (Under a limit that holds nobody can be faster.)
     let free = streamline && dlss && !xemfg && alike == each && mode != OFF && least == 0 && !super::pace::capped();
-    let open = free && open(policy, many(), each, each > 1 && of(1), super::refresh::interval() != 0);
+    let open = free && open(policy, many(), each, each > 1 && of(1), crowded(super::refresh::interval() != 0, super::tickhold::roomy()));
     let tried = super::tickhold::tried(open && many() == Many::Tried);
     let counted = if tried || open && many() == Many::Hold { 1 } else { counted };
     let useful = if tried { true } else { useful };
@@ -368,7 +375,8 @@ fn meant() -> (u8, u32) {
         super::refresh::holds()
     } else {
         // (A `pace` does not count: with 2x generation the hold of our own is as good as without one, and the driver's sleep leaves the card without work.)
-        policy == Holder::Auto && streamline && dlss && !paced && super::refresh::interval() != 0
+        // (Where the ticks are `open` the screen was found to take the pictures faster than they come.)
+        policy == Holder::Auto && streamline && dlss && !paced && !open && super::refresh::interval() != 0
     };
     let who = if mode == OFF {
         0
@@ -908,6 +916,8 @@ pub(super) mod tests {
         }
         assert!(!of(Holder::Auto, Many::Driver, 2, false, false));
         assert_eq!(["", "auto", "driver", "0", " Hold "].map(many_by), [Many::Tried, Many::Tried, Many::Driver, Many::Driver, Many::Hold]);
+        // V-Sync counts only where the pictures come near the screen's rate.
+        assert_eq!([crowded(false, false), crowded(false, true), crowded(true, true), crowded(true, false)], [false, false, false, true]);
         // What an unlocker makes, a frame limit or a driver that refused: as with 2x, the driver's.
         assert!(driver_paces(1, true, false, false, || true) && driver_paces(1, true, true, false, || false) && driver_paces(1, true, false, true, || false));
         // Counted as one picture, the hold has them, and the driver's mode is off behind Streamline.

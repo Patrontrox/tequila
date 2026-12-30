@@ -371,7 +371,17 @@ impl Clock {
             }
             text.push(';');
         }
-        // (What puts the picture on the screen has no clock: 0.35 to 0.55 ms at a frame's end look like a gap.)
+        // (What puts the picture on the screen is no list of a recorder: it is no part of the queues above and looks like a gap in them, 0.35 to 0.55 ms at a
+        // frame's end, and some more with DLSS 5, which is recorded there too. What Streamline adds to it goes to the card by itself and has no clock.)
+        let [ticks_of_it, lists_of_it] = super::work::showing();
+        if lists_of_it != 0 {
+            text.push_str(&format!(
+                " what puts the picture on the screen{} worked {:.2} ms in {:.1} lists, not in the above;",
+                if super::neural::works() { ", DLSS 5 in it," } else { "" },
+                ms(ticks_of_it),
+                lists_of_it as f64 / frames,
+            ));
+        }
         text.push_str(&format!(" no queue had work {times} times for 1 ms or longer, {:.1} ms in all;", ticks as f64 / self.rate));
         if !s.counts.is_empty() {
             let all = |t: u64| t as f64 / self.rate;
