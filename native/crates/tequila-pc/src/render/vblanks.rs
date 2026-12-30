@@ -84,16 +84,22 @@ pub(super) fn held(window: usize, alone: bool) -> u32 {
 }
 
 /// After a present that waits for `n` refreshes: until no more than one picture waits for the screen. (Where nobody knows, it goes on at once.)
-fn drain(n: u32, mut waiting: impl FnMut() -> Option<u32>, mut refresh: impl FnMut() -> bool) -> u32 {
+/// One that waits for a single refresh leaves the queue as it is, unless the player says how many may wait (`most`: `LARP_PRESENTS_AHEAD`).
+fn drain(n: u32, most: Option<u32>, mut waiting: impl FnMut() -> Option<u32>, mut refresh: impl FnMut() -> bool) -> u32 {
+    let ahead = match (n, most) {
+        (2..=MOST, _) => AHEAD,
+        (1, Some(most)) => most.max(AHEAD),
+        _ => return 0,
+    };
     let mut waited = 0;
-    while (2..=MOST).contains(&n) && waited < n && waiting().is_some_and(|n| (AHEAD + 1..=ODD).contains(&n)) && refresh() {
+    while waited < n && waiting().is_some_and(|n| (ahead + 1..=ODD).contains(&n)) && refresh() {
         waited += 1;
     }
     waited
 }
 
 /// [`drain`] for a window's pictures.
-pub(super) fn drain_window(swap: &IDXGISwapChain3, n: u32) {
+pub(super) fn drain_window(swap: &IDXGISwapChain3, n: u32, most: Option<u32>) {
     let mut screen = None;
     let waiting = || {
         let mut said = DXGI_FRAME_STATISTICS::default();
@@ -108,7 +114,7 @@ pub(super) fn drain_window(swap: &IDXGISwapChain3, n: u32) {
         // SAFETY: as above; a wait on a live object.
         unsafe { screen.get_or_insert_with(|| swap.GetContainingOutput().ok()).as_ref().is_some_and(|screen| screen.WaitForVBlank().is_ok()) }
     };
-    drain(n, waiting, refresh);
+    drain(n, most, waiting, refresh);
 }
 
 type Mode = Option<([u16; 32], u32)>;
@@ -271,16 +277,19 @@ mod tests {
 
     #[test]
     fn the_queue_runs_empty_but_for_one() {
-        let run = |n: u32, mut queue: u32| {
+        let run_with = |n: u32, most: Option<u32>, mut queue: u32| {
             let queue = std::cell::RefCell::new(&mut queue);
-            drain(n, || Some(**queue.borrow()), || {
+            drain(n, most, || Some(**queue.borrow()), || {
                 **queue.borrow_mut() -= 1;
                 true
             })
         };
+        let run = |n, queue| run_with(n, None, queue);
         assert_eq!([run(2, 3), run(2, 2), run(2, 1), run(2, 0), run(3, 9), run(1, 3), run(2, 17)], [2, 1, 0, 0, 3, 0, 0]);
-        assert_eq!(drain(2, || None, || true), 0, "nobody knows");
-        assert_eq!(drain(2, || Some(3), || false), 0, "the screen is gone");
+        assert_eq!([run_with(1, Some(1), 3), run_with(1, Some(1), 1), run_with(1, Some(2), 2), run_with(1, Some(2), 3)], [1, 0, 0, 1], "one refresh, as many as the player says");
+        assert_eq!([run_with(2, Some(3), 3), run_with(1, Some(1), 17)], [2, 0]);
+        assert_eq!(drain(2, None, || None, || true), 0, "nobody knows");
+        assert_eq!(drain(2, None, || Some(3), || false), 0, "the screen is gone");
     }
 
     #[test]
