@@ -400,7 +400,7 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 
 /// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
 /// runs, so those that can change in play do.
-fn native_tests() -> [FileSetting; 10] {
+fn native_tests() -> [FileSetting; 12] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -434,6 +434,20 @@ fn native_tests() -> [FileSetting; 10] {
             "facade_programs",
             "Our facade shaders",
             "Our own shaders for building fronts and layered surfaces. Turn it off if walls turn black: the game's own run then. Applies at the next launch.",
+            SWITCH,
+            "on",
+        ),
+        native(
+            "reflex_within",
+            "Reflex within a frame",
+            "Reflex also counts the pieces a frame is sent in, so that the card has work between them. Only with NVIDIA Reflex. Changes at once, also while you play.",
+            SWITCH,
+            "on",
+        ),
+        native(
+            "glass_guard",
+            "Broken glass on RTX 50",
+            "Leaves out an effect of breaking glass that can stop RTX 50 cards. Windscreens may look different. Off: as in the game. Applies at the next launch.",
             SWITCH,
             "on",
         ),

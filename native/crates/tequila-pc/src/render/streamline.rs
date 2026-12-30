@@ -1048,6 +1048,13 @@ pub(super) fn reflex_mode_with_limit(mode: u32, interval_us: u32, fg: bool) -> b
     result == RESULT_OK
 }
 
+/// What [`reflex_mode_with_limit`] gives the driver besides the mode: the shortest frame, and whether it goes by the markers.
+pub(super) fn reflex_told(interval_us: u32, fg: bool) -> (u32, bool) {
+    let limits = std::env::var("LARP_REFLEX_FRAME_LIMIT").ok();
+    let of = reflex_options(1, interval_us, limits.as_deref(), fg, markers_to_optimize());
+    (of.frame_limit_us, of.use_markers_to_optimize)
+}
+
 /// The sleep before the tick that makes frame `frame`.
 pub(super) fn reflex_sleep(frame: u64) -> bool {
     let Some((api, token)) = api().and_then(|api| Some((api, token(api, frame)?))) else { return false };

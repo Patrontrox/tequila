@@ -175,7 +175,9 @@ export const nativeOnlyFields: string[] = [
   'fine_hair',
   'facade_programs',
   'rr_water',
+  'glass_guard',
   'tick_pacing',
+  'reflex_within',
   'texture_pacing',
   'memory_guard',
   'engine_functions',
@@ -1063,9 +1065,11 @@ export const testPictureFields: string[] = [
   'fine_hair',
   'facade_programs',
   'rr_water',
+  'glass_guard',
 ]
 export const testSpeedFields: string[] = [
   'tick_pacing',
+  'reflex_within',
   'texture_pacing',
   'memory_guard',
   'engine_functions',

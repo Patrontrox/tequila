@@ -151,21 +151,38 @@ pub(super) fn says(pack: &Pack) {
 pub(super) fn for_card(vendor: u32, name: &str, driver: u64) {
     let fails = fails(vendor, name, driver) && !crate::panels::f1::base::rig::on_wine();
     SHADOW_FAILS.store(fails, Relaxed);
+    BLACKWELL.store(is_blackwell(vendor, name), Relaxed);
+}
+
+/// The pass of breaking glass that stops NVIDIA's RTX 50 (`0x887A0006`), when a car crashes or a window breaks. Found by players of several versions;
+/// from clancy-larp (`905af51`, GPL-3.0-or-later).
+const GLASS: u64 = 0xaad4_4729_dfb5_ab59;
+static BLACKWELL: AtomicBool = AtomicBool::new(false);
+
+/// Whether this card goes without the pixel program `hash`: draws with it are left out. The switch is `glass_guard`.
+/// `LARP_RTX50_SKIP_GLASS=0`: an RTX 50 draws the effect of breaking glass that can stop it.
+pub(super) fn stops_the_card(hash: u64) -> bool {
+    hash == GLASS && BLACKWELL.load(Relaxed)
+        && crate::settings::trials::on(larp_game::settings::Ours::GlassGuard, || super::dlss_inputs::says("LARP_RTX50_SKIP_GLASS"))
+}
+
+fn is_blackwell(vendor: u32, name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    let mut words = name.split_ascii_whitespace();
+    vendor == super::driver_profile::NVIDIA
+        && (words.clone().any(|word| word == "BLACKWELL")
+            || !words.clone().any(|word| matches!(word, "ADA" | "QUADRO"))
+                && words.any(|word| word == "RTX")
+                && words.next().is_some_and(|model| {
+                    let digits = model.strip_suffix("TI").or_else(|| model.strip_suffix('D')).unwrap_or(model);
+                    matches!(digits.as_bytes(), [b'5', b'0', b'1'..=b'9', b'0'..=b'9'])
+                }))
 }
 
 fn fails(vendor: u32, name: &str, driver: u64) -> bool {
-    let name = name.to_ascii_uppercase();
-    let mut words = name.split_ascii_whitespace();
-    let blackwell = words.clone().any(|word| word == "BLACKWELL")
-        || !words.clone().any(|word| matches!(word, "ADA" | "QUADRO"))
-            && words.any(|word| word == "RTX")
-            && words.next().is_some_and(|model| {
-                let digits = model.strip_suffix("TI").or_else(|| model.strip_suffix('D')).unwrap_or(model);
-                matches!(digits.as_bytes(), [b'5', b'0', b'1'..=b'9', b'0'..=b'9'])
-            });
     // (32.0.16.1692 is NVIDIA's 616.92.)
     let (build, revision) = ((driver >> 16 & 0xffff) as u32, (driver & 0xffff) as u32);
-    vendor == super::driver_profile::NVIDIA && blackwell && revision < 10_000 && (61600..62100).contains(&(build % 10 * 10_000 + revision))
+    is_blackwell(vendor, name) && revision < 10_000 && (61600..62100).contains(&(build % 10 * 10_000 + revision))
 }
 
 #[cfg(test)]
@@ -174,6 +191,21 @@ mod tests {
 
     fn of(said: &[(&str, &str)]) -> Asked {
         Asked::of(|name| said.iter().find(|s| s.0 == name).map(|s| s.1.to_owned()), |path| path == Path::new("off") || path == Path::new(r"C:\replace"))
+    }
+
+    #[test]
+    fn an_rtx_50_goes_without_the_glass_that_stops_it() {
+        let _one = crate::settings::alone();
+        for (name, left_out) in [("NVIDIA GeForce RTX 5070 Ti", true), ("NVIDIA GeForce RTX 5070 Ti Laptop GPU", true), ("NVIDIA GeForce RTX 4090", false), ("NVIDIA RTX 5000 Ada Generation", false)] {
+            BLACKWELL.store(is_blackwell(0x10de, name), Relaxed);
+            assert_eq!((stops_the_card(GLASS), stops_the_card(GLASS + 1)), (left_out, false), "{name}");
+        }
+        BLACKWELL.store(true, Relaxed);
+        crate::settings::trials::read("[picture]\nglass_guard = off\n");
+        assert!(!stops_the_card(GLASS));
+        crate::settings::trials::read("");
+        BLACKWELL.store(false, Relaxed);
+        assert!(!is_blackwell(0x1002, "RTX 5070"));
     }
 
     #[test]

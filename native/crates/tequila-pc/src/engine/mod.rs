@@ -43,6 +43,7 @@ pub(crate) unsafe fn install_exit_game(base: usize) {
 mod fade_in;
 mod far_objects;
 pub(crate) mod fast_startup;
+mod faults;
 pub(crate) mod finer;
 pub mod first_person;
 mod futex;
@@ -359,7 +360,9 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     // (Only on AMD processors from Zen to Zen 4, and not with `LARP_MASKED_STORES=0`.)
     // SAFETY: by contract.
     unsafe { masked_stores::install(base) };
-    Ok(())
+    // (Last: what one of these finds changed by ours above, it leaves as it is.)
+    // SAFETY: by contract.
+    unsafe { faults::install(crate::title::BUILD, base) }
 }
 
 // Check registered images after classic clients have loaded. A file on disk,

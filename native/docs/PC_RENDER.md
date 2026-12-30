@@ -1822,6 +1822,9 @@ as the launcher does, counts as if it had been chosen in F10.
 | `LARP_REFLEX_FRAME_LIMIT=1` | NVIDIA's driver holds the frame limit as well, if nothing is generated; `LARP_SL_REFLEX_LIMIT=base`, `=output` or microseconds: with generated pictures too |
 | `LARP_SHARPEN_RCAS_TILE=1` | the sharpener for pictures of light reads each pixel once for a group; the same picture |
 | `LARP_NR_ENCODE_ONE_TAP=0` | the picture the neural model sees is the mean of four samples at its own size too, where they are all one pixel |
+| `LARP_REFLEX_WITHIN=0` | the driver's sleep counts whole frames alone, not what overlaps within one. The switch `reflex_within` goes before it |
+| `LARP_RTX50_SKIP_GLASS=0` | an RTX 50 draws the pass of breaking glass (`0xaad44729dfb5ab59`) that can stop it. The switch `glass_guard` goes before it |
+| `LARP_PC_RECOVERY_FIRST=0` | textures that move out of memory Windows took from the card wait behind the moves that only close holes |
 | `LARP_PC_REFLEX_MFG=driver`, `=hold` | with 3x to 6x of DLSS's own the driver's sleep holds the ticks, or our own hold; without it both are tried in play and the better one stays (`holdtrial.rs`) |
 | `LARP_PC_HOT_FUNCTIONS=1` | off by itself. Two small functions of the engine are ours: a hash table emptied (`buckets`) and a finished job taken off the counts of those that wait for it (`release`). One of the names: that one alone (`engine/hot_functions.rs`) |
 | `LARP_PC_JOB_LOOK=0` | the engine's workers sleep at once when there is no work; so it is by itself while a mod is loaded |

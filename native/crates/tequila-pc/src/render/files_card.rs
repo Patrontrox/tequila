@@ -1136,6 +1136,13 @@ impl Drop for Card {
     }
 }
 
+/// `LARP_PC_RECOVERY_FIRST=0`: textures that move out of memory Windows took away wait behind the moves that only close holes, as before.
+/// (From DUVALBR, `e396914`, GPL-3.0-or-later.)
+fn recovery_first() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| super::dlss_inputs::vram_trim() && super::dlss_inputs::says("LARP_PC_RECOVERY_FIRST"))
+}
+
 impl Card {
     pub(super) fn new(device: &ID3D12Device) -> Result<Arc<Card>, String> {
         static SAID: Once = Once::new();
@@ -1490,7 +1497,9 @@ impl Card {
                 {
                     h.closing = Some(Instant::now());
                     closing = 1;
-                    moves.extend(h.of.values().map(|t| (t.clone(), Move::Recovery(since))));
+                    // (Ahead of what may wait: behind one move for the holes' sake, put off while textures keep coming, none of these went for minutes.)
+                    let queue = if recovery_first() { &mut priority } else { &mut moves };
+                    queue.extend(h.of.values().map(|t| (t.clone(), Move::Recovery(since))));
                 }
                 busy |= closing > 0;
                 continue;
@@ -3435,6 +3444,32 @@ mod tests {
         assert_eq!(ready.len(), 1);
         assert!(ready[0].1 == Move::Turn && Arc::ptr_eq(&ready[0].0, &tex));
         assert_eq!(card.next_moves(false).len(), usize::from(trim));
+        assert_eq!(gpu.complaints(), Vec::<String>::new());
+    }
+
+    /// While textures keep coming, moves for the holes' sake are put off. Those that bring back what Windows took are not, whatever was queued first.
+    #[test]
+    fn a_move_put_off_does_not_hold_the_recovery() {
+        let Some(gpu) = Gpu::get() else { return };
+        if !recovery_first() {
+            return;
+        }
+        let key = described(3, 64, 64, 1, 1, 28);
+        let layout = tiles::layout(&key).unwrap();
+        for pace in [true, false] {
+            let card = paced_card(&gpu, pace);
+            let [waits, tex] = [(); 2].map(|_| Tex::new(&card, &key, &layout, 0));
+            assert!(waits.there().is_some() && tex.there().is_some());
+            lock(&card.moves).push_back((Arc::downgrade(&waits), Move::Fragment));
+            let since = Instant::now();
+            lock(&card.back).0 = Back::Moving(since, OUTSIDE);
+            card.choose(false, true);
+            let some = || if pace { card.paced_moves(true, &mut MovePace::default()) } else { card.next_moves(true) };
+            let came = some();
+            assert!(came.iter().any(|(t, kind)| *kind == Move::Recovery(since) && Arc::ptr_eq(t, &tex)), "pace {pace}");
+            assert!(came.iter().all(|(_, kind)| *kind == Move::Recovery(since)));
+            assert!(some().is_empty() && lock(&card.moves).len() == 1, "what may wait still does");
+        }
         assert_eq!(gpu.complaints(), Vec::<String>::new());
     }
 
