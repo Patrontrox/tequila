@@ -3243,6 +3243,7 @@ fn a_vertex_program_draws_what_the_mesh_program_did() {
     d.rec.segment();
     d.r.frame();
     d.quiet();
+    println!("compared with the mesh program's picture: the same");
 }
 
 /// What the converter makes of a console mesh program, a strip over the target's left half (`larp-shader`'s `shapes_tests` writes the three down): the
@@ -3306,4 +3307,5 @@ fn a_converted_mesh_program_and_its_vertex_program_draw_the_same() {
     assert_eq!(d.r.corners.as_ref().expect("given").counts.drawn.load(Relaxed), 2, "{}", d.r.line());
     d.r.frame();
     d.quiet();
+    println!("compared with the converted mesh program's picture: the same, {covered:?}");
 }

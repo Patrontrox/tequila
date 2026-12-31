@@ -335,4 +335,5 @@ fn a_strip_is_drawn_from_its_numbers() {
     // Half the target, but for the two half triangles at its ends; and about a half of what the second would be whole.
     assert!((1900..=2048).contains(&covered[0]) && (900..=1100).contains(&covered[1]), "{covered:?}, with mesh programs: {meshes}");
     assert_eq!(corners.counts.drawn.load(Relaxed), 2);
+    println!("a strip from its numbers: {covered:?}, compared with the mesh program's: {meshes}");
 }
