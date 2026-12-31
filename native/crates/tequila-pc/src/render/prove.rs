@@ -660,7 +660,7 @@ impl Recorder {
             Some((hash, stage, reference, title, whole))
         });
         let Some((hash, stage, reference, title, whole)) = next else { return nothing };
-        let form = if usual { 0 } else if raw_shadows::asked() { pack::RAW_SHADOWS } else { pack::REFLECTIONS };
+        let form = if usual { 0 } else if raw_shadows::has(hash) { pack::RAW_SHADOWS } else { pack::REFLECTIONS };
         let mut said = format!("frame {} list {} {pipe:?} {}", r.space.frames(), self.number, program.names());
         if reference != TITLES {
             said.push_str(" override vs pack form 0");

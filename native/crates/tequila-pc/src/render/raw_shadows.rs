@@ -1,5 +1,7 @@
 //! The shadows of the sun and of the lamps raw to DLSS Ray Reconstruction while that makes the pictures, and as before otherwise
-//! (`LARP_RAW_SHADOWS`: `sun` for the sun's alone, anything else but `0` or `off` for both; not set: neither).
+//! (`LARP_RAW_SHADOWS`: `sun` for the sun's alone, anything else but `0` or `off` for both; not set: neither). The lamps' go raw as well by the setting
+//! `traced_lamps`, while path tracing is on Full: then every pixel sends a ray of its own to a place on each lamp that casts, by the lamp's shape and size,
+//! and the light itself stays the engine's.
 //!
 //! Ray Reconstruction averages the noise of single rays over the frames by itself, but takes for part of the scene what a filter in front of it has
 //! smeared over several pixels. So while it works, the programs of these shadows run in another form ([`super::pack::RAW_SHADOWS`]): traces with no
@@ -11,7 +13,7 @@
 //!
 //! From Tequila's `crates/larp-gpu/src/raw_shadows.rs`, which has it from NEAT v0.2.0 (clemthohere/NEAT-Xbox-compatibility-layer, GPL-3.0-or-later).
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::*};
 
 use super::pack::RAW_SHADOWS;
 use super::programs::Programs;
@@ -53,10 +55,34 @@ fn mode() -> Mode {
     })
 }
 
-/// Whether any are to go raw.
+/// The setting for the lamps was on in this run. From then on their chain is followed, so that one that began raw also ends so.
+static SWITCHED: AtomicBool = AtomicBool::new(false);
+
+fn switch() -> bool {
+    crate::settings::trials::on(larp_game::settings::Ours::TracedLamps, || false)
+}
+
+/// Whether any are to go raw, or were.
 #[inline]
 pub(super) fn asked() -> bool {
-    mode() != Mode::Off
+    if switch() && !SWITCHED.load(Relaxed) {
+        SWITCHED.store(true, Relaxed);
+    }
+    mode() != Mode::Off || SWITCHED.load(Relaxed)
+}
+
+/// Whether what the programs of `group` do is looked at.
+fn followed(group: Group) -> bool {
+    mode().covers(group) || group == Group::Lamps && SWITCHED.load(Relaxed)
+}
+
+/// Whether the shadows of `group` are to go raw now.
+fn wished(group: Group) -> bool {
+    wished_by(group, mode(), switch() && super::pt::runtime_mode() == super::pt::ProfileMode::Full as u8)
+}
+
+fn wished_by(group: Group, mode: Mode, lamps: bool) -> bool {
+    mode.covers(group) || group == Group::Lamps && lamps
 }
 
 fn leaves_of(value: Option<&str>) -> bool {
@@ -144,6 +170,10 @@ impl Group {
         PROGRAMS.into_iter().filter(move |p| p.1 == self && p.3).map(|p| p.0)
     }
 
+    fn forms(self) -> impl Iterator<Item = (u64, u8)> {
+        self.hashes().map(|hash| (hash, RAW_SHADOWS))
+    }
+
     fn name(self) -> &'static str {
         match self {
             Group::Sun => "the sun's shadows",
@@ -157,15 +187,29 @@ impl Group {
     }
 }
 
+/// Whether program `hash` has a raw form here.
+pub(super) fn has(hash: u64) -> bool {
+    PROGRAMS.iter().any(|p| p.0 == hash && p.3)
+}
+
 /// All there are.
 #[cfg(test)]
 pub(super) fn all() -> Vec<(u64, u8)> {
     Group::ALL.into_iter().flat_map(Group::hashes).map(|hash| (hash, RAW_SHADOWS)).collect()
 }
 
-/// The raw programs to be made at the start, by hash and form.
+/// The raw programs to be made at the start, by hash and form. (The process that compiles knows the setting, and not what path tracing is on.)
 pub(super) fn wanted() -> Vec<(u64, u8)> {
-    Group::ALL.into_iter().filter(|group| mode().covers(*group)).flat_map(Group::hashes).map(|hash| (hash, RAW_SHADOWS)).collect()
+    Group::ALL.into_iter().filter(|group| wished_by(*group, mode(), switch())).flat_map(Group::forms).collect()
+}
+
+/// How many chains of the lamps' shadows began since the last time: raw, and as the engine has them.
+static LAMPS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+
+/// For the log ([`super::pt`]): those, if the setting is on.
+pub(super) fn lamps_since() -> Option<[u64; 2]> {
+    let since = [&LAMPS[0], &LAMPS[1]].map(|n| n.swap(0, Relaxed));
+    switch().then_some(since)
 }
 
 /// The place of a program in its group's chain.
@@ -349,10 +393,18 @@ impl Chains {
     /// What to do for a dispatch of `hash` in frame `now`.
     #[inline]
     pub(super) fn does(&mut self, hash: u64, programs: &Programs, now: u64) -> Does {
-        let Some((group, part)) = Part::of(hash).filter(|(group, _)| mode().covers(*group)) else { return Does::AsBefore };
+        let Some((group, part)) = Part::of(hash).filter(|(group, _)| followed(*group)) else { return Does::AsBefore };
         let decide = |group: Group| {
-            let there = || group.hashes().all(|hash| programs.second(hash, RAW_SHADOWS).is_some());
-            super::rr::on() && goes_on(now, LAST_FRAME.load(Relaxed), super::rr::surfaces_drawn(), fresh_frames()) && there()
+            // (Switched on in play they are made from then on, beside the game; until all are there the usual ones run.)
+            let there = || {
+                programs.bring(|| group.forms().collect());
+                group.hashes().all(|hash| programs.second(hash, RAW_SHADOWS).is_some())
+            };
+            let raw = wished(group) && super::rr::on() && goes_on(now, LAST_FRAME.load(Relaxed), super::rr::surfaces_drawn(), fresh_frames()) && there();
+            if group == Group::Lamps {
+                LAMPS[usize::from(!raw)].fetch_add(1, Relaxed);
+            }
+            raw
         };
         match self.next(group, part, group.run(), decide) {
             None => Does::Nothing,
@@ -534,6 +586,17 @@ mod tests {
         assert_eq!(covered(Mode::Off), [false, false]);
         assert_eq!(covered(Mode::Sun), [true, false]);
         assert_eq!(covered(Mode::Both), [true, true]);
+    }
+
+    #[test]
+    fn the_setting_is_for_the_lamps_alone() {
+        let all = |mode, lamps| Group::ALL.map(|group| wished_by(group, mode, lamps));
+        assert_eq!([all(Mode::Off, false), all(Mode::Off, true)], [[false, false], [false, true]]);
+        assert_eq!([all(Mode::Sun, false), all(Mode::Sun, true)], [[true, false], [true, true]]);
+        assert_eq!(all(Mode::Both, false), [true, true]);
+        // Every program of the lamps with a raw form, and none of the sun's.
+        let forms: Vec<_> = Group::Lamps.forms().collect();
+        assert!(forms.len() == 6 && forms.iter().all(|(hash, form)| *form == RAW_SHADOWS && matches!(Part::of(*hash), Some((Group::Lamps, _)))));
     }
 
     #[test]

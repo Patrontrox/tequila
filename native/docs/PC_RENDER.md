@@ -1735,7 +1735,7 @@ pipeline takes the one that is chosen now when it is set. What one of them left 
 ### The page Tests
 
 What is still being tried has settings of its own, in the launcher's tab Tests and on a page of F10: `steady_leaves`, `tick_pacing`, `texture_pacing`, `memory_guard` and
-`rr_water`, `traced_view`, `traced_mirrors` change at once; `leaf_shadows`, `facade_programs`, `engine_functions`, `less_ram`, `fine_hair` and `detailed_log` at the next start. The line in `settings.ini` has the first
+`rr_water`, `traced_view`, `traced_mirrors`, `traced_lamps` change at once; `leaf_shadows`, `facade_programs`, `engine_functions`, `less_ram`, `fine_hair` and `detailed_log` at the next start. The line in `settings.ini` has the first
 word, then the variable there was before (`settings/trials.rs`), then what is usual. `settings/follow.rs` looks at the file twice a second: a line that somebody else changed,
 as the launcher does, counts as if it had been chosen in F10.
 
@@ -1975,6 +1975,13 @@ and everything is as without it then. While Ray Reconstruction works, reflection
 (`raw.rs`); what a ray finds on the screen itself has its light from the last frames' drawn pictures, mixed without their jitter
 (`raw_seen.rs`); the quality of reflections stays at Ultra, and another upscaler has to wait for the next start. `LARP_RAW_SHADOWS=sun` or `1` does the same for
 shadows (`raw_shadows.rs`, form 81), from picture to picture. The programs of both are compiled before play. Nobody has yet seen the game run with either.
+
+The setting `traced_lamps` (page Tests, off) does it for the lamps alone, at once and only with path tracing on Full. Their rays go to a place on the lamp by its
+shape and size. A tile of 8 x 8 pixels traces 32 of them, and the other 32 unless all agree; where a shadow moves, up to four rays a pixel. Switched on in play,
+the six programs are made beside the game, and until they are there the usual ones run. Left as it is: lamps the title gives no shadow, those its packed trace
+(`07c93bfb77fecebb`) does, and the light itself with its programs. The line on path tracing in the log says how often the chain began raw and how often not; none at
+all is a warning: at `rt_local_shadows` Low the title traces no lamps. Tests hold the order of the chain, the pack's forms and the setting; no ray of it was
+followed on a card by us.
 
 ## Not done yet
 

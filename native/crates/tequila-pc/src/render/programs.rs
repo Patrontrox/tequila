@@ -50,6 +50,8 @@ pub(super) fn pipeline_wait_budget() -> Option<Duration> {
     pipeline_wait_budget_of(std::env::var("LARP_PIPELINE_WAIT_MS").ok().as_deref())
 }
 
+type Seconds = Map<(u64, u8), (Pipeline, Arc<Made>)>;
+
 struct FrameBudget {
     frame: u64,
     spent: Duration,
@@ -254,7 +256,9 @@ pub(crate) struct Programs {
     describe: Describe,
     by_object: Box<[Shard]>,
     /// Compute programs in another form than the engine's own, by hash and form ([`super::raw`], [`super::raw_shadows`]).
-    seconds: Map<(u64, u8), (Pipeline, Arc<Made>)>,
+    seconds: Seconds,
+    /// Those somebody asked for while the game ran ([`Self::bring`]).
+    late: OnceLock<Seconds>,
     /// Draws wait this long for a pipeline that is not made yet; then they are left out.
     wait: Duration,
     /// Shared per-frame wait budget for in-world graphics pipelines (`LARP_PIPELINE_WAIT_MS`).
@@ -331,7 +335,7 @@ impl Programs {
 
     fn with_cache(pipelines: Pipelines, describe: Describe, wait: Duration, optimized: bool) -> Programs {
         let by_object = object_sets(if optimized { 1 << SET_BITS } else { 1 });
-        Programs { pipelines, describe, by_object, seconds: Map::default(), wait, wait_budget: WaitBudget::new(None), drawn: None, news: OnceLock::new(), counts: Counts::default(), failed: Mutex::default() }
+        Programs { pipelines, describe, by_object, seconds: Map::default(), late: OnceLock::new(), wait, wait_budget: WaitBudget::new(None), drawn: None, news: OnceLock::new(), counts: Counts::default(), failed: Mutex::default() }
     }
 
     /// Sets the shared per-frame wait budget for in-world graphics pipelines (`None` blocks up to `wait` as before).
@@ -347,20 +351,31 @@ impl Programs {
 
     /// Has these compute programs in these forms besides, by hash and form: they are made from here on.
     pub(crate) fn with_seconds(mut self, all: &[(u64, u8)]) -> Programs {
-        self.seconds = all
-            .iter()
+        self.seconds = self.seconds_of(all);
+        self
+    }
+
+    fn seconds_of(&self, all: &[(u64, u8)]) -> Seconds {
+        all.iter()
             .map(|&(hash, form)| {
                 let of = Pipeline::compute(hash, form);
                 let made = self.pipelines.prepare(&of, false);
                 ((hash, form), (of, made))
             })
-            .collect();
-        self
+            .collect()
+    }
+
+    /// As [`Self::with_seconds`], while the game runs, and once: for what the player can switch on then. What is there already is not made again.
+    pub(super) fn bring(&self, all: impl FnOnce() -> Vec<(u64, u8)>) {
+        self.late.get_or_init(|| {
+            let missing: Vec<_> = all().into_iter().filter(|of| !self.seconds.contains_key(of)).collect();
+            self.seconds_of(&missing)
+        });
     }
 
     /// The pipeline of one of those, if it is there now. (Nobody waits for it: there is the usual form.)
     pub(super) fn second(&self, hash: u64, form: u8) -> Option<&Arc<Made>> {
-        let (of, made) = self.seconds.get(&(hash, form))?;
+        let (of, made) = self.seconds.get(&(hash, form)).or_else(|| self.late.get()?.get(&(hash, form)))?;
         if self.pipelines.want(made) {
             return Some(made);
         }

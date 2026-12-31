@@ -245,6 +245,7 @@ pub enum Ours {
     TracedMirrors,
     TracedWater,
     TracedGlass,
+    TracedLamps,
     /// What the screen shows, in the reflections of Max Ray Tracing: 0 left out, 1 its light, 2 looked at first too (`render::raw_screen`).
     MirrorScreen,
     /// The title's mesh programs drawn as vertex programs, where the pack has them so (`render::corners`).
@@ -432,7 +433,7 @@ impl Ours {
             Ours::TickPacing => "try",
             Ours::TracedBounces => "1",
             Ours::TexturePacing | Ours::TracedLight => "usual",
-            Ours::TracedView | Ours::TracedMirrors => "off",
+            Ours::TracedView | Ours::TracedMirrors | Ours::TracedLamps => "off",
             Ours::MirrorScreen => "light",
             Ours::VertexShapes => "on",
             Ours::PadFirstPerson | Ours::AntiLag2 => "off",
@@ -2501,6 +2502,15 @@ pub const SETTINGS: &[Setting] = &[
         "How often light may be thrown back before the game's stored light takes over: 1, 2 or 3 times. More is truer indoors and costs frame rate. Only with light on real or max.",
         Ours::TracedBounces,
         &[c("1", 1.0), c("2", 2.0), c("3", 3.0)],
+        When::Now,
+        None,
+    ),
+    ours(
+        "traced_lamps",
+        "Path tracing of lamps",
+        "With path tracing on Full, every pixel sends a ray to each lamp that casts shadows, to a place on it by its size: soft shadows, sharp where things touch. Needs Ray Reconstruction, and Ray-traced local shadows above Low.",
+        Ours::TracedLamps,
+        SWITCH,
         When::Now,
         None,
     ),

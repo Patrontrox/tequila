@@ -400,7 +400,7 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 
 /// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
 /// runs, so those that can change in play do.
-fn native_tests() -> [FileSetting; 22] {
+fn native_tests() -> [FileSetting; 23] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -482,6 +482,13 @@ fn native_tests() -> [FileSetting; 22] {
             "How often light may be thrown back before the game's stored light takes over. More is truer indoors and under roofs, and costs frame rate. With Max, what earlier frames found has them already, so it helps less there. Only with Light in Path Tracing Full on Real or Max. Changes at once, also while you play.",
             BOUNCES,
             "1",
+        ),
+        native(
+            "traced_lamps",
+            "Path tracing of lamps",
+            "On: every pixel sends a ray to each lamp that casts shadows, to a place on it by its size, and Ray Reconstruction cleans the grain: shadows that are soft far from what casts them and sharp where things touch. Costs frame rate. Only with Path Tracing on Full, Ray Reconstruction and Ray-traced local shadows above Low (that one counts from the next start). Changes at once, also while you play.",
+            SWITCH,
+            "off",
         ),
         native(
             "traced_mirrors",

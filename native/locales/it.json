@@ -2068,6 +2068,8 @@
         "setting.vertex_shapes.label": "Forme come programmi di vertici",
         "setting.traced_glass.about": "Con il path tracing nei riflessi, anche ciò che riflettono finestre, vetrine e vetri delle auto riceve così la luce. Spento: i vetri tengono i riflessi del gioco.",
         "setting.traced_glass.label": "Path tracing nei vetri",
+        "setting.traced_lamps.about": "Con il path tracing completo, ogni pixel manda un raggio a ogni lampada che fa ombra, in un punto secondo la sua grandezza: ombre morbide, nitide dove le cose si toccano. Richiede Ray Reconstruction e le ombre locali in ray tracing sopra Basso.",
+        "setting.traced_lamps.label": "Path tracing delle lampade",
         "setting.traced_light.about": "usual: luce salvata dal gioco. real: superfici e lampade vere. max: aiutano anche i fotogrammi precedenti, fino a 0,5 GB in più.",
         "setting.traced_light.label": "Luce del Path Tracing Full",
         "setting.traced_water.about": "Con il path tracing nei riflessi, anche ciò che riflettono mare, piscine e canali riceve così la luce. Spento: l'acqua tiene i riflessi del gioco.",

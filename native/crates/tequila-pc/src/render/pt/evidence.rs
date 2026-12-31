@@ -119,6 +119,8 @@ struct Seen {
     did: [u64; KINDS],
     refused: Vec<(frontdoor::Refusal, u64)>,
     no_mirror: u64,
+    /// How often the lamps' shadows went raw and not, if that is asked for.
+    lamps: Option<[u64; 2]>,
     counts: [[u64; WORDS]; KINDS],
 }
 
@@ -188,6 +190,9 @@ impl Seen {
                 of_rays(9)
             );
         }
+        if let Some([raw, before]) = self.lamps {
+            line += &format!("; the lamps' shadows were a ray for each pixel {raw} times, and the game's own {before} times");
+        }
         line
     }
 
@@ -201,6 +206,8 @@ impl Seen {
             Some("path tracing is on, and nothing was traced (a menu, a pause or a loading screen has nothing to trace either)")
         } else if self.mode == super::ProfileMode::Full as u8 && bounced != 0 && n(Did::Contact) * 2 > bounced {
             Some("path tracing Full had no light for most of its bounces: there are contact shadows only")
+        } else if self.mode == super::ProfileMode::Full as u8 && self.lamps == Some([0, 0]) {
+            Some("path tracing for lamps is on, and the game traces no shadows of lamps: that needs Ray-traced local shadows above Low, and a restart (or no lamp is near)")
         } else {
             None
         }
@@ -212,6 +219,7 @@ pub(crate) fn say() {
     let frames = FRAMES.swap(0, Relaxed);
     let did = std::array::from_fn(|i| DID[i].swap(0, Relaxed));
     let counts = std::mem::replace(&mut *COUNTS.lock().unwrap_or_else(|e| e.into_inner()), [[0; WORDS]; KINDS]);
+    let lamps = crate::render::raw_shadows::lamps_since();
     let mode = frontdoor::runtime_mode();
     if mode == 0 || frames == 0 {
         return;
@@ -219,7 +227,7 @@ pub(crate) fn say() {
     let now = frontdoor::refused();
     let before = std::mem::replace(&mut *REFUSED.lock().unwrap_or_else(|e| e.into_inner()), now.map(|(_, n)| n));
     let refused = now.into_iter().zip(before).map(|((why, n), before)| (why, n - before)).filter(|(_, n)| *n != 0).collect();
-    let seen = Seen { mode, frames, did, refused, no_mirror: NO_MIRROR.swap(0, Relaxed), counts };
+    let seen = Seen { mode, frames, did, refused, no_mirror: NO_MIRROR.swap(0, Relaxed), counts, lamps };
     tracing::info!("{}", seen.line());
     if let Some(warning) = seen.warning() {
         tracing::warn!("{warning}");
@@ -233,7 +241,7 @@ mod tests {
     fn seen(mode: u8, frames: u64, did: [(Did, u64); 3]) -> Seen {
         let mut all = [0; KINDS];
         did.into_iter().for_each(|(what, n)| all[what as usize] = n);
-        Seen { mode, frames, did: all, refused: Vec::new(), no_mirror: 0, counts: [[0; WORDS]; KINDS] }
+        Seen { mode, frames, did: all, refused: Vec::new(), no_mirror: 0, counts: [[0; WORDS]; KINDS], lamps: None }
     }
 
     #[test]
@@ -265,6 +273,16 @@ mod tests {
         for part in ["590 for reflections (10 stayed", "70% met something, 25% the sky", "35% have our light (10% in the sun, 20% by a lamp), 30% met what the picture shows and 2% what glows", "path tracing full: in 600 frames 600 passes", "500 from the real", "100 from the light", "TlasUnready 7", "60% met one, 30% the sky, 5% something", "20% of them were in the sun, 40% by a lamp, 3% met what glows", "25% met something near", "at 75% of the game's"] {
             assert!(line.contains(part), "{part}: {line}");
         }
+    }
+
+    #[test]
+    fn lamps_nobody_traces_are_told() {
+        let mut s = seen(2, SOME, [(Did::Sun, 400), (Did::Real, 390), (Did::Contact, 10)]);
+        assert!(!s.line().contains("lamps' shadows"), "nobody asked");
+        s.lamps = Some([0, 0]);
+        assert!(s.warning().unwrap().contains("above Low"));
+        s.lamps = Some([300, 20]);
+        assert!(s.warning().is_none() && s.line().contains("a ray for each pixel 300 times, and the game's own 20 times"));
     }
 
     #[test]

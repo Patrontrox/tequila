@@ -2067,6 +2067,8 @@
         "setting.vertex_shapes.label": "Hình khối bằng chương trình đỉnh",
         "setting.traced_glass.about": "Khi bật path tracing trong phản chiếu, những gì cửa sổ, tủ kính và kính xe phản chiếu cũng nhận ánh sáng như vậy. Tắt: kính giữ phản chiếu của trò chơi.",
         "setting.traced_glass.label": "Path tracing trong kính",
+        "setting.traced_lamps.about": "Khi path tracing ở mức đầy đủ, mỗi điểm ảnh bắn một tia đến từng đèn có đổ bóng, vào một điểm theo kích thước của đèn: bóng mềm, sắc ở chỗ vật chạm nhau. Cần Ray Reconstruction và bóng cục bộ dò tia trên mức Thấp.",
+        "setting.traced_lamps.label": "Path tracing cho đèn",
         "setting.traced_light.about": "usual: ánh sáng game lưu sẵn. real: bề mặt và đèn thật. max: các khung hình trước cũng góp phần, thêm tối đa 0,5 GB.",
         "setting.traced_light.label": "Ánh sáng của Path Tracing Full",
         "setting.traced_water.about": "Khi bật path tracing trong phản chiếu, những gì biển, hồ bơi và kênh phản chiếu cũng nhận ánh sáng như vậy. Tắt: nước giữ phản chiếu của trò chơi.",

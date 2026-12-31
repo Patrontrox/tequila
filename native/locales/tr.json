@@ -2068,6 +2068,8 @@
         "setting.vertex_shapes.label": "Şekiller köşe programı olarak",
         "setting.traced_glass.about": "Yansımalarda path tracing açıkken pencere, vitrin ve araba camlarının yansıttığı da ışığını böyle alır. Kapalı: cam oyunun yansımalarını korur.",
         "setting.traced_glass.label": "Camda path tracing",
+        "setting.traced_lamps.about": "Tam path tracing ile her piksel, gölge veren her lambaya, boyutuna göre bir noktasına ışın gönderir: yumuşak, temas yerlerinde keskin gölgeler. Ray Reconstruction ve Düşük üstünde ışın izlemeli yerel gölgeler gerekir.",
+        "setting.traced_lamps.label": "Lambalarda path tracing",
         "setting.traced_light.about": "usual: oyunun kayıtlı ışığı. real: gerçek yüzeyler ve lambalar. max: önceki kareler de yardım eder, 0,5 GB'a kadar fazla bellek.",
         "setting.traced_light.label": "Path Tracing Full ışığı",
         "setting.traced_water.about": "Yansımalarda path tracing açıkken deniz, havuz ve kanalların yansıttığı da ışığını böyle alır. Kapalı: su oyunun yansımalarını korur.",

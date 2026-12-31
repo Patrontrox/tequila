@@ -2067,6 +2067,8 @@
         "setting.vertex_shapes.label": "Kształty jako programy wierzchołków",
         "setting.traced_glass.about": "Z path tracingiem w odbiciach także to, co odbijają okna, witryny i szyby aut, dostaje tak światło. Wyłączone: szkło ma odbicia z gry.",
         "setting.traced_glass.label": "Path tracing w szkle",
+        "setting.traced_lamps.about": "Przy pełnym path tracingu każdy piksel wysyła promień do każdej lampy, która rzuca cień, w punkt zależny od jej wielkości: cienie miękkie, ostre na styku. Wymaga Ray Reconstruction i lokalnych cieni ray tracing powyżej Niskich.",
+        "setting.traced_lamps.label": "Path tracing lamp",
         "setting.traced_light.about": "usual: światło zapisane przez grę. real: prawdziwe powierzchnie i lampy. max: pomagają też wcześniejsze klatki, do 0,5 GB więcej.",
         "setting.traced_light.label": "Światło w Path Tracing Full",
         "setting.traced_water.about": "Z path tracingiem w odbiciach także to, co odbija morze, baseny i kanały, dostaje tak światło. Wyłączone: woda ma odbicia z gry.",
