@@ -235,11 +235,12 @@ static REQUEST: AtomicUsize = AtomicUsize::new(0);
 
 /// The engine's thread for drawing begins a frame. (Called by [`super::reflex`], which takes the place of the function for that.)
 pub(crate) fn frame_begins() {
+    super::flush::frame();
     static SINCE: Mutex<Option<(Choice, Instant)>> = Mutex::new(None);
     let request = REQUEST.load(Relaxed);
     let Some(taken) = *held(&TAKEN) else { return };
     let (wish, mut since) = (asked(), held(&SINCE));
-    let pt_reset = super::pt::needs_reset();
+    let pt_reset = super::pt::needs_reset() || super::flush::wants_reset();
     if (wish == taken && !pt_reset) || request == 0 {
         *since = None;
         return;
@@ -333,6 +334,7 @@ extern "system" fn size(fsr: usize, width: *mut i32, height: *mut i32, of_width:
 
 /// The engine's reset is about to set its sizes: what is wished counts from here on.
 extern "system" fn resetting() {
+    super::flush::resets();
     let wish = asked();
     let was = held(&TAKEN).replace(wish);
     DLSS_LEFT_OUT.told(wish.who);

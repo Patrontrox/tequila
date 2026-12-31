@@ -226,6 +226,11 @@ pub(crate) fn pool_frame() {
     streamed::frame();
 }
 
+/// The engine aims for so many hundredths of what it streams for a while; none: for all of it again.
+pub(crate) fn streamed_part(hundredths: Option<u64>) {
+    streamed::part(hundredths);
+}
+
 /// Lock-free `[used, budget, cumulative_over_budget_refusals]` from the streamed memory pool.
 pub(crate) fn streamed_pressure_sample() -> Option<[u64; 3]> {
     streamed::pressure_sample()

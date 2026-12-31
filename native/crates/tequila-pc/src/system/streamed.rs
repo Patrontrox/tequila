@@ -788,6 +788,9 @@ mod place {
     pub const SHARES: usize = 0x98D_26E0;
 }
 
+mod less;
+pub(super) use less::part;
+
 static POOL: OnceLock<Mutex<Pool>> = OnceLock::new();
 static CAME_BACK: Condvar = Condvar::new();
 static ASKED: OnceLock<Asked> = OnceLock::new();
@@ -986,7 +989,8 @@ pub(super) fn larger_than(bytes: u64) -> bool {
 pub(super) fn frame() {
     let Some(pool) = POOL.get().and_then(|pool| pool.try_lock().ok()) else { return };
     let now = pool.figures.budget.load(Relaxed);
-    let next = super::pool_size::frame(now, pool.figures.used.load(Relaxed));
+    let used = pool.figures.used.load(Relaxed);
+    let next = less::frame(now, used).unwrap_or_else(|| super::pool_size::frame(now, used));
     if next != now {
         pool.figures.budget.store(next, Relaxed);
     }

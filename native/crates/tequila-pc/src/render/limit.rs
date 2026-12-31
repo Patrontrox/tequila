@@ -325,7 +325,7 @@ impl Pressure {
 pub(super) fn pressure() -> Pressure {
     match PRESSURE.load(Relaxed) {
         // Wake the worker's short trim interval even before its next DXGI poll.
-        _ if super::card::short() || governor::tight() => Pressure::Tight,
+        _ if super::card::short() || governor::tight() || super::flush::tight() => Pressure::Tight,
         p if p == Pressure::Tight as u8 => Pressure::Tight,
         p if p == Pressure::Small as u8 => Pressure::Small,
         _ => Pressure::Normal,
