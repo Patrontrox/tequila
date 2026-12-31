@@ -876,6 +876,26 @@ fn own_light_walks() -> bool {
     *ON.get_or_init(|| super::lower::env_switch_on("LARP_OWN_LIGHT_WALKS"))
 }
 
+/// The three programs that work out the light in water (all of the picture; tiles with lamps; tiles without): each group of pixels fills every cell of
+/// the volume it covers ([`super::bitcode::Module::fill_water_cells`]). `LARP_WATER_CELLS=0` turns it off, for these programs' keys alone.
+const WATER_CELLS: [u64; 3] = [0x6871_d6e4_b3ac_9a10, 0x6f22_5b64_1c5b_0708, 0x5dc3_b259_8662_2949];
+
+/// Whether [`WATER_CELLS`] is on. (Our own programs for two of the three do it as well: they are left out with it.)
+fn water_cells() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| super::lower::env_switch_on("LARP_WATER_CELLS"))
+}
+
+/// The programs whose rule a switch has turned off. Ours for them have the same in them, so they stay out as well.
+pub fn switched_off() -> Vec<u64> {
+    without_rules(!water_cells())
+}
+
+/// [`switched_off`], with the switch given.
+pub fn without_rules(water: bool) -> Vec<u64> {
+    if water { WATER_CELLS.to_vec() } else { Vec::new() }
+}
+
 /// Partition the froxel columns between adjacent 8x8 groups.
 const SUBMERGED_VOLUME_COLUMNS: u64 = 0x926c_46ba_b3b8_6bd6;
 
@@ -931,6 +951,8 @@ pub(super) struct Lowering {
     pub lds_title_bounds: bool,
     /// [`OWN_WALKS`].
     pub own_walks: bool,
+    /// [`WATER_CELLS`].
+    pub water_cells: bool,
 }
 
 /// The two ray-tile radix sorts (CS_SortRayTiles: a1bf269d5b19f025 without skips, and its
@@ -958,6 +980,7 @@ pub(super) fn lowering_of(h: u64) -> Lowering {
         chosen_samplers: CHOSEN_SAMPLERS.contains(&h),
         rounded_points: ROUNDED_POINT_SAMPLES.contains(&h),
         submerged_volume_columns: h == SUBMERGED_VOLUME_COLUMNS,
+        water_cells: WATER_CELLS.contains(&h) && water_cells(),
         cube_array_sample: CUBE_ARRAYS.iter().find(|e| e.0 == h && cube_arrays_on()).map(|e| e.1),
         decal_guarded_reciprocals: DECAL_GUARDED_RECIPROCALS.iter().find(|e| e.0 == h).map_or(&[], |e| e.1),
         own_barriers: OWN_BARRIERS.iter().find(|e| e.0 == h).map(|e| e.1),
@@ -1048,6 +1071,7 @@ thread_local! {
             uint_buffer: None,
             lds_title_bounds: false,
             own_walks: false,
+            water_cells: false,
         }) };
 }
 
@@ -1690,7 +1714,7 @@ fn rules_for_tune(c: &Container, h: u64, tune: Option<tune_table::ShaderTuneVec>
         let Lowering {
             alike, halves, batch, counted, chosen_samplers, own_barriers, ordered_views, exchanged_adds,
             bounded_scalar_reads, local_wave_body, uint_buffer, rounded_points, submerged_volume_columns,
-            lds_title_bounds, cube_array_sample, decal_guarded_reciprocals, own_walks,
+            lds_title_bounds, cube_array_sample, decal_guarded_reciprocals, own_walks, water_cells,
         } = l;
         f.u64(4);
         for on in [alike, halves, batch, counted, chosen_samplers] {
@@ -1717,6 +1741,9 @@ fn rules_for_tune(c: &Container, h: u64, tune: Option<tune_table::ShaderTuneVec>
         }
         if submerged_volume_columns {
             f.u64(14);
+        }
+        if water_cells {
+            f.u64(u64::from_le_bytes(*b"wat_cell"));
         }
         if bounded_scalar_reads {
             f.u64(9);
@@ -2258,6 +2285,18 @@ mod loops_open_tests {
         assert_eq!(lowering_of(rays), on);
         assert!(!lowering_of(rays ^ 1).own_walks);
         assert_eq!(OWN_WALKS, [rays]);
+    }
+
+    /// The water's volumes ([`WATER_CELLS`]): these programs, in both versions, and no others.
+    #[test]
+    fn water_cells_are_hash_specific() {
+        for hash in [0x6871_d6e4_b3ac_9a10, 0x6f22_5b64_1c5b_0708, WATER] {
+            assert!(lowering_of(hash).water_cells, "{hash:016x}");
+            assert!(!lowering_of(hash ^ 1).water_cells);
+        }
+        assert!(!lowering_of(SUBMERGED_VOLUME_COLUMNS).water_cells);
+        assert_eq!(without_rules(true), WATER_CELLS);
+        assert!(without_rules(false).is_empty());
     }
 }
 

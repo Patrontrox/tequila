@@ -286,6 +286,7 @@ pub fn recipe(card: Card) -> String {
             recipe.push_str(&format!("\n{hash:016x} {version:016x}"));
         }
     }
+    recipe.push_str(&turned_off(&emit::switched_off()));
     // (Last: a pack from before there were stretches ends here.)
     recipe.push_str(&stretches());
     recipe
@@ -301,6 +302,11 @@ fn digests(no_rays: bool) -> BTreeMap<u64, [u8; 32]> {
         }
     }
     all
+}
+
+/// A line for each program that a switch has made otherwise ([`emit::switched_off`]): a pack from before it is made again for these alone.
+fn turned_off(programs: &[u64]) -> String {
+    programs.iter().map(|hash| format!("\n{hash:016x} off")).collect()
 }
 
 /// A pack another version made of the same game for the same card, and its [`recipe`].
@@ -1119,7 +1125,7 @@ mod tests {
         // (The four files in the recipe of a card without rays, by their digest: cb7343ea's, but for `bindings.rs`, which has the calibration buffer since.)
         let mut files = blake3::Hasher::new();
         MADE_WITHOUT_RAYS.iter().for_each(|f| _ = files.update(f.as_bytes()));
-        assert_eq!(files.finalize().to_hex().as_str(), "4c899c53df1ead4245b4ebc84dd79928781313dc6b7eb819d976143c5b4b9ecb");
+        assert_eq!(files.finalize().to_hex().as_str(), "8a798cf5b5466bfd010d15dca8b5d0cf91f2f8f90259655ea25cf2ba3761e4e0");
         // The recipe as cb7343ea wrote it.
         let before = |card: Card, calibration: bool| -> [u8; 32] {
             set_card(card);

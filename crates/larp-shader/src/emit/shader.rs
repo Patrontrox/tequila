@@ -1295,6 +1295,15 @@ impl Shader {
             {
                 self.m.share_texture_handles(view_heap_limit());
             }
+            // Rules by hash that need the finished form (`bitcode/edits.rs`). One that finds another program than it knows leaves it as it is.
+            let rules = super::by_hash::current_lowering();
+            for (of, wanted, rule) in [
+                ("water cells", rules.water_cells, super::bitcode::Module::water_rule as fn(&mut super::bitcode::Module) -> Result<(), &'static str>),
+            ] {
+                if wanted && let Err(why) = rule(&mut self.m) {
+                    eprintln!("RULE {:016x}: {of} left as they were: {why}", super::by_hash::current_hash());
+                }
+            }
             // Behind the passes, which know nothing of where a quad's changes are to be taken.
             if self.pixel && super::layer_gradients() {
                 self.m.layer_gradients();

@@ -1832,6 +1832,7 @@
 {"name": "LARP_WATCH_PARALLEL", "in": "classic"},
 {"name": "LARP_WATCH_PICKS", "in": "classic", "about": "As at the recording of the draw: a slot that waits for its texture's host copy is made at the submission. LARP_WATCH_PICKS=<hash>:u<n>:s<slot>+<dword>:<offset>[,<offset>...][:s<slot>+<dword>@<byte>] (numbers decimal): - <hash>: the program (a prefix of its hash)"},
 {"name": "LARP_WATCH_PRUNE", "in": "classic"},
+{"name": "LARP_WATER_CELLS", "in": "native+classic", "about": "The light in water reaches every part of its volume, so glass under water shows no stripes of an older picture. 0: as the game has it. Changing it prepares the shaders once more.", "value": "0"},
 {"name": "LARP_WATER_DISTURBER_ORDER", "in": "native+classic", "about": "Hooks the water disturbers' writers and readers of the image (BLAKE3 blake3_hex, at base) unless LARP_WATER_DISTURBER_ORDER=0, when the image is build 1.0.2.1 with every checked byte as expected.", "value": "0"},
 {"name": "LARP_WATER_LIGHT", "in": "native", "about": "The rows darner run hands to the layer as variables: (row, variable)."},
 {"name": "LARP_WATER_STEP", "in": "native+classic", "about": "Shallow water goes by the clock (LARP_WATER_STEP=game: a step of the engine's in every frame, as before).", "value": "game"},
