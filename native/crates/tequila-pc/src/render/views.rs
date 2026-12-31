@@ -21,7 +21,7 @@
 //! ([`Views::born`]).
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering::Acquire, Ordering::Relaxed, Ordering::Release};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering::AcqRel, Ordering::Acquire, Ordering::Relaxed, Ordering::Release};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -252,7 +252,7 @@ struct Copies {
     free: [Vec<u64>; 9],
     next: u64,
     /// The copy a slot shows: its size and its place.
-    of: HashMap<u32, (usize, u64)>,
+    of: Map<u32, (usize, u64)>,
     /// Copies no slot shows any more, and since when.
     old: VecDeque<(u64, usize, u64)>,
     /// Some of the frame's: where they are from and a sum of what was there, to see whether the engine still writes there.
@@ -266,7 +266,7 @@ const LOOKS: usize = 64;
 
 impl Copies {
     fn new(memory: Mapped) -> Self {
-        Self { memory, free: Default::default(), next: 0, of: HashMap::new(), old: VecDeque::new(), look: Vec::new() }
+        Self { memory, free: Default::default(), next: 0, of: Map::default(), old: VecDeque::new(), look: Vec::new() }
     }
 
     /// A place for `size` bytes that `slot` shows from now on.
@@ -593,6 +593,19 @@ fn sweep_opt() -> bool {
     *ON.get_or_init(|| sweep_opt_word(std::env::var("LARP_PC_VIEWS_SWEEP_OPT").ok().as_deref()))
 }
 
+/// `LARP_PC_VIEWS_FAST_VACANT=0`: fall back to O(N) `VecDeque::retain` under the `vacant` mutex.
+fn fast_vacant_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| super::dlss_inputs::says("LARP_PC_VIEWS_FAST_VACANT"))
+}
+
+/// `LARP_PC_VIEWS_WORTH_FAST=0`: disable the 128B-isolated `WorthComing` fast-skip in `is_coming()`
+/// and single-load `told_word()` fast path (adapted from `larp-nerr` commit `2e2e445`, GPL-3.0-or-later).
+fn worth_fast_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| super::dlss_inputs::says("LARP_PC_VIEWS_WORTH_FAST"))
+}
+
 struct Visible {
     seen: Heap,
     samplers: Heap,
@@ -680,6 +693,8 @@ struct Options {
     tex: bool,
     /// See [`fallback_sampler`].
     clamp: bool,
+    fast_vacant: bool,
+    worth_fast: bool,
 }
 
 impl Options {
@@ -698,9 +713,78 @@ impl Options {
             metadata: on("LARP_PC_VIEWS_METADATA"),
             tex: on("LARP_PC_VIEWS_TEX_OPT"),
             clamp: on("LARP_PC_SAMPLER_CLAMP"),
+            fast_vacant: fast_vacant_enabled(),
+            worth_fast: worth_fast_enabled(),
         }
     }
 }
+
+/// Deferred vacancy queue for persistent places that now borrow another slot's view.
+///
+/// When `LARP_PC_VIEWS_FAST_VACANT` is enabled, replaces O(N) `VecDeque::retain` under the
+/// global `vacant` mutex with an O(1) lazy generation check backed by `fast::Map<u32, u64>`,
+/// strictly preserving [`FRAMES`] delay and FIFO drain order.
+#[derive(Default)]
+struct VacantQueue {
+    /// Queued `(since_frame, place, generation)` entries in non-decreasing frame order.
+    queue: VecDeque<(u64, u32, u64)>,
+    /// Latest generation pushed for each pending `place` (used only in fast mode).
+    latest: Map<u32, u64>,
+    next_gen: u64,
+}
+
+impl VacantQueue {
+    fn push(&mut self, since: u64, place: u32, fast: bool) {
+        if fast {
+            self.next_gen = self.next_gen.wrapping_add(1);
+            let generation = self.next_gen;
+            self.latest.insert(place, generation);
+            self.queue.push_back((since, place, generation));
+        } else {
+            self.queue.retain(|&(_, other, _)| other != place);
+            self.queue.push_back((since, place, 0));
+        }
+    }
+
+    fn drain_ready(&mut self, now: u64, fast: bool, out: &mut Vec<u32>) {
+        while self.queue.front().is_some_and(|&(since, _, _)| since + FRAMES <= now) {
+            let Some((_, place, generation)) = self.queue.pop_front() else { break };
+            if fast {
+                if let std::collections::hash_map::Entry::Occupied(entry) = self.latest.entry(place)
+                    && *entry.get() == generation
+                {
+                    entry.remove();
+                    out.push(place);
+                }
+            } else {
+                out.push(place);
+            }
+        }
+    }
+}
+
+/// Cache-line-isolated counts of persistent slots requiring [`Views::is_coming`] inspection:
+/// - `worth`: persistent slots with `WORTH` currently set in `waits`.
+/// - `fades`: persistent slots with fade-tracked file textures (`Keep::File(_, Some(_))`).
+///
+/// Adapted from `larp-nerr` commit `2e2e445` (GPL-3.0-or-later), extended for `v1.0.0`
+/// `read_by_name(slot)` / `finish_fade(slot)` soundness so neither active fades nor named-read
+/// stamping are ever skipped.
+///
+/// Invariants:
+/// - `worth` is incremented BEFORE setting `WORTH` and decremented AFTER clearing `WORTH`.
+/// - `fades` is incremented BEFORE `Fades::show` can set `status[slot] != NONE` and decremented
+///   AFTER `status[slot]` is cleared to `NONE`.
+///
+/// Aligned to 128 bytes so `old: Mutex<...>` / `frame: AtomicU64` mutations never false-share
+/// with recording threads reading `is_coming()`.
+#[repr(align(128))]
+#[derive(Default)]
+struct WorthComing {
+    worth: AtomicU32,
+    fades: AtomicU32,
+}
+const _: () = assert!(align_of::<WorthComing>() == 128 && size_of::<WorthComing>() == 128);
 
 /// See the module.
 pub(crate) struct Views {
@@ -732,7 +816,7 @@ pub(crate) struct Views {
     /// The texture whose view stands in a persistent slot, by its interface's address (0: none), whether the slot keeps it or not ([`SEEN_KEPT`]).
     stands_in: Box<[AtomicUsize]>,
     /// Places that borrow another's slot, whose own shows a texture yet, and since which frame.
-    vacant: Mutex<VecDeque<(u64, u32)>>,
+    vacant: Mutex<VacantQueue>,
     /// The words tables have for a persistent place, as they were written last: plain, and packed above.
     told: Box<[AtomicU64]>,
     places: Places,
@@ -755,6 +839,8 @@ pub(crate) struct Views {
     whose: Box<[AtomicU64]>,
     /// Which slots wait for a texture of the files ([`COMING`]). Whoever writes one has [`Places::making`] of the slot.
     waits: Box<[AtomicU8]>,
+    /// How many slots there are that [`Views::is_coming`] has to look at, on cache lines of their own (larp-nerr 2e2e445, GPL-3.0-or-later).
+    worth_coming: WorthComing,
     /// Exact membership of the persistent slots in keeps. Writers hold making(slot)
     /// and publish changes under the shard lock. Buffer-to-buffer writes only read it.
     kept: Option<Box<[AtomicBool]>>,
@@ -1029,6 +1115,7 @@ impl Views {
             turns: (0..TITLE).map(|_| AtomicU32::new(0)).collect(),
             whose: (0..TITLE).map(|_| AtomicU64::new(0)).collect(),
             waits: (0..TITLE).map(|_| AtomicU8::new(0)).collect(),
+            worth_coming: WorthComing::default(),
             keeps: (0..SHARDS).map(|_| Mutex::new(Map::default())).collect(),
             fades: fade::Fades::new(),
             old: Mutex::new(VecDeque::new()),
@@ -1228,11 +1315,11 @@ impl Views {
     /// What programs and the recorder are told of the slot beside its view: the card's address of its bytes, the word with their short
     /// address, and its entries in the shift and stride lists.
     fn says(&self, slot: u32, va: u64, short: u32, shift: u32, stride: u32) {
-        self.says_all(slot, va, 0, short, shift, stride);
+        self.says_all(slot, va, 0, short, shift, stride, 0);
     }
 
-    /// The same of constants, so many bytes of them.
-    fn says_all(&self, slot: u32, va: u64, size: u32, short: u32, shift: u32, stride: u32) {
+    /// The same of constants, so many bytes of them, or a buffer view (`len_word`: byte length and `UNORDERED` bit).
+    fn says_all(&self, slot: u32, va: u64, size: u32, short: u32, shift: u32, stride: u32, len_word: u32) {
         let at = slot as usize;
         // The writer owns its ring block or holds making(slot). The shadow survives descriptor copies, just like
         // the mappings: only says_all writes either list. A raw view's shift is 0, 4, 8 or 12 bytes, and a structure has its mark.
@@ -1252,9 +1339,18 @@ impl Views {
         if let Some(stands) = self.stands_in.get(at) {
             stands.store(0, Release);
         }
-        self.va_of[at].store(va | u64::from(size.clamp(1, 0x1_0000) - 1) << ADDRESS, Relaxed);
-        self.len_of[at].store(0, Relaxed);
+        let va_word = va | u64::from(size.clamp(1, 0x1_0000) - 1) << ADDRESS;
         self.short_of[at].store(short, Relaxed);
+        if len_word == 0 {
+            // Clear `len_of` first when retiring a buffer view; Release on `va_of` keeps retirement ordered too.
+            self.len_of[at].store(0, Release);
+            self.va_of[at].store(va_word, Release);
+        } else {
+            // Publish `va_of` before `len_of` with Release so concurrent `bytes_in` Acquire readers
+            // never see a transient `len_of == 0` window or a non-zero length paired with a stale VA.
+            self.va_of[at].store(va_word, Relaxed);
+            self.len_of[at].store(len_word, Release);
+        }
         self.shift_of[at].store((shift / 4) as u8, Release);
         if slot < TITLE {
             self.tell(slot);
@@ -1274,16 +1370,35 @@ impl Views {
         let both = u64::from(plain) | u64::from(packed) << 32;
         let told = &self.told[place as usize];
         // Writers of this place are serialized by making, including notifications from its lender.
+        // Release pairs with Acquire in `told_word()` (adapted from `larp-nerr` commit `2e2e445`, GPL-3.0-or-later).
         if self.options.tables {
             if told.load(Relaxed) == both {
                 return;
             }
-            told.store(both, Relaxed);
-        } else if told.swap(both, Relaxed) == both {
+            told.store(both, Release);
+        } else if told.swap(both, Release) == both {
             return;
         }
         self.tables.put(place, plain);
         self.tables.put(place + TITLE, packed);
+    }
+
+    /// Single-load table word for persistent `place` from `told[place]` (`plain | packed << 32`),
+    /// collapsing `places.of` + `short_of` + `shift_of` into one atomic `Acquire` load.
+    /// Returns `None` when `LARP_PC_VIEWS_WORTH_FAST` is disabled, `place >= TITLE`, or `place`
+    /// has not been told yet (`0`), falling back to `word(of(place), packed)`.
+    /// Adapted from `larp-nerr` commit `2e2e445` (GPL-3.0-or-later).
+    #[allow(dead_code)]
+    #[inline]
+    pub(crate) fn told_word(&self, place: u32, packed: bool) -> Option<u32> {
+        if !self.options.worth_fast {
+            return None;
+        }
+        let both = self.told.get(place as usize)?.load(Acquire);
+        if both == 0 {
+            return None;
+        }
+        Some(if packed { (both >> 32) as u32 } else { both as u32 })
     }
 
     /// The slot with the view of persistent place `place`: its own, or that of the record it holds a copy of.
@@ -1377,7 +1492,7 @@ impl Views {
     /// The bytes of the slot's buffer view: the card's address and how many (0: it is none, or shows constants); and whether it is one for writing.
     #[inline]
     pub(super) fn bytes_in(&self, slot: u32) -> (u64, u64, bool) {
-        let len = self.len_of[slot as usize].load(Relaxed);
+        let len = self.len_of[slot as usize].load(Acquire);
         (self.va(slot), u64::from(len & !UNORDERED), len & UNORDERED != 0)
     }
     /// Shows a copy of the texture `tex` in a slot of the ring the way the engine's record shows the texture: the view's words. `None`: that is not to
@@ -1528,10 +1643,10 @@ impl Views {
         if let Some(g) = &self.guards {
             g.replace(slot, guard);
         }
-        self.says(slot, va + u64::from(v.shift), 0, v.shift, v.stride);
         // (Not what the view shows past its end: that is nobody's, or its neighbour's.)
         let len = own_bytes.min(u64::from(count) * element).min(u64::from(!UNORDERED)) as u32;
-        self.len_of[slot as usize].store(len | if v.unordered { UNORDERED } else { 0 }, Relaxed);
+        let len_word = len | if v.unordered { UNORDERED } else { 0 };
+        self.says_all(slot, va + u64::from(v.shift), 0, 0, v.shift, v.stride, len_word);
         true
     }
 
@@ -1581,7 +1696,7 @@ impl Views {
         if let Some(g) = &self.guards {
             g.replace(slot, None);
         }
-        self.says_all(slot, va, size, short, 0, 0);
+        self.says_all(slot, va, size, short, 0, 0, 0);
     }
 
     /// Copies constants out of the title's own memory, for as long as `slot` shows them: where the copy lies.
@@ -1614,7 +1729,7 @@ impl Views {
     /// Shows constants of ours in a slot of the ring.
     pub(crate) fn copied(&self, slot: u32, va: u64, size: u32) {
         let desc = D3D12_CONSTANT_BUFFER_VIEW_DESC { BufferLocation: va, SizeInBytes: size.min(65536).next_multiple_of(256) };
-        self.len_of[slot as usize].store(0, Relaxed);
+        self.len_of[slot as usize].store(0, Release);
         self.texture_of[slot as usize].store(0, Relaxed);
         // SAFETY: a view of a buffer of ours that stays, in our own heap.
         unsafe { self.device.CreateConstantBufferView(Some(&desc), self.bound().seen.at(slot)) };
@@ -1743,6 +1858,8 @@ impl Views {
         drop(shard);
         if matches!(before, Some(Keep::File(_, Some(_)))) {
             self.cancel_fade(slot);
+            // Decrement AFTER `cancel_fade` has cleared `fades.status[slot]` to `NONE`.
+            self.worth_coming.fades.fetch_sub(1, Release);
         }
         if let Some(k) = before {
             self.past(k);
@@ -1775,7 +1892,11 @@ impl Views {
 
     fn advance_turn(&self, slot: u32) -> u32 {
         let turn = self.turns[slot as usize].fetch_add(1, Relaxed) + 1;
-        self.waits[slot as usize].store(0, Release);
+        // Adapted from `larp-nerr` commit `2e2e445` (GPL-3.0-or-later):
+        // Decrement `worth_coming.worth` AFTER clearing `WORTH`.
+        if self.waits[slot as usize].swap(0, AcqRel) & WORTH != 0 {
+            self.worth_coming.worth.fetch_sub(1, Release);
+        }
         turn
     }
 
@@ -1860,8 +1981,7 @@ impl Views {
                                 // writable range until no list reads it and vacate clears both heaps.
                                 // (It may stand there from an earlier time it borrowed: lists have read it since.)
                                 let mut vacant = self.vacant.lock().unwrap_or_else(|e| e.into_inner());
-                                vacant.retain(|&(_, other)| other != place);
-                                vacant.push_back((self.frame.load(Relaxed), place));
+                                vacant.push(self.frame.load(Relaxed), place, self.options.fast_vacant);
                             } else if self.options.borrow {
                                 // No keep to remove, and making excludes a new one. Invalidate delayed arrivals as turn(None) does.
                                 self.texture_of[place as usize].store(0, Relaxed);
@@ -1891,9 +2011,7 @@ impl Views {
         let mut done = Vec::new();
         {
             let mut vacant = self.vacant.lock().unwrap_or_else(|e| e.into_inner());
-            while vacant.front().is_some_and(|(since, _)| since + FRAMES <= now) {
-                done.extend(vacant.pop_front().map(|(_, place)| place));
-            }
+            vacant.drain_ready(now, self.options.fast_vacant, &mut done);
         }
         for place in done {
             let _making = self.places.making(place);
@@ -2907,12 +3025,40 @@ impl Views {
     }
 
     /// Something came to the slot: whether it waits for more.
+    /// Adapted from `larp-nerr` commit `2e2e445` (GPL-3.0-or-later), preserving `OFTEN` bit semantics.
     fn waits_for(&self, slot: u32, coming: bool) {
         let waits = &self.waits[slot as usize];
-        let w = waits.load(Relaxed);
-        let came = (w / CAME + 1) % COUNTED * CAME;
-        let often = if came == 0 && w & WRITTEN != 0 { OFTEN } else { w & OFTEN };
-        waits.store(came | often | if coming { COMING | WORTH | w & WRITTEN } else { 0 }, Release);
+        if coming {
+            // Increment BEFORE setting `WORTH` so `is_coming()` never observes a false zero.
+            self.worth_coming.worth.fetch_add(1, Release);
+            let mut w = waits.load(Acquire);
+            let prev = loop {
+                let came = (w / CAME + 1) % COUNTED * CAME;
+                let often = if came == 0 && w & WRITTEN != 0 { OFTEN } else { w & OFTEN };
+                let next = came | often | COMING | WORTH | (w & WRITTEN);
+                match waits.compare_exchange_weak(w, next, AcqRel, Acquire) {
+                    Ok(prev) => break prev,
+                    Err(cur) => w = cur,
+                }
+            };
+            if prev & WORTH != 0 {
+                self.worth_coming.worth.fetch_sub(1, Release);
+            }
+        } else {
+            let mut w = waits.load(Acquire);
+            let prev = loop {
+                let came = (w / CAME + 1) % COUNTED * CAME;
+                let often = if came == 0 && w & WRITTEN != 0 { OFTEN } else { w & OFTEN };
+                let next = came | often;
+                match waits.compare_exchange_weak(w, next, AcqRel, Acquire) {
+                    Ok(prev) => break prev,
+                    Err(cur) => w = cur,
+                }
+            };
+            if prev & WORTH != 0 {
+                self.worth_coming.worth.fetch_sub(1, Release);
+            }
+        }
     }
 
     /// A view of a texture the title fills itself, in memory of its own.
@@ -2929,6 +3075,12 @@ impl Views {
 
     /// A slot shows this texture of the files from now on (`None`: nothing). `coming`: one it waits for is on its way.
     fn show(&self, slot: u32, what: Option<FileTexture>, coming: bool) {
+        // Increment `worth_coming.fades` BEFORE `f.show` can transition `status[slot]` away from `NONE`,
+        // so `is_coming()` never skips `read_by_name(slot)` / `finish_fade(slot)`.
+        let bumped_fade = self.fades.is_some() && what.is_some();
+        if bumped_fade {
+            self.worth_coming.fades.fetch_add(1, Release);
+        }
         let (levels, fading) = self.fades.as_ref().map_or((None, false), |f| f.show(self, slot, what.as_ref()));
         if !fading {
             match &what {
@@ -2936,12 +3088,20 @@ impl Views {
                 None => self.null(slot, 4),
             }
         }
+        let has_fade = levels.is_some();
         let before = if what.is_none() && self.unkept(slot) {
             None
         } else {
             let mut shard = self.keeps[slot as usize % SHARDS].lock().unwrap_or_else(|e| e.into_inner());
             self.replace_keep(&mut shard, slot, what.map(|t| Keep::File(t, levels)))
         };
+        let had_fade = matches!(before, Some(Keep::File(_, Some(_))));
+        // Reconcile AFTER `f.show` has already cleared `status[slot]` to `NONE` whenever `!has_fade`.
+        // `has_fade` implies `bumped_fade`, so `u32::from(bumped_fade) + u32::from(had_fade) >= u32::from(has_fade)`.
+        let sub = u32::from(bumped_fade) + u32::from(had_fade) - u32::from(has_fade);
+        if sub != 0 {
+            self.worth_coming.fades.fetch_sub(sub, Release);
+        }
         self.waits_for(slot, coming);
         if let Some(k) = before {
             self.past(k);
@@ -2949,8 +3109,25 @@ impl Views {
     }
 
     /// Named reads must also finish any fade before work that might run only once.
+    /// Adapted from `larp-nerr` commit `2e2e445` (GPL-3.0-or-later): when `LARP_PC_VIEWS_WORTH_FAST` is enabled,
+    /// fast-skip the 606 KiB `waits` array when `worth == 0`, and fast-skip `read_by_name(slot)` only when
+    /// `fades == 0`, ensuring `finish_fade(slot)` and named-read stamping are never skipped.
     #[inline]
     pub(crate) fn is_coming(&self, slot: u32) -> bool {
+        if self.options.worth_fast {
+            if (slot as usize) >= self.waits.len() {
+                return false;
+            }
+            if self.worth_coming.worth.load(Acquire) != 0
+                && self.waits[slot as usize].load(Acquire) & WORTH != 0
+            {
+                return true;
+            }
+            if self.worth_coming.fades.load(Acquire) == 0 {
+                return false;
+            }
+            return self.read_by_name(slot);
+        }
         self.waits.get(slot as usize).is_some_and(|w| w.load(Acquire) & WORTH != 0 || self.read_by_name(slot))
     }
 
@@ -2980,7 +3157,12 @@ impl Views {
         c.bringing_most.fetch_max(took, Relaxed);
         slow::spent(On::Textures, began.elapsed());
         if !came {
-            let w = waits.fetch_and(!WORTH, Release);
+            // Adapted from `larp-nerr` commit `2e2e445` (GPL-3.0-or-later):
+            // Decrement `worth_coming.worth` AFTER clearing `WORTH`.
+            let w = waits.fetch_and(!WORTH, AcqRel);
+            if w & WORTH != 0 {
+                self.worth_coming.worth.fetch_sub(1, Release);
+            }
             if n < 12 {
                 tracing::info!("PC renderer: slot {slot} ({w:#x}) was waited for in vain: {}", self.files.said_of(slot));
             }
@@ -3224,7 +3406,12 @@ impl Shows for Views {
     fn awaited(&self, slot: u32, turn: u32, now: &dyn Fn() -> bool) {
         let _making = self.places.making(slot);
         if self.there(slot, turn) && now() {
-            self.waits[slot as usize].fetch_or(COMING | WORTH | WRITTEN, Release);
+            // Adapted from `larp-nerr` commit `2e2e445` (GPL-3.0-or-later):
+            // Increment BEFORE setting `WORTH`; undo if `WORTH` was already set.
+            self.worth_coming.worth.fetch_add(1, Release);
+            if self.waits[slot as usize].fetch_or(COMING | WORTH | WRITTEN, AcqRel) & WORTH != 0 {
+                self.worth_coming.worth.fetch_sub(1, Release);
+            }
         }
     }
 }
@@ -5992,6 +6179,510 @@ mod tests {
         assert_eq!(batched.1, (7, [true; 4], true, [false; 5], [false, false]));
         let said = gpu.complaints();
         assert!(said.is_empty(), "{}", said.join(" | "));
+    }
+
+    /// Concurrent `buffer_range` UAV updates and `bytes_in` reads must never observe a transient
+    /// `len == 0` / `!unordered` window or a non-zero length paired with a zero VA.
+    #[test]
+    fn buffer_range_uav_updates_never_expose_a_zero_len_window_to_bytes_in() {
+        let Some(gpu) = Gpu::get() else { return };
+        let space = Arc::new(Space::new(&gpu.device).expect("space"));
+        let textures = Arc::new(Textures::new(&gpu.device).expect("textures"));
+        let tables = Arc::new(Mapped::new(&gpu.device, WORDS + 65536).expect("tables"));
+        let v = Views::new(&gpu.device, space.clone(), textures, tables, Files::new(&gpu.device).expect("the books")).expect("views");
+        let address = 9u64 << 30;
+        space.hold(address, 4096).expect("held");
+        let view_a = BufferView { unordered: true, form: Form::Raw, address, count: 16, shift: 0, stride: 4 };
+        let view_b = BufferView { unordered: true, form: Form::Raw, address: address + 64, count: 32, shift: 0, stride: 4 };
+        let (va_a, va_b) = (space.va(address), space.va(address + 64));
+        let slot = 42u32;
+        assert!(v.buffer_range(slot, &view_a, 64));
+        assert_eq!(v.bytes_in(slot), (va_a, 64, true));
+
+        let barrier = std::sync::Barrier::new(2);
+        let done = AtomicBool::new(false);
+        let seen = std::sync::atomic::AtomicU64::new(0);
+        let reads = std::thread::scope(|scope| {
+            let v_ref = &v;
+            let barrier_ref = &barrier;
+            let done_ref = &done;
+            let seen_ref = &seen;
+            let reader = scope.spawn(move || {
+                barrier_ref.wait();
+                let mut count = 0u64;
+                while !done_ref.load(Acquire) {
+                    let (va, len, unordered) = v_ref.bytes_in(slot);
+                    assert!(unordered, "UAV flag transiently cleared during buffer_range");
+                    assert!(len == 64 || len == 128, "torn len {len} observed during buffer_range");
+                    assert!(va == va_a || va == va_b, "torn va {va:#x} observed during buffer_range");
+                    count += 1;
+                    seen_ref.store(count, Release);
+                }
+                count
+            });
+            barrier.wait();
+            // On a busy machine the reader may come late: the changes go on until it has read, or has stopped at a check of its own.
+            let mut i = 0u32;
+            while i < 1_000 || (seen.load(Acquire) == 0 && !reader.is_finished()) {
+                if i & 1 == 0 {
+                    assert!(v.buffer_range(slot, &view_b, 128));
+                } else {
+                    assert!(v.buffer_range(slot, &view_a, 64));
+                }
+                i += 1;
+            }
+            done.store(true, Release);
+            reader.join().expect("reader thread")
+        });
+        assert!(reads > 0, "reader should observe concurrent updates");
+
+        // Also verify empty -> UAV publication never exposes non-zero len with zero VA.
+        let fresh = 50u32..300u32;
+        for s in fresh.clone() {
+            v.nothing(s, true, decode::BUFFER);
+        }
+        let barrier2 = std::sync::Barrier::new(2);
+        let done2 = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let v_ref = &v;
+            let barrier_ref = &barrier2;
+            let done_ref = &done2;
+            let fresh_read = fresh.clone();
+            let reader = scope.spawn(move || {
+                barrier_ref.wait();
+                while !done_ref.load(Acquire) {
+                    for s in fresh_read.clone() {
+                        let (va, len, unordered) = v_ref.bytes_in(s);
+                        if len != 0 {
+                            assert_eq!((va, len, unordered), (va_a, 64, true));
+                        }
+                    }
+                }
+            });
+            barrier2.wait();
+            for s in fresh {
+                assert!(v.buffer_range(s, &view_a, 64));
+            }
+            done2.store(true, Release);
+            reader.join().expect("reader thread")
+        });
+        assert!(gpu.complaints().is_empty());
+    }
+
+    #[test]
+    fn vacant_fast_generation_matches_legacy_retain_across_frames() {
+        let mut legacy = VacantQueue::default();
+        let mut fast = VacantQueue::default();
+        let mut legacy_out = Vec::new();
+        let mut fast_out = Vec::new();
+
+        // 1. Single push at frame 0: stays queued for frames 0..FRAMES, drains at frame FRAMES (6).
+        legacy.push(0, 42, false);
+        fast.push(0, 42, true);
+        for now in 0..FRAMES {
+            legacy.drain_ready(now, false, &mut legacy_out);
+            fast.drain_ready(now, true, &mut fast_out);
+            assert!(legacy_out.is_empty() && fast_out.is_empty(), "drained early at frame {now}");
+        }
+        legacy.drain_ready(FRAMES, false, &mut legacy_out);
+        fast.drain_ready(FRAMES, true, &mut fast_out);
+        assert_eq!(fast_out, vec![42]);
+        assert_eq!(fast_out, legacy_out);
+        assert!(fast.queue.is_empty() && fast.latest.is_empty());
+
+        // 2. Re-push before FRAMES elapses delays vacation to `new_since + FRAMES`.
+        legacy_out.clear();
+        fast_out.clear();
+        legacy.push(10, 99, false);
+        fast.push(10, 99, true);
+        legacy.push(12, 99, false);
+        fast.push(12, 99, true);
+        for now in 12..(12 + FRAMES) {
+            legacy.drain_ready(now, false, &mut legacy_out);
+            fast.drain_ready(now, true, &mut fast_out);
+            assert!(legacy_out.is_empty() && fast_out.is_empty(), "re-pushed place drained early at frame {now}");
+        }
+        legacy.drain_ready(12 + FRAMES, false, &mut legacy_out);
+        fast.drain_ready(12 + FRAMES, true, &mut fast_out);
+        assert_eq!(fast_out, vec![99]);
+        assert_eq!(fast_out, legacy_out);
+        assert!(fast.queue.is_empty() && fast.latest.is_empty());
+
+        // 3. Same-frame duplicate pushes deduplicate and preserve exact FIFO drain order.
+        legacy_out.clear();
+        fast_out.clear();
+        for place in [7u32, 8, 7, 9, 8] {
+            legacy.push(20, place, false);
+            fast.push(20, place, true);
+        }
+        legacy.drain_ready(20 + FRAMES, false, &mut legacy_out);
+        fast.drain_ready(20 + FRAMES, true, &mut fast_out);
+        assert_eq!(fast_out, vec![7, 9, 8]);
+        assert_eq!(fast_out, legacy_out);
+        assert!(fast.queue.is_empty() && fast.latest.is_empty());
+
+        // 4. Deterministic multi-frame interleaved workload with frequent re-pushes.
+        let mut seed = 0x1234_5678_9abc_def0u64;
+        for frame in 30..70u64 {
+            for _ in 0..16 {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                let place = ((seed >> 32) as u32) % 64;
+                legacy.push(frame, place, false);
+                fast.push(frame, place, true);
+            }
+            legacy_out.clear();
+            fast_out.clear();
+            legacy.drain_ready(frame, false, &mut legacy_out);
+            fast.drain_ready(frame, true, &mut fast_out);
+            assert_eq!(fast_out, legacy_out, "mismatch at frame {frame}");
+        }
+        for frame in 70..=(70 + FRAMES + 2) {
+            legacy_out.clear();
+            fast_out.clear();
+            legacy.drain_ready(frame, false, &mut legacy_out);
+            fast.drain_ready(frame, true, &mut fast_out);
+            assert_eq!(fast_out, legacy_out, "tail mismatch at frame {frame}");
+        }
+        assert!(legacy.queue.is_empty());
+        assert!(fast.queue.is_empty() && fast.latest.is_empty());
+
+        // 5. End-to-end `Views` differential check (ON vs OFF) when a D3D12 device is available.
+        let Some(gpu) = Gpu::get() else { return };
+        let run_views_case = |fast_vacant: bool| {
+            let space = Arc::new(Space::new(&gpu.device).expect("space"));
+            let textures = Arc::new(Textures::new(&gpu.device).expect("textures"));
+            let tables = Arc::new(Mapped::new(&gpu.device, WORDS + 65536).expect("tables"));
+            let options = Options { fast_vacant, ..Options::new() };
+            let v = Views::with(&gpu.device, space.clone(), textures, tables, Files::new(&gpu.device).expect("books"), options).expect("views");
+            let address = 9u64 << 30;
+            space.hold(address, 4096).expect("held");
+            let heap = vec![[0u32; 8]; 5100];
+            let first = heap.as_ptr() as u64;
+            let device = Writer::new(v.clone(), (&raw const first) as usize);
+            let at = |place: u32| first + 32 * u64::from(place);
+            let buffer = |place: u32, offset: u32| {
+                let mut d = [0u32; 16];
+                d[..10].copy_from_slice(&whole_buffer(64, false));
+                let a = address + u64::from(offset) * 16;
+                (d[10], d[11]) = (a as u32, (a >> 32) as u32);
+                device.placed(at(place), false, &[1; 14], &d);
+            };
+            let copy = |from: u32, to: u32| {
+                // SAFETY: both records belong to this test's `heap`.
+                unsafe { std::ptr::copy_nonoverlapping(at(from) as *const Words, at(to) as *mut Words, 1) };
+            };
+            let shape = [3, 0, 0, 0, 64, 0, 64, 1 | 1 << 16, 28, 1, 0, 0, 1, 0];
+            let object = 0x7100usize;
+            let _tex = v.textures.of(object, &shape).expect("texture");
+
+            buffer(103, 1);
+            buffer(104, 2);
+            // SAFETY: records belong to this test's `heap`.
+            unsafe {
+                v.record(103, at(103));
+                v.record(104, at(104));
+            }
+            (0..130).for_each(|_| v.frame());
+
+            // Single borrow vacates at exactly FRAMES (6).
+            v.own(5030, object, &shape, None, false);
+            copy(103, 5030);
+            // SAFETY: record belongs to this test's `heap`.
+            unsafe { v.entry(5030, at(5030)) };
+            assert_eq!(v.of(5030), 103);
+            let mut single_trace = Vec::new();
+            for _ in 0..FRAMES {
+                v.frame();
+                single_trace.push((v.stands_in[5030].load(Acquire) != 0, v.counts.vacated.load(Relaxed)));
+            }
+            assert_eq!(single_trace[..(FRAMES as usize - 1)], vec![(true, 0); FRAMES as usize - 1]);
+            assert_eq!(single_trace[FRAMES as usize - 1], (false, 1));
+
+            // Re-borrow before FRAMES elapses resets the 6-frame deadline.
+            v.own(5031, object, &shape, None, false);
+            copy(103, 5031);
+            // SAFETY: record belongs to this test's `heap`.
+            unsafe { v.entry(5031, at(5031)) };
+            assert_eq!(v.of(5031), 103);
+            for _ in 0..3 {
+                v.frame();
+                assert_ne!(v.stands_in[5031].load(Acquire), 0);
+                assert_eq!(v.counts.vacated.load(Relaxed), 1);
+            }
+            copy(104, 5031);
+            // SAFETY: record belongs to this test's `heap`.
+            unsafe { v.entry(5031, at(5031)) };
+            assert_eq!(v.of(5031), 104);
+            let mut reborrow_trace = Vec::new();
+            for _ in 0..FRAMES {
+                v.frame();
+                reborrow_trace.push((v.stands_in[5031].load(Acquire) != 0, v.counts.vacated.load(Relaxed)));
+            }
+            assert_eq!(reborrow_trace[..(FRAMES as usize - 1)], vec![(true, 1); FRAMES as usize - 1]);
+            assert_eq!(reborrow_trace[FRAMES as usize - 1], (false, 2));
+            let vacant = v.vacant.lock().unwrap();
+            assert!(vacant.queue.is_empty() && vacant.latest.is_empty());
+            (single_trace, reborrow_trace)
+        };
+        assert_eq!(run_views_case(true), run_views_case(false));
+        assert!(gpu.complaints().is_empty());
+    }
+
+    #[test]
+    fn worth_coming_and_told_word_match_baseline_and_respect_toggles() {
+        let Some(gpu) = Gpu::get() else { return };
+        for worth_fast in [false, true] {
+            let space = Arc::new(Space::new(&gpu.device).expect("space"));
+            let textures = Arc::new(Textures::new(&gpu.device).expect("textures"));
+            let tables = Arc::new(Mapped::new(&gpu.device, WORDS + 65536).expect("tables"));
+            let options = Options { worth_fast, ..Options::new() };
+            let v = Views::with(&gpu.device, space, textures, tables, Files::new(&gpu.device).expect("books"), options).expect("views");
+
+            // WorthComing tracking across waits_for, awaited, and turn transitions.
+            assert_eq!(v.worth_coming.worth.load(Acquire), 0);
+            assert_eq!(v.worth_coming.fades.load(Acquire), 0);
+            assert!(!v.is_coming(12));
+            assert!(!v.is_coming(TITLE));
+            v.waits_for(12, true);
+            assert_eq!(v.worth_coming.worth.load(Acquire), 1);
+            assert!(v.is_coming(12));
+            v.waits_for(12, true);
+            assert_eq!(v.worth_coming.worth.load(Acquire), 1);
+            assert!(v.is_coming(12));
+            v.waits_for(12, false);
+            assert_eq!(v.worth_coming.worth.load(Acquire), 0);
+            assert!(!v.is_coming(12));
+            let turn = v.turns[12].load(Relaxed);
+            v.awaited(12, turn, &|| true);
+            assert_eq!(v.worth_coming.worth.load(Acquire), 1);
+            assert!(v.is_coming(12));
+            // Repeated awaited on the same slot must not double-count.
+            v.awaited(12, turn, &|| true);
+            assert_eq!(v.worth_coming.worth.load(Acquire), 1);
+            v.turn(12, None);
+            assert_eq!(v.worth_coming.worth.load(Acquire), 0);
+            assert!(!v.is_coming(12));
+
+            // told_word matches word(of(place), packed) when enabled, and returns None when disabled.
+            if worth_fast {
+                assert_eq!(v.told_word(42, false), Some(42));
+                assert_eq!(v.told_word(42, true), Some(42));
+                assert_eq!(v.told_word(TITLE, false), None);
+                v.says(42, 0x1000, 0, 8, 16);
+                assert_eq!(v.told_word(42, false), Some(v.word(v.of(42), false)));
+                assert_eq!(v.told_word(42, true), Some(v.word(v.of(42), true)));
+                v.says(42, 0x2000, short_word(0x1000), 0, 16);
+                assert_eq!(v.told_word(42, false), Some(v.word(v.of(42), false)));
+                assert_eq!(v.told_word(42, true), Some(v.word(v.of(42), true)));
+                v.null(42, decode::BUFFER);
+                assert_eq!(v.told_word(42, false), Some(v.word(v.of(42), false)));
+                assert_eq!(v.told_word(42, true), Some(v.word(v.of(42), true)));
+            } else {
+                assert_eq!(v.told_word(42, false), None);
+                assert_eq!(v.told_word(42, true), None);
+            }
+        }
+        assert!(gpu.complaints().is_empty());
+    }
+
+    #[test]
+    fn worth_coming_told_word_and_vacant_two_thread_barrier_concurrency() {
+        // Phase 0 (pure CPU): 2-thread Barrier concurrency test for Mutex<VacantQueue>.
+        {
+            let queue = Mutex::new(VacantQueue::default());
+            let frame = AtomicU64::new(0);
+            let done = AtomicBool::new(false);
+            let barrier = std::sync::Barrier::new(2);
+            std::thread::scope(|scope| {
+                let q_ref = &queue;
+                let f_ref = &frame;
+                let d_ref = &done;
+                let b_ref = &barrier;
+                let producer = scope.spawn(move || {
+                    b_ref.wait();
+                    for step in 0..400u32 {
+                        let place = step % 48;
+                        let mut q = q_ref.lock().unwrap();
+                        let now = f_ref.load(Acquire);
+                        q.push(now, place, true);
+                        if step % 5 == 0 {
+                            // Same-frame duplicate push under contention.
+                            q.push(now, place, true);
+                        }
+                    }
+                    d_ref.store(true, Release);
+                });
+                barrier.wait();
+                let mut drained = Vec::new();
+                while !done.load(Acquire) {
+                    let now = frame.fetch_add(1, AcqRel) + 1;
+                    drained.clear();
+                    queue.lock().unwrap().drain_ready(now, true, &mut drained);
+                    let unique: HashSet<u32> = drained.iter().copied().collect();
+                    assert_eq!(unique.len(), drained.len(), "duplicate place in single drain at frame {now}");
+                }
+                producer.join().expect("producer thread");
+                for _ in 0..=(FRAMES + 1) {
+                    let now = frame.fetch_add(1, AcqRel) + 1;
+                    drained.clear();
+                    queue.lock().unwrap().drain_ready(now, true, &mut drained);
+                    let unique: HashSet<u32> = drained.iter().copied().collect();
+                    assert_eq!(unique.len(), drained.len(), "duplicate place in tail drain at frame {now}");
+                }
+                let q = queue.lock().unwrap();
+                assert!(q.queue.is_empty() && q.latest.is_empty(), "vacant queue/latest must drain cleanly");
+            });
+        }
+
+        let Some(gpu) = Gpu::get() else { return };
+        let space = Arc::new(Space::new(&gpu.device).expect("space"));
+        let textures = Arc::new(Textures::new(&gpu.device).expect("textures"));
+        let tables = Arc::new(Mapped::new(&gpu.device, WORDS + 65536).expect("tables"));
+        let options = Options { fast_vacant: true, worth_fast: true, ..Options::new() };
+        let v = Views::with(&gpu.device, space, textures, tables, Files::new(&gpu.device).expect("books"), options).expect("views");
+
+        // Phase 1: 2-thread Barrier handshake + concurrent stress for WorthComing / is_coming.
+        {
+            let barrier = std::sync::Barrier::new(2);
+            std::thread::scope(|scope| {
+                let v_ref = &v;
+                let b_ref = &barrier;
+                let reader = scope.spawn(move || {
+                    // Deterministic happens-before: must never observe false negative when WORTH is set.
+                    b_ref.wait();
+                    assert!(v_ref.is_coming(77), "is_coming returned false while WORTH was set");
+                    assert!(v_ref.worth_coming.worth.load(Acquire) >= 1);
+                    b_ref.wait();
+                    b_ref.wait();
+                    assert_eq!(v_ref.worth_coming.worth.load(Acquire), 0);
+                    assert!(!v_ref.is_coming(77));
+
+                    // Concurrent stress on disjoint slot range [200..232) while probing [100..132).
+                    b_ref.wait();
+                    for round in 0..200u32 {
+                        let s = 200 + (round % 32);
+                        v_ref.waits_for(s, true);
+                        assert!(v_ref.is_coming(s));
+                        let _ = v_ref.is_coming(100 + (round % 32));
+                        if round % 2 == 0 {
+                            v_ref.waits_for(s, false);
+                        } else {
+                            v_ref.turn(s, None);
+                        }
+                    }
+                    for s in 200..232 {
+                        v_ref.turn(s, None);
+                    }
+                });
+                v.waits_for(77, true);
+                barrier.wait();
+                barrier.wait();
+                v.turn(77, None);
+                barrier.wait();
+
+                barrier.wait();
+                for round in 0..200u32 {
+                    let s = 100 + (round % 32);
+                    v.waits_for(s, true);
+                    assert!(v.is_coming(s));
+                    let _ = v.is_coming(200 + (round % 32));
+                    if round % 3 == 0 {
+                        v.waits_for(s, false);
+                    } else {
+                        v.turn(s, None);
+                    }
+                }
+                for s in 100..132 {
+                    v.turn(s, None);
+                }
+                reader.join().expect("reader/stress thread");
+            });
+            assert_eq!(v.worth_coming.worth.load(Acquire), 0);
+            for s in (100..132).chain(200..232) {
+                assert!(!v.is_coming(s));
+            }
+        }
+
+        // Phase 2: 2-thread Barrier concurrency test for told_word Release/Acquire single-load.
+        {
+            let slot = 88u32;
+            let short_b = short_word(0x1000);
+            let (plain_a, packed_a) = (slot, slot | (1 << 28));
+            let (plain_b, packed_b) = (short_b, short_b);
+            v.says(slot, 0x1000, 0, 4, 16);
+            assert_eq!((v.told_word(slot, false), v.told_word(slot, true)), (Some(plain_a), Some(packed_a)));
+
+            let barrier = std::sync::Barrier::new(2);
+            let done = AtomicBool::new(false);
+            let reads = std::thread::scope(|scope| {
+                let v_ref = &v;
+                let b_ref = &barrier;
+                let d_ref = &done;
+                let reader = scope.spawn(move || {
+                    b_ref.wait();
+                    let mut count = 0u64;
+                    while !d_ref.load(Acquire) || count == 0 {
+                        let both = v_ref.told[slot as usize].load(Acquire);
+                        let (lo, hi) = (both as u32, (both >> 32) as u32);
+                        assert!(
+                            (lo == plain_a && hi == packed_a) || (lo == plain_b && hi == packed_b),
+                            "torn told pair ({lo:#x}, {hi:#x})"
+                        );
+                        let p = v_ref.told_word(slot, false).expect("told plain");
+                        let k = v_ref.told_word(slot, true).expect("told packed");
+                        assert!(p == plain_a || p == plain_b, "unexpected told plain {p:#x}");
+                        assert!(k == packed_a || k == packed_b, "unexpected told packed {k:#x}");
+                        count += 1;
+                    }
+                    count
+                });
+                barrier.wait();
+                for i in 0..1_000u32 {
+                    if i & 1 == 0 {
+                        v.says(slot, 0x2000, short_b, 0, 16);
+                    } else {
+                        v.says(slot, 0x1000, 0, 4, 16);
+                    }
+                }
+                done.store(true, Release);
+                reader.join().expect("told_word reader")
+            });
+            assert!(reads > 0, "reader should observe concurrent told_word updates");
+            assert_eq!(v.told_word(slot, false), Some(v.word(v.of(slot), false)));
+            assert_eq!(v.told_word(slot, true), Some(v.word(v.of(slot), true)));
+        }
+
+        // Phase 3: 2-thread Barrier concurrency test for `Views::vacant` generation check + `Views::frame`.
+        {
+            let barrier = std::sync::Barrier::new(2);
+            let done = AtomicBool::new(false);
+            std::thread::scope(|scope| {
+                let v_ref = &v;
+                let b_ref = &barrier;
+                let d_ref = &done;
+                let pusher = scope.spawn(move || {
+                    b_ref.wait();
+                    for i in 0..200u32 {
+                        let place = 300 + (i % 32);
+                        let mut vacant = v_ref.vacant.lock().unwrap();
+                        vacant.push(v_ref.frame.load(Relaxed), place, true);
+                    }
+                    d_ref.store(true, Release);
+                });
+                barrier.wait();
+                while !done.load(Acquire) {
+                    v.frame();
+                }
+                pusher.join().expect("vacant pusher");
+            });
+            for _ in 0..=(FRAMES + 1) {
+                v.frame();
+            }
+            let vacant = v.vacant.lock().unwrap();
+            assert!(vacant.queue.is_empty() && vacant.latest.is_empty());
+        }
+
+        assert!(gpu.complaints().is_empty());
     }
 }
 
