@@ -26,7 +26,7 @@ pub(super) enum Did {
     Mirror,
 }
 const KINDS: usize = 7;
-const WORDS: usize = 40;
+pub(super) const WORDS: usize = 40;
 /// `STAT_GLOWS`.
 const GLOWS: usize = 38;
 /// A menu, a loading screen or a pause has no passes for so long.

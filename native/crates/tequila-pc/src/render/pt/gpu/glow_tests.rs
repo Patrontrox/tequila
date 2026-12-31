@@ -64,8 +64,9 @@ fn a_sign_in_the_picture_lights_the_wall_beside_it() {
         m
     };
     // (As in the test of the mirror.)
-    let record = words(&[(0, 1 << 22), (4, VERTICES), (11, 1), (16, 4)]);
-    let vertices = words(&[(3, 2 | 8 << 3 | 16 << 7)]);
+    // It faces the eye's side, as its corners say: they have their normal at byte 240, in ten bits each way.
+    let record = words(&[(0, 1 << 22), (4, VERTICES), (9, 240), (12, 1), (16, 4)]);
+    let vertices = words(&[(3, 2 | 8 << 3 | 16 << 7), (60, 512 << 10 | 512 << 20)]);
     let material = words(&[(1, PICTURE)]);
     let paint = make(DXGI_FORMAT_R8G8B8A8_UNORM, [1, 1], &|_| vec![128, 128, 128, 255]);
     let mut meta = [PtSlotMeta::invalid(); 32];
@@ -178,7 +179,7 @@ fn a_sign_in_the_picture_lights_the_wall_beside_it() {
         // The wall alone, where nothing else lights it.
         let on_wall: Vec<_> = (0..PIXELS).filter(|i| far(i % 32) == WALL).map(|i| red[i]).collect();
         let mean = on_wall.iter().sum::<f32>() / on_wall.len() as f32;
-        println!("glow, {}: mean {mean}, most {}, {} rays of {} met it", case.name, on_wall.iter().fold(0f32, |a, &b| a.max(b)), counts[38], counts[6]);
+        println!("glow, {}: mean {mean}, most {}, {} rays of {} met it, {} anything", case.name, on_wall.iter().fold(0f32, |a, &b| a.max(b)), counts[38], counts[6], counts[0]);
         assert!(counts[38] <= counts[0] && counts[0] <= counts[6], "{}", case.name);
         lit.push((mean, counts[38]));
     }

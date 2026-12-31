@@ -1987,7 +1987,7 @@ mod tests {
                 let copied = slot.counts.as_ref().unwrap().take().expect("a pass that ended has its counts");
                 assert!(slot.counts.as_ref().unwrap().take().is_none(), "they count once");
                 if lane == Lane::Indirect {
-                    let counts = gpu.read_buffer(&slot.stats, 0, 64);
+                    let counts = gpu.read_buffer(&slot.stats, 0, 4 * evidence::WORDS as u64);
                     let words: Vec<_> = counts.chunks_exact(4).map(|w| u32::from_le_bytes(w.try_into().unwrap())).collect();
                     assert_eq!(copied[..], words[..], "shader {shader}: what is read is what the card counted");
                     assert_eq!(
