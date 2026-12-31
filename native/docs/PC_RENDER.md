@@ -1735,7 +1735,7 @@ pipeline takes the one that is chosen now when it is set. What one of them left 
 ### The page Tests
 
 What is still being tried has settings of its own, in the launcher's tab Tests and on a page of F10: `steady_leaves`, `tick_pacing`, `texture_pacing`, `memory_guard` and
-`rr_water` change at once; `leaf_shadows`, `facade_programs`, `engine_functions`, `fine_hair` and `detailed_log` at the next start. The line in `settings.ini` has the first
+`rr_water` change at once; `leaf_shadows`, `facade_programs`, `engine_functions`, `less_ram`, `fine_hair` and `detailed_log` at the next start. The line in `settings.ini` has the first
 word, then the variable there was before (`settings/trials.rs`), then what is usual. `settings/follow.rs` looks at the file twice a second: a line that somebody else changed,
 as the launcher does, counts as if it had been chosen in F10.
 

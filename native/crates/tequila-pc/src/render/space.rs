@@ -4883,6 +4883,28 @@ mod tests {
         assert_eq!(space.counts.by_address.load(Relaxed), 0);
     }
 
+    /// A heap only the processor uses takes no memory before it is used, and the card can see it if it has to after all.
+    #[test]
+    fn what_only_the_processor_uses_is_not_there_before() {
+        let Some(gpu) = Gpu::get() else { return };
+        const BYTES: usize = 64 << 20;
+        pieces::open_with(&gpu.device).expect("a device that opens memory");
+        let there = |at: usize| crate::system::ram::there(at, BYTES);
+        let (now, late) = (pieces::new(BYTES, 0).expect("a piece"), pieces::late(BYTES, 0).expect("a piece"));
+        println!("of {} MiB in memory before anybody used them: {} opened when new, {} left for later", BYTES >> 20, there(now) >> 20, there(late) >> 20);
+        assert_eq!(there(late), 0);
+        assert!(pieces::committed(late, BYTES) && pieces::around(late + BYTES - 1).is_some_and(|piece| piece.heap.is_none()));
+        // SAFETY: memory of this test's.
+        unsafe { ((late + (1 << 20) + 8) as *mut u64).write(77) };
+        assert!((1..2 << 20).contains(&there(late)));
+        let space = Space::new(&gpu.device).expect("the space");
+        assert_eq!(space.show((late + (1 << 20)) as u64, 256, Wants::Always("a test")), Ok(true));
+        assert_eq!(space.counts.by_address.load(Relaxed), 1);
+        // SAFETY: as above.
+        assert_eq!(unsafe { ((late + (1 << 20) + 8) as *const u64).read() }, 77);
+        assert!(there(late) < 4 << 20, "no more than somebody asked for");
+    }
+
     /// What the card was shown goes with the program. (Windows keeps a section for good when a heap was opened by its handle, whatever is closed: the
     /// PC then had less memory after each start of the game, until its own next one.)
     #[test]

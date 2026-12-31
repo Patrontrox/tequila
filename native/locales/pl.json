@@ -2071,6 +2071,8 @@
         "setting.facade_programs.label": "Nasze shadery fasad",
         "setting.engine_functions.about": "Część funkcji silnika działa w wersji dla twojego procesora (AVX2 lub AVX-512).",
         "setting.engine_functions.label": "Szybsze funkcje silnika",
+        "setting.less_ram.about": "Pamięć, którą gra trzyma tylko dla procesora, zapełnia się w miarę użycia, nie od razu. Oszczędza do 1,1 GB RAM.",
+        "setting.less_ram.label": "Mniej RAM",
         "setting.fine_hair.about": "Cieńsze i mniej rozmyte pasma. Tylko z DLSS lub DLAA. Następny start ponownie przetworzy dwa shadery.",
         "setting.fine_hair.label": "Cienkie włosy",
         "setting.detailed_log.about": "Dziennik mówi, co zajmuje kartę i co wydłuża klatki. Trochę wolniej: wyłącz po teście.",

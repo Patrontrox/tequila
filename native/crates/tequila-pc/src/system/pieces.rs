@@ -77,6 +77,17 @@ pub(crate) fn new(bytes: usize, align: usize) -> Option<usize> {
     range(bytes, align, false).filter(|&at| fill(at, bytes))
 }
 
+/// As [`new`], but for what only the processor uses: the card does not open it now. Opening reads and writes a page's first byte, so all of it would be in
+/// the PC's memory from the start on, used or not. Should the card want to see some of it after all, `render::space` opens those bytes by their address and
+/// says so in the log.
+pub(crate) fn late(bytes: usize, align: usize) -> Option<usize> {
+    let bytes = bytes.next_multiple_of(PAGE);
+    let at = range(bytes, align, false).filter(|&at| commit(at, bytes))?;
+    PIECES.write().unwrap_or_else(PoisonError::into_inner).insert(at, Piece { from: at, to: at + bytes, heap: None });
+    super::ram::late(at, bytes);
+    Some(at)
+}
+
 /// Memory in one piece behind whole pages of a range that have none.
 pub(super) fn fill(at: usize, bytes: usize) -> bool {
     if !commit(at, bytes) {
@@ -121,6 +132,42 @@ mod tests {
             let last = (at + 4 * PAGE - 1) as *mut u8;
             assert_eq!(last.read(), 0);
             last.write(5);
+        }
+    }
+
+    /// What opening memory for the card takes of the PC's, and that a heap left for later takes none until it is used. (With Windows' own software card, which
+    /// is there where no other is. It says so where it cannot look.)
+    #[test]
+    fn a_heap_left_for_later_takes_no_memory() {
+        use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
+        use windows::Win32::Graphics::Direct3D12::D3D12CreateDevice;
+        use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, IDXGIAdapter, IDXGIFactory4};
+        const BYTES: usize = 64 << 20;
+        let there = |at: usize| super::super::ram::there(at, BYTES) >> 20;
+        let later = late(BYTES, 0).unwrap();
+        let of_later = there(later);
+        // SAFETY: plain creations.
+        let device = unsafe {
+            CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0)).and_then(|factory| factory.EnumWarpAdapter::<IDXGIAdapter>()).and_then(|adapter| {
+                let mut device: Option<ID3D12Device13> = None;
+                D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device).map(|()| device)
+            })
+        };
+        match device {
+            Ok(Some(device)) => {
+                let at = range(BYTES, 0, true).unwrap();
+                let before = there(at);
+                let heap = opened(&device, at, BYTES);
+                println!("a heap of 64 MiB in memory: {before} MiB when promised, {} once opened ({:?}), {of_later} left for later", there(at), heap.as_ref().map(|_| ()));
+            }
+            e => println!("a heap of 64 MiB: no software card to open it with ({:?}), {of_later} MiB left for later", e.map(|_| ())),
+        }
+        // SAFETY: memory of this test's.
+        unsafe { ((later + (1 << 20)) as *mut u64).write(77) };
+        assert!(committed(later, BYTES) && around(later).is_some_and(|piece| piece.heap.is_none()));
+        // (Wine has another idea of what is in memory.)
+        if of_later == 0 {
+            assert!(there(later) < 4);
         }
     }
 

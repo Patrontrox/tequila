@@ -892,6 +892,7 @@
 {"name": "LARP_PC_LAYOUTS_OPT2", "in": "native", "about": "LARP_PC_LAYOUTS_OPT2=0: what changes a texture several times before a command is given to the card step by step (Tracker::settle).", "value": "0"},
 {"name": "LARP_PC_LAYOUT_ELIDE", "in": "native", "about": "Compute lists return UAVs to COMMON before bring_rows, even when the engine splits a list."},
 {"name": "LARP_PC_LAZY_DEPTH_TWINS", "in": "native", "about": "LARP_PC_LAZY_DEPTH_TWINS=0: every depth texture the title says shaders write gets its twins with it.", "value": "0"},
+{"name": "LARP_PC_LESS_RAM", "in": "native", "about": "less_ram in the page Tests, else LARP_PC_LESS_RAM=1.", "value": "1"},
 {"name": "LARP_PC_LIGHTING_OPT", "in": "native", "about": "Compute lists return UAVs to COMMON before bring_rows, even when the engine splits a list."},
 {"name": "LARP_PC_LOCK_OPT_EH", "in": "native"},
 {"name": "LARP_PC_LOW_VRAM_OPT", "in": "native", "about": "So buffers go by what is left: they stay on the card while it does not become short by them (card::trim_short without its additions for caches). LARP_PC_LOW_VRAM_OPT=0: by the pressure alone, as before.", "value": "0"},

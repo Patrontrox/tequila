@@ -2075,6 +2075,8 @@
         "setting.facade_programs.label": "Unsere Fassaden-Shader",
         "setting.engine_functions.about": "Einige Funktionen der Engine laufen in einer Fassung für deinen Prozessor (AVX2 oder AVX-512).",
         "setting.engine_functions.label": "Schnellere Engine-Funktionen",
+        "setting.less_ram.about": "Speicher, den das Spiel nur für den Prozessor hält, füllt sich nach Bedarf statt auf einmal. Spart bis zu 1,1 GB RAM.",
+        "setting.less_ram.label": "Weniger RAM",
         "setting.fine_hair.about": "Dünnere Strähnen, weniger Unschärfe. Nur mit DLSS oder DLAA. Der nächste Start wandelt zwei Shader neu um.",
         "setting.fine_hair.label": "Feines Haar",
         "setting.detailed_log.about": "Das Protokoll zeigt, was die Karte beschäftigt und was lange Bilder aufhält. Etwas langsamer: danach ausschalten.",

@@ -2071,6 +2071,8 @@
         "setting.facade_programs.label": "Nossos shaders de fachadas",
         "setting.engine_functions.about": "Algumas funções do motor usam uma versão feita para o seu processador (AVX2 ou AVX-512).",
         "setting.engine_functions.label": "Funções do motor mais rápidas",
+        "setting.less_ram.about": "A memória que o jogo reserva só para o processador é ocupada conforme o uso, não de uma vez. Economiza até 1,1 GB de RAM.",
+        "setting.less_ram.label": "Menos RAM",
         "setting.fine_hair.about": "Fios mais finos e menos borrados. Só com DLSS ou DLAA. O próximo início converte dois shaders de novo.",
         "setting.fine_hair.label": "Cabelo fino",
         "setting.detailed_log.about": "O registro diz no que a placa gasta tempo e o que alonga os quadros. Um pouco mais lento: desligue depois.",

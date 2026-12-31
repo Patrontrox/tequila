@@ -2074,6 +2074,8 @@
         "setting.facade_programs.label": "自製外牆著色器",
         "setting.engine_functions.about": "部分引擎函式使用為你的處理器製作的版本（AVX2 或 AVX-512）。",
         "setting.engine_functions.label": "更快的引擎函式",
+        "setting.less_ram.about": "遊戲僅供處理器使用的記憶體依需求占用，而非一次占滿。最多節省 1.1 GB 記憶體。",
+        "setting.less_ram.label": "減少記憶體占用",
         "setting.fine_hair.about": "髮絲更細、更少模糊。僅限 DLSS 或 DLAA。下次啟動會重新轉換兩個著色器。",
         "setting.fine_hair.label": "精細頭髮",
         "setting.detailed_log.about": "記錄檔會寫明顯示卡的耗時以及長影格的原因。會稍慢：測試後請關閉。",
