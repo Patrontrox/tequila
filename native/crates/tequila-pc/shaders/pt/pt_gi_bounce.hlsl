@@ -7,6 +7,9 @@
 #define PT_SEES_PICTURE
 #include "pt_gi_shared.hlsli"
 #include "pt_glow.hlsli"
+#ifdef PT_FURTHER
+#include "pt_further.hlsli"
+#endif
 
 // The counts of a pixel's rays, eight at most: four bits each. Only a light that a ray cannot tell
 // about has eight, since a ray can meet two. Arrays that are indexed while the shader runs would go
@@ -150,6 +153,18 @@ bool IncomingDiffuse(
         ? max(float3(pt_sky_r, pt_sky_g, pt_sky_b), 0.0)
         : float3(0.0, 0.0, 0.0);
 
+#ifdef PT_FURTHER
+    uint further = full_est ? PtFurtherRays() : 0u;
+    PtFurtherLight beyond;
+    beyond.sun = live_sun;
+    beyond.has_sun = has_sun;
+    beyond.has_lights = has_lights;
+    beyond.probes = ic;
+    beyond.has_probes = ic_usable;
+    beyond.shaded_from_probes = shaded_from_cache;
+    beyond.sky = sky_fallback;
+#endif
+
     float3 sum_rad = float3(0.0, 0.0, 0.0);
     uint valid_samples = 0u;
 
@@ -231,6 +246,12 @@ bool IncomingDiffuse(
         }
         tally.rays += ONE_HIT;
 
+#ifdef PT_FURTHER
+        [branch] if (further != 0u) {
+            float3 more = PtDiffuseAlbedo(hit) * PtArrivesFurther(beyond, hit, further, state);
+            if (all(isfinite(more))) L_out += more;
+        } else
+#endif
         [branch] if (full_est && ic_usable) {
             float3 ic_irrad;
             float3 lookup = hit.P + hit.Ng * max(0.05, 0.0018 * length(hit.P));

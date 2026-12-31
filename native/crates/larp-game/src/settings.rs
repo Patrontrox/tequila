@@ -240,8 +240,10 @@ pub enum Ours {
     TracedView,
     /// What glows in the picture lights what is around it, in path tracing (`pt_glow.hlsli`).
     TracedGlow,
+    TracedBounces,
     /// Reflections of Max Ray Tracing with the light of path tracing (`render::pt::mirror`).
     TracedMirrors,
+    TracedWater,
     /// What the screen shows, in the reflections of Max Ray Tracing: 0 left out, 1 its light, 2 looked at first too (`render::raw_screen`).
     MirrorScreen,
     /// The title's mesh programs drawn as vertex programs, where the pack has them so (`render::corners`).
@@ -425,8 +427,9 @@ impl Ours {
         match self {
             Self::DolbyVision | Self::SteadyLight => "off",
             Ours::SteadyLeaves | Ours::LeafShadows | Ours::EngineFunctions | Ours::LessRam | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog => "off",
-            Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::TracedGlow => "on",
+            Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::TracedGlow | Ours::TracedWater => "on",
             Ours::TickPacing => "try",
+            Ours::TracedBounces => "1",
             Ours::TexturePacing | Ours::TracedLight => "usual",
             Ours::TracedView | Ours::TracedMirrors => "off",
             Ours::MirrorScreen => "light",
@@ -2492,10 +2495,28 @@ pub const SETTINGS: &[Setting] = &[
         None,
     ),
     ours(
+        "traced_bounces",
+        "Light bounces in path tracing",
+        "How often light may be thrown back before the game's stored light takes over: 1, 2 or 3 times. More is truer indoors and costs frame rate. Only with light on real or max.",
+        Ours::TracedBounces,
+        &[c("1", 1.0), c("2", 2.0), c("3", 3.0)],
+        When::Now,
+        None,
+    ),
+    ours(
         "traced_mirrors",
         "Path tracing in reflections",
         "What is mirrored gets its light from the sun and every lamp around it. Costs frame rate. Only with Path Tracing Full and Max Ray Tracing.",
         Ours::TracedMirrors,
+        SWITCH,
+        When::Now,
+        None,
+    ),
+    ours(
+        "traced_water",
+        "Path tracing in water",
+        "With path tracing in reflections, what seas, pools and canals mirror gets its light the same way. Off: water keeps the game's own reflections.",
+        Ours::TracedWater,
         SWITCH,
         When::Now,
         None,

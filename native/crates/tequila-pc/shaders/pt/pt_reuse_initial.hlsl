@@ -16,6 +16,9 @@
 #include "pt_reuse_live.hlsli"
 #endif
 #include "pt_glow.hlsli"
+#ifdef PT_FURTHER
+#include "pt_further.hlsli"
+#endif
 
 #if PT_USES_RESERVOIRS
 RWStructuredBuffer<GiReservoir> gi_current : register(u0, space2);
@@ -235,6 +238,20 @@ PathSample TracePath(
     bool from_cache = CachedLight(light, hit, r.P, path.dir, pdf, cached);
     path.trainable = direct + PtDiffuseAlbedo(hit) * cached;
     path.radiance = path.trainable;
+#ifdef PT_FURTHER
+    [branch] if (!from_cache && PtFurtherRays() != 0u) {
+        // (What earlier frames found has all bounces already.)
+        PtFurtherLight beyond;
+        beyond.sun = light.sun;
+        beyond.has_sun = light.has_sun;
+        beyond.has_lights = light.has_lights;
+        beyond.probes = light.probes;
+        beyond.has_probes = light.has_probes;
+        beyond.shaded_from_probes = light.shaded_from_probes;
+        beyond.sky = light.sky;
+        path.radiance += PtDiffuseAlbedo(hit) * PtArrivesFurther(beyond, hit, PtFurtherRays(), state);
+    } else
+#endif
     [branch] if (!from_cache && light.has_probes) {
         bool found;
         path.radiance += PtDiffuseAlbedo(hit) * ProbeLight(light, hit.P, hit.Ng, hit.Ns, found);

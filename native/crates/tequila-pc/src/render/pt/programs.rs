@@ -139,8 +139,9 @@ pub(super) fn follow(device: &ID3D12Device) {
         return;
     }
     let names = needed(now);
-    let all: Vec<Code> = gpu::LIVE_SHADERS.into_iter().chain(super::reuse::live_shaders()).collect();
-    let codes: Vec<_> = names.iter().filter_map(|name| all.iter().find(|c| c.0 == *name).copied()).collect();
+    let all: Vec<Code> = gpu::all_shaders().collect();
+    let further = now & FURTHER != 0;
+    let codes: Vec<_> = names.iter().filter_map(|name| all.iter().find(|c| c.0 == *name)).map(|&code| gpu::or_further(code, further)).collect();
     ask(device, codes, false);
 }
 
@@ -153,6 +154,7 @@ const CACHE: u32 = 16;
 const MIRRORS: u32 = 32;
 const SHADE: u32 = 64;
 const TRACED: u32 = 128;
+const FURTHER: u32 = 256;
 
 fn choice() -> u32 {
     let mode = super::reuse::Mode::asked();
@@ -165,6 +167,7 @@ fn choice() -> u32 {
         | bit(real && mode.cache, CACHE)
         | bit(super::mirrors_enabled(), MIRRORS)
         | bit(super::rtao_running(), SHADE)
+        | bit(real && super::further_rays() != 0, FURTHER)
 }
 
 /// The programs a choice wants, those every picture has first.
@@ -213,11 +216,16 @@ mod tests {
 
     #[test]
     fn each_choice_has_the_programs_a_picture_will_want() {
-        let known: Vec<_> = gpu::LIVE_SHADERS.into_iter().chain(crate::render::pt::reuse::live_shaders()).map(|c| c.0).collect();
+        let known: Vec<_> = gpu::all_shaders().map(|c| c.0).collect();
         for choice in 0..256 {
             let names = needed(choice);
             assert!(names.iter().all(|n| known.contains(n)), "{choice}: {names:?}");
             assert!((1..names.len()).all(|i| !names[..i].contains(&names[i])), "{choice}: twice");
+        }
+        for (name, code) in gpu::all_shaders() {
+            assert_eq!(gpu::or_further((name, code), false).0, name);
+            let traces = name == "pt_gi_real_bounce" || name.starts_with("pt_reuse_initial") && !name.ends_with("_further");
+            assert_eq!(gpu::or_further((name, code), true).0 != name, traces, "{name}");
         }
         assert!(needed(HERE | FULL).contains(&"pt_sun_shadow") && !needed(HERE).contains(&"pt_sun_shadow"));
         assert!(needed(HERE | FULL | REAL).contains(&"pt_gi_real_bounce"));

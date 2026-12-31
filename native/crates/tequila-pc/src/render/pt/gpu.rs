@@ -19,6 +19,8 @@ use windows::Win32::Graphics::{Direct3D12::*, Dxgi::Common::*};
 #[cfg(test)]
 mod glow_tests;
 #[cfg(test)]
+mod further_tests;
+#[cfg(test)]
 mod mirror_tests;
 #[cfg(test)]
 mod steady_tests;
@@ -74,6 +76,25 @@ pub(super) const LIVE_SHADERS: [(&str, &[u8]); 11] = [
     ("pt_probe_step1", PROBE_STEP1_SHADER.1),
     ("pt_mirror", MIRROR_SHADER.1),
 ];
+
+/// The programs that follow the light round more corners (`pt_further.hlsli`), by the name of the one each stands in for. They are apart because the others
+/// would be twice as large with it, for nothing.
+const FURTHER: [(&str, programs::Code); 4] = [
+    ("pt_gi_real_bounce", ("pt_gi_real_bounce_further", include_bytes!("../../../shaders/pt/pt_gi_real_bounce_further.dxil"))),
+    ("pt_reuse_initial_r", ("pt_reuse_initial_r_further", include_bytes!("../../../shaders/pt/pt_reuse_initial_r_further.dxil"))),
+    ("pt_reuse_initial_c", ("pt_reuse_initial_c_further", include_bytes!("../../../shaders/pt/pt_reuse_initial_c_further.dxil"))),
+    ("pt_reuse_initial_rc", ("pt_reuse_initial_rc_further", include_bytes!("../../../shaders/pt/pt_reuse_initial_rc_further.dxil"))),
+];
+
+/// `code`, or what stands in for it where light goes `further`.
+pub(super) fn or_further(code: programs::Code, further: bool) -> programs::Code {
+    FURTHER.iter().find(|f| further && f.0 == code.0).map_or(code, |f| f.1)
+}
+
+/// All programs a picture may want.
+pub(super) fn all_shaders() -> impl Iterator<Item = programs::Code> {
+    LIVE_SHADERS.into_iter().chain(reuse::live_shaders()).chain(FURTHER.map(|f| f.1))
+}
 
 impl Lane {
     pub(super) fn format(self) -> DXGI_FORMAT {
@@ -530,12 +551,12 @@ impl Pool {
     }
     /// Whether all that this picture's pass runs is there, before anything is laid out for it.
     fn ready(&mut self, device: &ID3D12Device, shader: usize) -> Result<(), String> {
-        let mode = reuse::Mode::asked();
+        let (mode, further) = (reuse::Mode::asked(), super::further_rays() != 0);
         if shader != 8 || mode == reuse::Mode::OFF {
-            return self.program(device, LIVE_SHADERS[shader]).map(drop);
+            return self.program(device, or_further(LIVE_SHADERS[shader], further)).map(drop);
         }
         let mut all = reuse::live_shaders().filter(|c| reuse::programs_of(mode).any(|name| name == c.0));
-        all.try_for_each(|code| self.program(device, code).map(drop))
+        all.try_for_each(|code| self.program(device, or_further(code, further)).map(drop))
     }
     fn take(&mut self, device: &ID3D12Device, lane: Lane, size: [u32; 2]) -> Result<Slot, String> {
         if let Some(i) = self
@@ -791,6 +812,11 @@ fn record_half(
     Ok(())
 }
 
+/// Where the card has the scales of light.
+pub(super) fn exposure_va(r: &Renderer, exp: scene::LiveExposure) -> Option<u64> {
+    exposure(r, Some(exp)).map(|e| e.1)
+}
+
 fn exposure(r: &Renderer, exp: Option<scene::LiveExposure>) -> Option<(u32, u64)> {
     let e = exp?;
     let slot = r.views.of(crate::render::hooks::pt_slot(e.view_handle)?);
@@ -895,7 +921,7 @@ fn prepare(
     mut live: sun::Inputs,
     split: bool,
     real: bool,
-    mirror: Option<&Mirror<'_>>,
+    mirror: Option<(&Mirror<'_>, Seen<'_>)>,
 ) -> Result<Prepared, String> {
     use scene::{PT_SLOT_KIND_RAW_BUFFER as RAW, PT_SLOT_KIND_TEX2D as TEX, PT_SLOT_KIND_TYPED_UINT as UINT};
     let device = &r.device;
@@ -906,6 +932,7 @@ fn prepare(
     let mut bindless = [constants; 4];
     let mut bounce = [Handle::default(); 10];
     let mut work = None;
+    let further = super::further_rays();
     let indirect = frame.lane == Lane::Indirect && frame.standalone.is_none() && frame.eye.is_some();
     let probe = indirect && super::hit_probe_enabled();
     let real = indirect && frame.params.bounces() && real;
@@ -1082,9 +1109,10 @@ fn prepare(
                 let mut flags = (scene.flags >> 5) & 3;
                 if super::pt_bounce_full_estimator_enabled() {
                     flags |= scene::PT_SCENE_FLAG_FULL_ESTIMATOR;
+                    flags |= further << scene::PT_SCENE_FURTHER_SHIFT;
                 }
                 // (What reflections take the scales of light from has them of the title's stored light too, if it is this very buffer.)
-                if ic && mirror.is_none_or(|m| exp.is_some_and(|e| e.1 == m.scales)) {
+                if ic && mirror.is_none_or(|(m, _)| exp.is_some_and(|e| e.1 == m.scales)) {
                     flags |= scene::PT_SCENE_FLAG_IC_BOUND;
                 } else if ic {
                     static OTHER: std::sync::Once = std::sync::Once::new();
@@ -1102,8 +1130,8 @@ fn prepare(
                 } else {
                     0
                 };
-                let mut said = [0; 3];
-                if let Some(m) = mirror {
+                let mut said = [0; 4];
+                if let Some((m, shown)) = mirror {
                     let [rays, distance] = [first + 19, first + 20];
                     write_srv(device, m.rays, DXGI_FORMAT_R32_UINT, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, v.place(rays));
                     if let Some(to) = m.distance {
@@ -1111,7 +1139,11 @@ fn prepare(
                         said[1] = distance;
                     }
                     said[0] = rays;
-                    said[2] = u32::from(m.keeps_seen) | u32::from(m.half) << 1;
+                    said[2] = m.flags();
+                    if m.water.is_some() {
+                        write_srv(device, shown.0, shown.1, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, v.place(first + 22));
+                        said[3] = first + 22;
+                    }
                 }
                 let cb = scene::PtSceneMetaCbv {
                     hit_record_count: u32::from(h.hit_record_count),
@@ -1120,7 +1152,7 @@ fn prepare(
                     near_radius: s.near_radius,
                     far_overlap_scale: 0.92195445,
                     probe_mode: if probe { super::hit_probe_mode() } else { said[0] },
-                    pad: [said[1], said[2], 0],
+                    pad: [said[1], said[2], said[3]],
                     scene_flags: flags,
                     ic_consts_slot: live.bounce[0],
                     ic_table_slot: live.bounce[1],
@@ -1134,7 +1166,7 @@ fn prepare(
                 bindless[0] = records.ok_or("PT hit records not resident")?;
                 let extra = extra.map(|m| (material, m));
                 bindless[1] = slot.tell_slots(device, &mut pool.reach, meta, |n| !v.there(n as u32, 0), extra)?;
-                bindless[3] = mirror.map_or(exp.map_or(constants, |e| e.1), |m| m.scales);
+                bindless[3] = mirror.map_or(exp.map_or(constants, |e| e.1), |(m, _)| m.scales);
                 slot.glow = (shader == 8).then(|| (first + 21, v.place(first + 21)));
                 let history = if mirror.is_some() { &mut pool.mirrors } else { &mut pool.history };
                 work = history[viewport].prepare(device, frame, cb, slot, mode, split)?;
@@ -1146,11 +1178,11 @@ fn prepare(
         let mut all = Vec::with_capacity(work.programs.len());
         for &(kernel, _) in &work.programs {
             let code = reuse::live_shaders().nth(kernel).ok_or("PT kernel")?;
-            all.push(pool.program(device, code)?);
+            all.push(pool.program(device, or_further(code, further != 0))?);
         }
         slot.programs.extend(all);
     } else {
-        slot.programs.push(pool.program(device, LIVE_SHADERS[shader])?);
+        slot.programs.push(pool.program(device, or_further(LIVE_SHADERS[shader], further != 0))?);
     }
     Ok(Prepared {
         words,
@@ -1227,7 +1259,7 @@ pub(super) fn record(
     hit: Option<scene::PinnedHitScene>,
     exp: Option<scene::LiveExposure>,
     live: sun::Inputs,
-    mirror: Option<&Mirror<'_>>,
+    mirror: Option<(&Mirror<'_>, Seen<'_>)>,
 ) -> Result<(), Refusal> {
     if viewport >= 2 || !fits(out, frame.size) || reads.iter().any(|(t, _)| !fits(t, frame.size)) {
         return Err(Refusal::Layout);
@@ -1329,8 +1361,8 @@ pub(super) fn record(
         let opt = slot.opt;
         let more = |ahead: bool| {
             let turned = |t, to| if ahead { (t, Is::Home, to) } else { (t, to, Is::Home) };
-            let rays = mirror.map(|m| turned(m.rays, Is::Read));
-            let all: Vec<_> = rays.into_iter().chain(mirror.and_then(|m| m.distance).map(|d| turned(d, Is::Written))).collect();
+            let rays = mirror.map(|(m, _)| turned(m.rays, Is::Read));
+            let all: Vec<_> = rays.into_iter().chain(mirror.and_then(|(m, _)| m.distance).map(|d| turned(d, Is::Written))).collect();
             if !all.is_empty() {
                 turn_all(list, opt, &all);
             }
@@ -1723,7 +1755,7 @@ mod tests {
             assert!(!debug, "{reason}");
             return;
         }
-        for (name, code) in LIVE_SHADERS.into_iter().chain(reuse::live_shaders()) {
+        for (name, code) in all_shaders() {
             make_pass(device, code).unwrap_or_else(|why| panic!("{name}: {why}"));
         }
         use reservoir::OfflineKernel::*;

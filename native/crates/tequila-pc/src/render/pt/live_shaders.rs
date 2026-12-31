@@ -94,7 +94,7 @@ fn reload(device: &ID3D12Device, dir: &Path) -> ReloadReport {
         ..Default::default()
     };
     let mut staged = Overrides::default();
-    for (name, builtin) in gpu::LIVE_SHADERS.into_iter().chain(reuse::live_shaders()) {
+    for (name, builtin) in gpu::all_shaders() {
         if let Some(pass) = load(dir, name, "dxil", &mut report, |code| compile_pt(device, code, builtin)) {
             staged.pt.insert(name, Arc::new(pass));
         }
@@ -149,7 +149,7 @@ mod tests {
     use super::*;
     #[test]
     fn live_shader_containers_require_the_matching_root() {
-        for (name, code) in gpu::LIVE_SHADERS.into_iter().chain(reuse::live_shaders()) {
+        for (name, code) in gpu::all_shaders() {
             assert!(container_root(code).is_some(), "{name}");
             assert!(container_root(&code[..code.len() - 1]).is_none());
         }

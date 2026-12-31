@@ -439,8 +439,8 @@ struct Frames {
     words: Option<Kept<1>>,
     /// How far rays went, and whose they are.
     traces: Vec<Kept<2>>,
-    /// The samples with the light of our own rays ([`super::pt::mirror`]).
-    mirrored: Option<Kept<1>>,
+    /// The samples with the light of our own rays ([`super::pt::mirror`]): of solid things, and of water. (Each is made at its own place in the frame.)
+    mirrored: [Option<Kept<1>>; 2],
     /// Those that lists on their way may still use.
     left: Vec<(Instant, ID3D12Resource)>,
 }
@@ -448,7 +448,7 @@ struct Frames {
 // SAFETY: D3D12's objects are free-threaded.
 unsafe impl Send for Frames {}
 
-static FRAMES: Mutex<Frames> = Mutex::new(Frames { pending: None, words: None, traces: Vec::new(), mirrored: None, left: Vec::new() });
+static FRAMES: Mutex<Frames> = Mutex::new(Frames { pending: None, words: None, traces: Vec::new(), mirrored: [None, None], left: Vec::new() });
 
 /// The last resize may also have been the last use of this path.
 pub(crate) fn prune() {
@@ -484,17 +484,17 @@ impl Frames {
     }
 
     /// Where the samples of our own rays go.
-    fn place_mirrored(&mut self, device: &ID3D12Device, size: [u32; 2], frame: u64) -> Result<ID3D12Resource, String> {
-        if self.mirrored.as_ref().is_none_or(|m| m.size != size) {
+    fn place_mirrored(&mut self, device: &ID3D12Device, of: usize, size: [u32; 2], frame: u64) -> Result<ID3D12Resource, String> {
+        if self.mirrored[of].as_ref().is_none_or(|m| m.size != size) {
             let made = Kept { textures: [texture(device, size, DXGI_FORMAT_R11G11B10_FLOAT)?], size, depth: 0, frame };
-            self.leave_mirrored();
-            self.mirrored = Some(made);
+            self.leave_mirrored(of);
+            self.mirrored[of] = Some(made);
         }
-        self.mirrored.as_ref().map(|m| m.textures[0].clone()).ok_or_else(|| "no place for samples".into())
+        self.mirrored[of].as_ref().map(|m| m.textures[0].clone()).ok_or_else(|| "no place for samples".into())
     }
 
-    fn leave_mirrored(&mut self) {
-        if let Some(old) = self.mirrored.take() {
+    fn leave_mirrored(&mut self, of: usize) {
+        if let Some(old) = self.mirrored[of].take() {
             self.leave(old.textures);
         }
     }
@@ -526,7 +526,7 @@ impl Frames {
 #[test]
 fn the_last_resize_releases_expired_words_and_traces_without_another_resize() {
     let Some(gpu) = super::testgpu::Gpu::get() else { return };
-    let mut frames = Frames { pending: None, words: None, traces: Vec::new(), mirrored: None, left: Vec::new() };
+    let mut frames = Frames { pending: None, words: None, traces: Vec::new(), mirrored: [None, None], left: Vec::new() };
     for size in [[8, 8], [4, 4]] {
         frames.place_words(&gpu.device, size, 1).unwrap();
         frames.place_trace(&gpu.device, size, 1, 1).unwrap();
@@ -749,6 +749,9 @@ const RAYS: Place = (1, 17);
 /// The passes that lay reflections over those before: of solid things, of water, and of glass.
 const RESOLVE: u64 = 0x4031_c6c0_5fa7_ec48;
 const LAYERS: [u64; 2] = [0x441c_0b39_40dd_fa2d, 0x1069_ceb5_74bc_92ca];
+/// Whose samples our own rays light ([`Frames::mirrored`]).
+const SOLID: usize = 0;
+const WET: usize = 1;
 const SAMPLES: Place = (1, 6);
 const SURFACES: Place = (1, 12);
 const OUTPUTS: [Place; 2] = [(1, 15), (1, 17)];
@@ -949,7 +952,7 @@ impl Recorder {
                 (Some(CULL), ..) => self.keep_words(),
                 (Some(super::raw_seen::HALVES), ..) => return self.seen_from(pipe),
                 (Some(RESOLVE), ..) => self.raw_solid(pipe, counted),
-                (Some(c), ..) if LAYERS.contains(&c) => self.raw_layer(pipe, counted),
+                (Some(c), ..) if LAYERS.contains(&c) => self.raw_layer(pipe, counted, c == LAYERS[0]),
                 (Some(BEHIND), ..) => self.keep_trace(pipe, TRACE),
                 (None, Some(v), Some(p)) if v == BEHIND_DRAWN.0 && BEHIND_DRAWN.1.contains(&p) => self.keep_trace(pipe, TRACE_DRAWN),
                 _ => return,
@@ -1075,6 +1078,7 @@ impl Recorder {
                         distance: distance.as_ref(),
                         scales,
                         keeps_seen: super::raw_screen::shows(),
+                        water: None,
                     };
                     if super::pt::mirror::record(&r, list, ready, &mirror, out) {
                         what.reads[0] = (out, DXGI_FORMAT_R11G11B10_FLOAT);
@@ -1097,7 +1101,7 @@ impl Recorder {
     /// As [`Self::raw_solid`].
     unsafe fn mirrors_of(&mut self, pipe: Pipe, size: [u32; 2], others: &[Arc<Tex>]) -> Option<(super::pt::mirror::Ready, ID3D12Resource, Option<ID3D12Resource>)> {
         if !super::pt::mirrors_enabled() {
-            held(&FRAMES).leave_mirrored();
+            held(&FRAMES).leave_mirrored(SOLID);
             return None;
         }
         let r = self.shared();
@@ -1107,11 +1111,42 @@ impl Recorder {
         let id = depth.id;
         let ready = super::pt::mirror::ready(&r, depth, size, others)?;
         let mut frames = held(&FRAMES);
-        let out = frames.place_mirrored(&r.device, size, now).ok()?;
+        let out = frames.place_mirrored(&r.device, SOLID, size, now).ok()?;
         Some((ready, out, frames.distances(id, size, now)))
     }
 
-    unsafe fn raw_layer(&mut self, pipe: Pipe, counted: Option<u64>) -> Result<(), String> {
+    /// As [`Self::mirrors_of`], for what water mirrors: that needs the water's own surface, which its prepass left ([`super::rr::water_of`]).
+    ///
+    /// # Safety
+    /// As [`Self::raw_layer`].
+    unsafe fn mirrors_of_water(&mut self, pipe: Pipe, size: [u32; 2], others: &[Arc<Tex>]) -> Option<(super::pt::mirror::Ready, super::rr::Water, u64, ID3D12Resource)> {
+        if !super::pt::water_enabled() {
+            held(&FRAMES).leave_mirrored(WET);
+            return None;
+        }
+        let r = self.shared();
+        let now = r.space.frames();
+        let found = (|| {
+            // SAFETY: the caller's.
+            let depth = unsafe { self.shown(pipe, DEPTH, "depth") }?.tex;
+            let kept = super::rr::water_of(now, size).ok_or("the surface of the water was not kept in this frame")?;
+            let ready = super::pt::mirror::ready(&r, depth, size, others).ok_or("nothing was traced for this picture yet")?;
+            let scales = ready.scales(&r).ok_or("the scales of light are not known")?;
+            let out = held(&FRAMES).place_mirrored(&r.device, WET, size, now)?;
+            Ok::<_, String>((ready, kept, scales, out))
+        })();
+        static TIMES: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+        let times = TIMES[usize::from(found.is_ok())].fetch_add(1, Relaxed) + 1;
+        if times.is_power_of_two() {
+            match &found {
+                Ok(_) => tracing::info!(times, "path tracing in what water mirrors"),
+                Err(why) => tracing::warn!(why, times, "path tracing in what water mirrors: not in this picture, the game's own samples stay"),
+            }
+        }
+        found.ok()
+    }
+
+    unsafe fn raw_layer(&mut self, pipe: Pipe, counted: Option<u64>, water: bool) -> Result<(), String> {
         let r = self.shared();
         // SAFETY: as above.
         unsafe {
@@ -1134,10 +1169,32 @@ impl Recorder {
                 return Err(format!("a layer has other sizes: {size:?}, {:?}, {:?}, {:?}", owners.size(), outputs[0].size(), outputs[1].size()));
             }
             let (counted, nothing) = (self.groups_at(counted), r.nothing.va);
-            let (read, written) = ([samples.tex.clone(), owners.tex.clone()], outputs.map(|t| t.tex.clone()));
+            let (mut read, written) = (vec![samples.tex.clone(), owners.tex.clone()], outputs.map(|t| t.tex.clone()));
+            let ours = if water { self.mirrors_of_water(pipe, size, &read) } else { None };
+            if let Some((ready, ..)) = &ours {
+                read.extend(ready.reads.iter().filter(|t| !read.iter().any(|u| u.id == t.id)).cloned().collect::<Vec<_>>());
+            }
             let mut done = Err("no list to be had".to_owned());
             let buffers = counted.map(|va| (va, 12));
-            self.aside_reading(&read, &written, buffers.as_slice(), |list| done = layer(&r.device, list, [samples.seen(), owners.seen()], [outputs[0].seen(), outputs[1].seen()], size, counted, nothing));
+            self.aside_reading(&read, &written, buffers.as_slice(), |list| {
+                let mut lit = samples.seen();
+                if let Some((ready, kept, scales, out)) = &ours {
+                    let mirror = super::pt::mirror::Mirror {
+                        surfaces: kept.surface(),
+                        samples: samples.seen(),
+                        rays: &owners.tex.resource,
+                        half: false,
+                        distance: None,
+                        scales: *scales,
+                        keeps_seen: super::raw_screen::shows(),
+                        water: Some(super::pt::mirror::Water { depth: kept.depth(), turn: kept.turn }),
+                    };
+                    if super::pt::mirror::record(&r, list, ready, &mirror, out) {
+                        lit = (out, DXGI_FORMAT_R11G11B10_FLOAT);
+                    }
+                }
+                done = layer(&r.device, list, [lit, owners.seen()], [outputs[0].seen(), outputs[1].seen()], size, counted, nothing);
+            });
             done
         }
     }

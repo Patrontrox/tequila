@@ -43,7 +43,7 @@ pub(crate) struct Ready {
     live: sun::Inputs,
     depth: Arc<Tex>,
     view: DXGI_FORMAT,
-    /// Textures of the engine's that the pass reads, the depth first.
+    /// Textures of the engine's that the pass reads, the depth of the picture first.
     pub(crate) reads: Vec<Arc<Tex>>,
 }
 
@@ -62,6 +62,14 @@ pub(crate) fn ready(r: &Renderer, depth: Arc<Tex>, size: [u32; 2], others: &[Arc
     Some(Ready { lit, live, depth, view, reads })
 }
 
+/// Water in front of what the picture shows has a surface of its own.
+#[derive(Clone, Copy)]
+pub(crate) struct Water<'a> {
+    pub(crate) depth: Seen<'a>,
+    /// Which of the last four prepasses wrote what counts of it.
+    pub(crate) turn: u32,
+}
+
 /// The surfaces and rays of a picture, all at home.
 pub(crate) struct Mirror<'a> {
     pub(crate) surfaces: Seen<'a>,
@@ -75,6 +83,26 @@ pub(crate) struct Mirror<'a> {
     pub(crate) scales: u64,
     /// What the picture shows stays the engine's.
     pub(crate) keeps_seen: bool,
+    /// These are rays off water.
+    pub(crate) water: Option<Water<'a>>,
+}
+
+impl Mirror<'_> {
+    /// The word [`MIRROR_FLAGS`](../../../shaders/pt/pt_mirror.hlsl).
+    pub(super) fn flags(&self) -> u32 {
+        u32::from(self.keeps_seen) | u32::from(self.half) << 1 | self.water.map_or(0, |w| 4 | (w.turn & 3) << 8)
+    }
+}
+
+impl Ready {
+    /// The scales of light the picture was lit with. (The passes behind water name none.)
+    pub(crate) fn scales(&self, r: &Renderer) -> Option<u64> {
+        gpu::exposure_va(r, self.lit.exposure?)
+    }
+
+    pub(super) fn shown(&self) -> Seen<'_> {
+        (&self.depth.resource, self.view)
+    }
 }
 
 /// Writes the samples into `out`, the engine's or ours. `false`: nothing was recorded.
@@ -97,13 +125,15 @@ pub(crate) fn record(r: &Renderer, list: &ID3D12GraphicsCommandList7, ready: &Re
         eye: Some(l.eye),
         standalone: None,
     };
-    let reads = [(&ready.depth.resource, ready.view), mirror.surfaces, mirror.samples];
+    let shown = ready.shown();
+    let reads = [mirror.water.map_or(shown, |w| w.depth), mirror.surfaces, mirror.samples];
     let extra = |from, to| {
-        let all: Vec<_> = ready.reads[1..].iter().map(|t| (&t.resource, from, to)).collect();
+        // (The depth is turned with the other two the pass reads, unless that is the water's.)
+        let all: Vec<_> = ready.reads[usize::from(mirror.water.is_none())..].iter().map(|t| (&t.resource, from, to)).collect();
         gpu::turn_all(list, super::gpu_opt_enabled(), &all);
     };
     extra(Is::Home, Is::Read);
-    let done = gpu::record(r, list, frame, reads, out, l.scene, l.viewport, l.hit, l.exposure, ready.live, Some(mirror));
+    let done = gpu::record(r, list, frame, reads, out, l.scene, l.viewport, l.hit, l.exposure, ready.live, Some((mirror, shown)));
     extra(Is::Read, Is::Home);
     if done.is_err() {
         evidence::no_mirror();
@@ -132,7 +162,7 @@ mod tests {
     #[test]
     fn the_program_and_the_scene_agree_on_the_words() {
         let text = include_str!("../../../shaders/pt/pt_mirror.hlsl");
-        for line in ["#define RAYS_SLOT     pt_probe_mode", "#define DISTANCE_SLOT pt_scene_pad0", "#define MIRROR_FLAGS  pt_scene_pad1", "KEEPS_SEEN = 1u;", "HALF_RAYS  = 2u;"] {
+        for line in ["#define RAYS_SLOT     pt_probe_mode", "#define DISTANCE_SLOT pt_scene_pad0", "#define MIRROR_FLAGS  pt_scene_pad1", "#define SHOWN_SLOT    pt_scene_pad2", "KEEPS_SEEN = 1u;", "HALF_RAYS  = 2u;", "WATER      = 4u;", "WATER_TURN_SHIFT = 8u;"] {
             assert!(text.contains(line), "{line}");
         }
     }

@@ -27,17 +27,18 @@ fn build(gpu: &Gpu, inputs: D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS
     out
 }
 
-/// One great triangle.
-pub(super) fn wall(gpu: &Gpu, corners: [[f32; 3]; 3]) -> [ID3D12Resource; 2] {
+/// Great triangles, seven at most.
+pub(super) fn walls(gpu: &Gpu, corners: &[[[f32; 3]; 3]]) -> [ID3D12Resource; 2] {
     let data = Mapped::new(&gpu.device, 256).unwrap();
-    unsafe { (data.cpu as *mut [[f32; 3]; 3]).write(corners) };
+    assert!(size_of_val(corners) <= 256);
+    unsafe { std::ptr::copy_nonoverlapping(corners.as_ptr(), data.cpu as *mut [[f32; 3]; 3], corners.len()) };
     let geometry = D3D12_RAYTRACING_GEOMETRY_DESC {
         Type: D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES,
         Flags: D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE,
         Anonymous: D3D12_RAYTRACING_GEOMETRY_DESC_0 {
             Triangles: D3D12_RAYTRACING_GEOMETRY_TRIANGLES_DESC {
                 VertexFormat: DXGI_FORMAT_R32G32B32_FLOAT,
-                VertexCount: 3,
+                VertexCount: 3 * corners.len() as u32,
                 VertexBuffer: D3D12_GPU_VIRTUAL_ADDRESS_AND_STRIDE { StartAddress: data.va, StrideInBytes: 12 },
                 ..Default::default()
             },
@@ -90,6 +91,8 @@ struct Case {
     sun: f32,
     lamp: f32,
     split: bool,
+    /// The surface is that of water, and this says which turn its prepass had; the other is asked for.
+    water: Option<u32>,
     /// Red as it is to be, or the very sample.
     light: Option<(f32, f32)>,
 }
@@ -125,6 +128,7 @@ fn a_mirror_shows_a_wall_by_the_light_around_it() {
     const PICTURE: u32 = 12;
     const RAYS: u32 = 13;
     const DISTANCE: u32 = 14;
+    const SHOWN: u32 = 15;
     let words = |all: &[(usize, u32)]| {
         let m = Mapped::new(device, 256).unwrap();
         let to = unsafe { std::slice::from_raw_parts_mut(m.cpu as *mut u32, 64) };
@@ -149,7 +153,7 @@ fn a_mirror_shows_a_wall_by_the_light_around_it() {
     raw(device, &material, 256, cpu(MATERIAL));
     write_srv(device, &picture, DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, cpu(PICTURE));
 
-    let [tlas, _blas] = wall(&gpu, [[-60., -40., -1.], [60., -40., -1.], [0., 80., -1.]]); // (A metre behind the eye.)
+    let [tlas, _blas] = walls(&gpu, &[[[-60., -40., -1.], [60., -40., -1.], [0., 80., -1.]]]); // (A metre behind the eye.)
     let pool = uav(device, 4096).unwrap();
     let scene = Scene { roots: [unsafe { tlas.GetGPUVirtualAddress() }; 2], positions: [unsafe { pool.GetGPUVirtualAddress() }; 3], flags: 0 };
     let depth = make(DXGI_FORMAT_R32_FLOAT, SIZE, &0.5f32.to_le_bytes());
@@ -159,7 +163,7 @@ fn a_mirror_shows_a_wall_by_the_light_around_it() {
 
     const LIT: u32 = 5;
     let pi = std::f32::consts::PI;
-    let base = Case { name: "", sample: -2, word: LIT, half: false, sun: 0., lamp: 0., split: false, light: None };
+    let base = Case { name: "", sample: -2, word: LIT, half: false, sun: 0., lamp: 0., split: false, water: None, light: None };
     let cases = [
         // Half the light of the sun comes back from grey, and some more as it is not quite dull. Halved, as samples are.
         Case { name: "sun", sun: pi, light: Some((0.2, 0.36)), ..base },
@@ -169,14 +173,20 @@ fn a_mirror_shows_a_wall_by_the_light_around_it() {
         Case { name: "a sign glows", sun: pi, sample: 3, ..base },
         Case { name: "no ray", sun: pi, word: u32::MAX, ..base },
         Case { name: "a ray of the picture's", sun: pi, word: 0x2000_0000, ..base },
+        Case { name: "water", sun: pi, water: Some(2), light: Some((0.2, 0.36)), ..base },
+        Case { name: "water of a frame before", sun: pi, water: Some(1), ..base },
         Case { name: "left of the line", sun: pi, split: true, light: Some((0.2, 0.36)), ..base },
     ];
     for case in cases {
         let samples = make(SAMPLE, SIZE, &grey(case.sample));
+        // (Water has how rough it is in six bits, here 1/63, and the turn above.)
+        let wet = make(DXGI_FORMAT_R8G8B8A8_UNORM, SIZE, &[255, 255, 255, (case.water.unwrap_or(0) << 6) as u8 | 1]);
+        let facing = if case.water.is_some() { &wet } else { &facing };
         let rays = make(DXGI_FORMAT_R32_UINT, if case.half { [16, 16] } else { SIZE }, &case.word.to_le_bytes());
         let far = make(DXGI_FORMAT_R16G16_FLOAT, SIZE, &[0; 4]);
         write_srv(device, &rays, DXGI_FORMAT_R32_UINT, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, cpu(RAYS));
         write_uav(device, &far, DXGI_FORMAT_R16G16_FLOAT, cpu(DISTANCE));
+        write_srv(device, &depth, DXGI_FORMAT_R32_FLOAT, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, cpu(SHOWN));
         // Between the mirror and the wall, half a metre off the wall.
         let lamp = PcLightRecord { pos_radius: [0., 0., -0.5, 20.], rgb_intensity: [1., 1., 1., case.lamp], ..Default::default() };
         let lamps = Mapped::new(device, 256).unwrap();
@@ -201,7 +211,7 @@ fn a_mirror_shows_a_wall_by_the_light_around_it() {
             standalone: None,
         };
         let out = passes::texture(device, SIZE, SAMPLE).unwrap();
-        let reads = [(&depth, DXGI_FORMAT_R32_FLOAT), (&facing, DXGI_FORMAT_R8G8B8A8_UNORM), (&samples, SAMPLE)];
+        let reads = [(&depth, DXGI_FORMAT_R32_FLOAT), (facing, DXGI_FORMAT_R8G8B8A8_UNORM), (&samples, SAMPLE)];
         let mut slot = Slot::new(device, Lane::Mirror, SIZE).unwrap();
         slot.opt = true;
         slot.counts = evidence::Counts::made(device);
@@ -218,7 +228,7 @@ fn a_mirror_shows_a_wall_by_the_light_around_it() {
             near_radius: 250.,
             far_overlap_scale: 0.92195445,
             probe_mode: RAYS,
-            pad: [DISTANCE, 1 | u32::from(case.half) << 1, 0],
+            pad: [DISTANCE, 1 | u32::from(case.half) << 1 | case.water.map_or(0, |_| 4 | 2 << 8), if case.water.is_some() { SHOWN } else { 0 }],
             scene_flags: flags,
             supported_bins: scene::supported_bins_standard(),
             ..Default::default()
@@ -234,7 +244,7 @@ fn a_mirror_shows_a_wall_by_the_light_around_it() {
         };
         gpu.run(|list| {
             unsafe { list.SetDescriptorHeaps(&[Some(heap.clone())]) };
-            let read = [&depth, &facing, &samples, &rays, &picture];
+            let read = [&depth, facing, &samples, &rays, &picture];
             read.iter().for_each(|t| turn(list, t, Is::Home, Is::Read));
             [&target, &far].iter().for_each(|t| turn(list, t, Is::Home, Is::Written));
             prepared.encode(list, &slot, scene, [0, 1, 2, 3].map(card));
@@ -276,7 +286,7 @@ fn a_mirror_shows_a_wall_by_the_light_around_it() {
         if case.split {
             assert!((0..PIXELS).filter(|i| i % 32 < 14).all(|i| light[i] == stock), "{}: the engine's", case.name);
         }
-        let traced = case.word == LIT;
+        let traced = case.word == LIT && case.water != Some(1);
         assert_eq!(counts[6] != 0, traced, "{}: rays", case.name);
         assert_eq!(counts[0] + counts[1] + counts[2], counts[6], "{}: each ray met something, the sky or what cannot be read", case.name);
         assert!(counts[8] + counts[3] + counts[9] <= counts[0], "{}", case.name);

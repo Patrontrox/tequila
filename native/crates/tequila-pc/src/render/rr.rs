@@ -30,6 +30,7 @@ use crate::title::get;
 
 #[path = "rr_reflections.rs"]
 mod reflections;
+pub(super) use reflections::{Water, water_of};
 #[path = "rr_objects.rs"]
 mod objects;
 

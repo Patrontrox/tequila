@@ -9,11 +9,14 @@ reuse=(pt_light_cells pt_gi_reservoir_reuse pt_radiance_cache_resolve
     pt_reuse_cells pt_reuse_temporal pt_reuse_spatial
     pt_reuse_initial_r:pt_reuse_initial:-DPT_LIVE_MODE=1 pt_reuse_initial_c:pt_reuse_initial:-DPT_LIVE_MODE=2
     pt_reuse_initial_rc:pt_reuse_initial:-DPT_LIVE_MODE=3
+    "pt_reuse_initial_r_further:pt_reuse_initial:-DPT_LIVE_MODE=1 -DPT_FURTHER"
+    "pt_reuse_initial_c_further:pt_reuse_initial:-DPT_LIVE_MODE=2 -DPT_FURTHER"
+    "pt_reuse_initial_rc_further:pt_reuse_initial:-DPT_LIVE_MODE=3 -DPT_FURTHER"
     pt_reuse_cache_resolve:pt_reuse_cache pt_reuse_cache_clear:pt_reuse_cache:-DPT_CLEAR_CACHE
     pt_reuse_write_r:pt_reuse_write:-DPT_LIVE_MODE=1 pt_reuse_write_c:pt_reuse_write:-DPT_LIVE_MODE=2)
 all=(pt_sun_shadow pt_contact_ao pt_gi_bounce:pt_gi_contact pt_guide_fill pt_standalone_ao
     pt_ao_trace:pt_standalone_ao:-DHALF_RES_TRACE pt_ao_apply pt_hit_probe
-    pt_gi_real_bounce:pt_gi_bounce pt_probe_step1 pt_mirror "${reuse[@]}")
+    pt_gi_real_bounce:pt_gi_bounce pt_gi_real_bounce_further:pt_gi_bounce:-DPT_FURTHER pt_probe_step1 pt_mirror "${reuse[@]}")
 usage() {
     echo "Usage: $0 [--reuse-only | --only <stem>]" >&2
 }
@@ -47,7 +50,7 @@ compile_pass() {
     local name source extra verdict hash disassembly
     local -a defs=()
     IFS=: read -r name source extra <<< "$1"
-    [[ -n "${extra:-}" ]] && defs+=("$extra")
+    [[ -n "${extra:-}" ]] && read -r -a defs <<< "$extra"
     "$dxc" -nologo -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -WX \
         "${defs[@]}" -I "$here" -Fo "$stage/$name.dxil" "$here/${source:-$name}.hlsl"
     verdict="$("$dxv" "$stage/$name.dxil" 2>&1)"
