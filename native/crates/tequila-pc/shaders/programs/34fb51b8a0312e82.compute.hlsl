@@ -31,6 +31,8 @@
 // Build: dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -Gis -D STEADY_LEAVES=1 34fb51b8a0312e82.compute.hlsl -Fo 34fb51b8a0312e82_leaves.dxil
 // The same light, faster on an RTX 50 (see GLOSS_STRAIGHT below):
 // Build: dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -Gis -D GLOSS_STRAIGHT=1 34fb51b8a0312e82.compute.hlsl -Fo 34fb51b8a0312e82_straight.dxil
+// Both:
+// Build: dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -Gis -D STEADY_LEAVES=1 -D GLOSS_STRAIGHT=1 34fb51b8a0312e82.compute.hlsl -Fo 34fb51b8a0312e82_leaves_straight.dxil
 // Short-history variant used with Max Ray Tracing when Steady Indirect Light is off (probe_weights without the long GI hold):
 // Build: dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -Gis -D SHORT_HISTORY=1 34fb51b8a0312e82.compute.hlsl -Fo 34fb51b8a0312e82_short.dxil
 

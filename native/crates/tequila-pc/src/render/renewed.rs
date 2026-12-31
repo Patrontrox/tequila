@@ -52,6 +52,9 @@ static LIGHT_LEAVES: &[u8] = include_bytes!("../../shaders/programs/34fb51b8a031
 /// [`LIGHT_STEADY`] built with `GLOSS_STRAIGHT`: the same light from the same pixels, the near ones read four at a time and not one by one.
 static LIGHT_STRAIGHT: &[u8] = include_bytes!("../../shaders/programs/34fb51b8a0312e82_straight.dxil");
 
+/// [`LIGHT_LEAVES`] built with `GLOSS_STRAIGHT` as well.
+static LIGHT_LEAVES_STRAIGHT: &[u8] = include_bytes!("../../shaders/programs/34fb51b8a0312e82_leaves_straight.dxil");
+
 /// Compute programs by hash, each in the forms a pack may have it in.
 static RENEWED: [(u64, &[&[u8]]); 2] = [
     (0x0e90_505e_ff27_4aa4, &[include_bytes!("../../shaders/programs/0e90505eff274aa4.dxil")]),
@@ -111,7 +114,7 @@ fn straight_asked(said: Option<&str>, blackwell: bool) -> bool {
 fn straight() -> bool {
     // (The card is asked every time: whoever comes before it is chosen must not settle it.)
     static SAID: OnceLock<Option<String>> = OnceLock::new();
-    straight_asked(SAID.get_or_init(|| std::env::var(STRAIGHT).ok()).as_deref(), super::card::is_blackwell())
+    straight_asked(SAID.get_or_init(|| std::env::var(STRAIGHT).ok()).as_deref(), super::theirs::blackwell())
 }
 
 /// Whether the pack's own [`LIGHT`] runs: unless `steady_indirect_light` is on in settings.ini, or, where that says nothing,
@@ -120,17 +123,20 @@ fn light_stays() -> bool {
     !begun().0
 }
 
-/// Which built-in [`LIGHT`] build runs: steady when requested (with `leaves`, the one that steadies what sways too; else with `straight`, the one that
-/// is faster on some cards), short-history with `probe_weights` when Max Ray Tracing keeps the material mask IGN dither, otherwise `None` (the pack's own).
+/// The build of the steady light: with `leaves` the one that steadies what sways too, and either with `straight` in the form that is faster on some cards.
+fn steady_build(leaves: bool, straight: bool) -> &'static [u8] {
+    match (leaves, straight) {
+        (false, false) => LIGHT_STEADY,
+        (false, true) => LIGHT_STRAIGHT,
+        (true, false) => LIGHT_LEAVES,
+        (true, true) => LIGHT_LEAVES_STRAIGHT,
+    }
+}
+
+/// Which built-in [`LIGHT`] build runs: steady when requested ([`steady_build`]), short-history with `probe_weights` when Max Ray Tracing keeps the material mask IGN dither, otherwise `None` (the pack's own).
 fn light_choice(stays: bool, leaves: bool, raw: bool, straight: bool) -> Option<&'static [u8]> {
     if !stays {
-        Some(if leaves {
-            LIGHT_LEAVES
-        } else if straight {
-            LIGHT_STRAIGHT
-        } else {
-            LIGHT_STEADY
-        })
+        Some(steady_build(leaves, straight))
     } else if raw {
         Some(LIGHT_SHORT)
     } else {
@@ -173,8 +179,8 @@ pub(super) fn others(hash: u64, stage: Stage) -> Vec<(Light, &'static [u8])> {
         return Vec::new();
     }
     let now = light_for(begun(), begun(), super::raw::wanted());
-    let steady = if straight() { LIGHT_STRAIGHT } else { LIGHT_STEADY };
-    let all = [(Light::Short, LIGHT_SHORT), (Light::Steady, steady), (Light::Leaves, LIGHT_LEAVES)];
+    let [steady, leaves] = [false, true].map(|leaves| steady_build(leaves, straight()));
+    let all = [(Light::Short, LIGHT_SHORT), (Light::Steady, steady), (Light::Leaves, leaves)];
     all.into_iter().filter(|(light, _)| *light != now).collect()
 }
 
@@ -267,7 +273,7 @@ pub(super) fn of(hash: u64, stage: Stage, code: &[u8]) -> Option<&'static [u8]> 
         FITS.fetch_or(light_of(stage, code, false, false, false, false).is_some(), Relaxed);
         let runs = light_of(stage, code, light_stays(), steady_leaves(), super::raw::wanted(), straight());
         static TOLD: std::sync::Once = std::sync::Once::new();
-        if runs.is_some_and(|code| std::ptr::eq(code, LIGHT_STRAIGHT)) {
+        if runs.is_some_and(|code| std::ptr::eq(code, LIGHT_STRAIGHT) || std::ptr::eq(code, LIGHT_LEAVES_STRAIGHT)) {
             TOLD.call_once(|| tracing::info!("PC renderer: steady indirect light runs the build that is faster on an RTX 50 ({STRAIGHT})"));
         }
         return runs;
@@ -443,7 +449,7 @@ mod tests {
         }
         let others = ["NVIDIA GeForce RTX 4090", "NVIDIA GeForce RTX 3080", "NVIDIA GeForce RTX 2080", "AMD Radeon RX 9070 XT"];
         for (name, runs) in others.map(|name| (name, false)).into_iter().chain([("NVIDIA GeForce RTX 5070 Ti", true)]) {
-            let of = light_of(Stage::Compute, LIGHT_STEADY, false, false, false, straight_asked(None, crate::render::card::is_blackwell_name(name))).unwrap();
+            let of = light_of(Stage::Compute, LIGHT_STEADY, false, false, false, straight_asked(None, crate::render::theirs::is_blackwell(crate::render::driver_profile::NVIDIA, name))).unwrap();
             assert_eq!(of.as_ptr(), if runs { LIGHT_STRAIGHT } else { LIGHT_STEADY }.as_ptr(), "{name}");
         }
     }
@@ -453,8 +459,11 @@ mod tests {
         assert!(LIGHT_STRAIGHT.starts_with(b"DXBC") && u32::from_le_bytes(LIGHT_STRAIGHT[24..28].try_into().unwrap()) as usize == LIGHT_STRAIGHT.len());
         assert_eq!((declared(LIGHT_STRAIGHT), traces(LIGHT_STRAIGHT)), (declared(LIGHT_STEADY), traces(LIGHT_STEADY)));
         assert_ne!(named_for(light_choice(false, false, false, true)), named_for(light_choice(false, false, false, false)));
-        // It stands for the steady light alone: with steadier leaves, without the steady light and with Max Ray Tracing nothing changes.
-        for (stays, leaves, raw) in [(false, true, false), (false, true, true), (true, false, false), (true, false, true), (true, true, true)] {
+        assert_eq!((declared(LIGHT_LEAVES_STRAIGHT), traces(LIGHT_LEAVES_STRAIGHT)), (declared(LIGHT_STEADY), traces(LIGHT_STEADY)));
+        let four = [(false, false), (false, true), (true, false), (true, true)].map(|(leaves, straight)| named_for(light_choice(false, leaves, false, straight)));
+        assert!((0..4).all(|i| (0..i).all(|j| four[i] != four[j])));
+        // Without the steady light nothing changes.
+        for (stays, leaves, raw) in [(true, false, false), (true, false, true), (true, true, true)] {
             assert_eq!(light_choice(stays, leaves, raw, true).map(<[u8]>::as_ptr), light_choice(stays, leaves, raw, false).map(<[u8]>::as_ptr));
         }
     }
