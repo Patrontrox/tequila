@@ -741,7 +741,7 @@ pub(crate) struct Views {
     /// The record of each sampler the card was told of, and what was added to them.
     sampled: Mutex<((u32, u32), HashMap<u32, samplers::Record>)>,
     /// The slots that show textures of the files' kind. Such a texture is ours as soon as something is copied into it.
-    shows: Box<[Mutex<HashMap<u32, Shown>>]>,
+    shows: Box<[Mutex<Map<u32, Shown>>]>,
     /// Views of textures of ours nothing was done with so far, by the object: their slots show nothing.
     unborn: Mutex<Map<usize, Vec<Unborn>>>,
     /// Views that show a texture that may be given back when idle ([`Tex::rests`]), by the object: what writes them anew.
@@ -758,7 +758,7 @@ pub(crate) struct Views {
     /// Exact membership of the persistent slots in keeps. Writers hold making(slot)
     /// and publish changes under the shard lock. Buffer-to-buffer writes only read it.
     kept: Option<Box<[AtomicBool]>>,
-    keeps: Box<[Mutex<HashMap<u32, Keep>>]>,
+    keeps: Box<[Mutex<Map<u32, Keep>>]>,
     fades: Option<fade::Fades>,
     /// What was written over, until no list reads it.
     old: Mutex<VecDeque<(u64, Keep)>>,
@@ -1022,14 +1022,14 @@ impl Views {
             shapes: Shapes::new(SHAPES),
             described: Samplers::new(),
             sampled: Mutex::new((samplers::goes_by(), HashMap::new())),
-            shows: (0..SHARDS).map(|_| Mutex::new(HashMap::new())).collect(),
+            shows: (0..SHARDS).map(|_| Mutex::new(Map::default())).collect(),
             unborn: Mutex::default(),
             large: Mutex::default(),
             beside: Mutex::default(),
             turns: (0..TITLE).map(|_| AtomicU32::new(0)).collect(),
             whose: (0..TITLE).map(|_| AtomicU64::new(0)).collect(),
             waits: (0..TITLE).map(|_| AtomicU8::new(0)).collect(),
-            keeps: (0..SHARDS).map(|_| Mutex::new(HashMap::new())).collect(),
+            keeps: (0..SHARDS).map(|_| Mutex::new(Map::default())).collect(),
             fades: fade::Fades::new(),
             old: Mutex::new(VecDeque::new()),
             frame: AtomicU64::new(0),
@@ -1750,7 +1750,7 @@ impl Views {
         self.kept.as_ref().is_some_and(|kept| !kept[slot as usize].load(Acquire))
     }
 
-    fn replace_keep(&self, shard: &mut HashMap<u32, Keep>, slot: u32, keep: Option<Keep>) -> Option<Keep> {
+    fn replace_keep(&self, shard: &mut Map<u32, Keep>, slot: u32, keep: Option<Keep>) -> Option<Keep> {
         let present = keep.is_some();
         let before = match keep {
             Some(k) => shard.insert(slot, k),
