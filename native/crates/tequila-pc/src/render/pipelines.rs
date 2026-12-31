@@ -1464,22 +1464,25 @@ impl Shared {
             if made.failed().is_none() {
                 // One made ahead so far stands in the other queue too: whoever comes to it second finds it begun.
                 let mut q = lock(&self.queues);
+                // (No draw waits for one that was refused before. It goes with what is made ahead, where some threads are always left for what a draw does
+                // wait for; but not behind the thousands that a start prepares. From Mandy, `de9e56509` by underlight3d, GPL-3.0-or-later.)
+                let again = made.is_put_off();
                 match urgency {
-                    NOW => q.now.push_back(made.clone()),
-                    _ if next => q.ahead.push_front(made.clone()),
+                    NOW if !again => q.now.push_back(made.clone()),
+                    _ if next || again => q.ahead.push_front(made.clone()),
                     _ => q.ahead.push_back(made.clone()),
                 }
                 if self.options.timing && urgency == AHEAD {
                     self.restore.backlog.fetch_max(q.ahead.len() as u64, Ordering::Relaxed);
                 }
                 // A full ahead pool will take the next job on completion. Always wake for an urgent request.
-                let wake = !self.options.schedule || urgency == NOW || self.can_help(&q);
+                let wake = !self.options.schedule || urgency == NOW && !again || self.can_help(&q);
                 drop(q);
                 if wake {
                     self.work.notify_one();
                 }
             }
-        } else if urgency == NOW && before == BEGUN && made.there().is_none() {
+        } else if urgency == NOW && before == BEGUN && made.there().is_none() && !made.is_put_off() {
             self.raise(made);
         }
     }
@@ -3615,7 +3618,18 @@ pub(crate) mod tests {
     /// Pipelines with this program are refused so many times first.
     static REFUSED: Mutex<Option<(u64, u8)>> = Mutex::new(None);
 
+    /// The driver does not come back from this one when it is asked again, until this says otherwise.
+    static NOT_BACK: AtomicU64 = AtomicU64::new(0);
+    static AT_IT: AtomicBool = AtomicBool::new(false);
+    /// Held by the tests that have the driver refuse something.
+    static ONE_REFUSES: Mutex<()> = Mutex::new(());
+
     pub(super) fn refused(programs: &Programs, tries: u8) -> bool {
+        let began = Instant::now();
+        while tries > 0 && NOT_BACK.load(Ordering::Acquire) == programs.first.hash && began.elapsed() < Duration::from_secs(60) {
+            AT_IT.store(true, Ordering::Release);
+            std::thread::sleep(Duration::from_millis(1));
+        }
         lock(&REFUSED).is_some_and(|(hash, times)| tries < times && programs.first.hash == hash)
     }
 
@@ -3623,6 +3637,7 @@ pub(crate) mod tests {
     fn what_the_driver_refuses_for_a_moment_is_there_soon_after() {
         // (A program of its own: other tests run beside this one.)
         const V_MOMENT: u64 = 0x77;
+        let _alone = lock(&ONE_REFUSES);
         let at_once = Duration::from_millis(5);
         assert!(may_pass("x: the card refuses it: Not enough memory (0x8007000E)", at_once) && !may_pass("x: the card refuses it: wrong (0x80070057)", at_once));
         assert!(!may_pass("x: this card goes without it", at_once));
@@ -3659,6 +3674,51 @@ pub(crate) mod tests {
             }
             assert!(made.state().is_some() && made.failed().is_none() && began.elapsed() >= AGAIN[0] + AGAIN[1]);
             assert_eq!((made.is_put_off(), pipelines.stats().waiting), (false, 0), "one that goes later is waited for as any other");
+        }
+        *lock(&REFUSED) = None;
+    }
+
+    /// Many were refused, their time comes for all of them at once, and the driver does not come back from any: what a draw waits for is made all the same. And
+    /// once the driver does come back, all of them are there, in whichever queue they stood.
+    #[test]
+    fn what_a_draw_waits_for_does_not_stand_behind_what_is_asked_for_again() {
+        const V_MANY: u64 = 0x7a;
+        const THREADS: usize = 3;
+        let _alone = lock(&ONE_REFUSES);
+        let (Some(device), Some(code)) = (device(), compiled("vs_6_0", TRIANGLE)) else { return };
+        let words = || Data { words: vec![[1, 1, 0, 3]], ..Data::of(VERTEX) }.written();
+        let pack = Arc::new(pack("many", &[(V_MANY, 1, 0, words(), code.clone()), (V_TRIANGLE, 1, 0, words(), code)]));
+        let long = Duration::from_secs(20);
+        *lock(&REFUSED) = Some((V_MANY, 1));
+        NOT_BACK.store(V_MANY, Ordering::Release);
+        AT_IT.store(false, Ordering::Release);
+        let pipelines = Pipelines::new(&device, pack, THREADS).unwrap();
+        let of = |n: u32| described(V_MANY, None, Graphics { sample_mask: n, ..depth_alone() });
+        // (Twice as many as there are threads.)
+        let many: Vec<_> = (1..=2 * THREADS as u32).map(|n| pipelines.get(&of(n), false)).collect();
+        assert!(many.iter().all(|m| m.wait(long).is_none() && m.is_put_off()));
+        let ask_all = || {
+            many.iter().filter(|m| m.state().is_none()).for_each(|m| m.again.store(0, Ordering::Release));
+            (1..=many.len() as u32).for_each(|n| drop(pipelines.get(&of(n), false)));
+        };
+        ask_all();
+        let began = Instant::now();
+        while !AT_IT.load(Ordering::Acquire) {
+            assert!(began.elapsed() < long, "nothing is asked for again");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        // (Time for every thread that would take one.)
+        std::thread::sleep(Duration::from_millis(200));
+        ask_all();
+        assert_eq!(pipelines.shared.raised.load(Ordering::Acquire), 0, "nobody waits for these");
+        let wanted = pipelines.get(&described(V_TRIANGLE, None, depth_alone()), false);
+        assert!(wanted.wait(long / 4).is_some(), "it stands behind what nobody waits for");
+        assert!(many.iter().all(|m| m.state().is_none()), "the driver is still at them");
+        NOT_BACK.store(0, Ordering::Release);
+        let began = Instant::now();
+        while many.iter().any(|m| m.state().is_none()) {
+            assert!(began.elapsed() < long && many.iter().all(|m| m.failed().is_none()), "one never had its turn");
+            std::thread::sleep(Duration::from_millis(1));
         }
         *lock(&REFUSED) = None;
     }
