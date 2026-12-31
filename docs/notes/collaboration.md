@@ -32,6 +32,8 @@ Cross-built for `x86_64-pc-windows-gnu` and run under Wine 9 without a graphics 
 - `panels::` (110 pass, 2 fail): `load::tests::this_program_has_memory_and_takes_time`, `waiting::tests::the_window_hears_what_is_pressed_and_goes_when_it_is_told_to`
 - `larp-shader`: 99 and 804 pass, none fails. `larp-pack`: 27 pass, none fails (28 on `wip-corners`). Launcher, JavaScript: 61 pass, none fails. Launcher, Rust on Linux: 8 fail, for they need Windows.
 
+On Windows itself (GitHub's runner, MSVC, Microsoft's software card) 0 fail and 3445 pass in the [run of #1](https://github.com/Patrontrox/tequila/actions/runs/52877332365), which has nothing of `wip-corners`: .
+
 Many tests of the renderer return at once without a Direct3D 12 card: they count as passed and say nothing. On a software card (vkd3d-proton over lavapipe) `render::corners` and `render::submit` do run, with `TEQUILA_TEST_NO_MESH=1`: it draws nothing with mesh programs.
 
 Still to be run on a real NVIDIA card: `render::recorder::tests::{a_vertex_program_draws_what_the_mesh_program_did, a_converted_mesh_program_and_its_vertex_program_draw_the_same}` (they want `dxc.exe` of the Windows SDK) and `render::corners::tests::a_strip_is_drawn_from_its_numbers`. They compare the two ways picture by picture.
