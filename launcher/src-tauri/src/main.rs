@@ -708,9 +708,8 @@ async fn install_update(
 }
 
 #[tauri::command]
-async fn list_releases(state: State<'_, Launcher>) -> Reply<Vec<updater::ReleaseEntry>> {
-    let state = state.inner().clone();
-    async_runtime::spawn_blocking(move || reply(updater::list_releases(allow_dev_updates(&state))))
+async fn list_releases(larp_exe: PathBuf) -> Reply<Vec<updater::ReleaseEntry>> {
+    async_runtime::spawn_blocking(move || reply(updater::list_releases(&larp_exe)))
         .await
         .map_err(|error| error.to_string())?
 }
@@ -746,7 +745,6 @@ async fn install_release(
                 tag,
                 asset_url,
                 checksums_url,
-                allow_dev_updates(&state),
             )
         })())
     })

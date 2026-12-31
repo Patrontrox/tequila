@@ -208,6 +208,7 @@ export interface ReleaseEntry {
   assetSize: number
   checksumsUrl: string
   source: string
+  channel: 'ours' | 'candidates' | 'stable'
   isCurrent: boolean
 }
 

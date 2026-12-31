@@ -3787,6 +3787,13 @@ const CREDITS: [string, string][] = [
   ['FPS caps, shader progress, launcher', 'CubanLegend · Katkat95'],
 ]
 
+/** The groups of the list of versions, in order. */
+const RELEASE_GROUPS: [ReleaseEntry['channel'], string][] = [
+  ['ours', 'Our test builds (Patrontrox)'],
+  ['candidates', 'Release candidates (Ememas07)'],
+  ['stable', 'Stable versions (recompdev)'],
+]
+
 function renderVersionRollbackSection(): string {
   const busy = isBusyProcess() || runtimeBusy || updateInstalling
   const selected = releasesList?.find(r => r.tag === selectedReleaseTag) ?? releasesList?.[0]
@@ -3796,7 +3803,6 @@ function renderVersionRollbackSection(): string {
     const bits = [
       `v${r.version}`,
       r.isCurrent ? t('(Installed)') : '',
-      r.prerelease ? t('Pre-release') : '',
       date,
     ].filter(Boolean)
     return bits.join(' · ')
@@ -3819,12 +3825,16 @@ function renderVersionRollbackSection(): string {
         <div class="rollback-controls">
           <div class="select-wrap rollback-select-wrap">
             <select id="rollback-release-select" class="select-native" data-rollback-select${busy ? ' disabled' : ''}>
-              ${releasesList
-                .map(
-                  r =>
-                    `<option value="${esc(r.tag)}"${selected?.tag === r.tag ? ' selected' : ''}>${esc(formatReleaseLabel(r))}</option>`,
-                )
-                .join('')}
+              ${RELEASE_GROUPS.map(([channel, name]) => {
+                const options = (releasesList ?? [])
+                  .filter(r => r.channel === channel)
+                  .map(
+                    r =>
+                      `<option value="${esc(r.tag)}"${selected?.tag === r.tag ? ' selected' : ''} data-no-i18n>${esc(formatReleaseLabel(r))}</option>`,
+                  )
+                  .join('')
+                return options ? `<optgroup label="${esc(t(name))}">${options}</optgroup>` : ''
+              }).join('')}
             </select>
             <span class="select-chevron">${icons.chevron}</span>
           </div>
@@ -3847,7 +3857,7 @@ function renderVersionRollbackSection(): string {
               <div class="setting-label-row">
                 <span class="setting-label">Install another TEQUILA release</span>
               </div>
-              <p class="setting-desc">Switch to an earlier or newer verified release from GitHub. Downloads are verified with SHA-256 and keep your saves, settings, and mods intact.</p>
+              <p class="setting-desc">Pick any published version: our test builds, Ememas07's release candidates or the stable ones. Downloads are verified with SHA-256 and keep your saves, settings, and mods. This launcher stays, so you can always come back. After a switch the first start may prepare the shaders again.</p>
               ${releasesError ? `<p class="pad-chord-warning" role="alert">${esc(releasesError)}</p>` : ''}
             </div>
             <div class="setting-control-cell wide">
@@ -3868,7 +3878,7 @@ function askBeforeVersionSwitch(entry: ReleaseEntry): Promise<boolean> {
     <h2 id="rollback-title" data-no-i18n>${esc(t('Switch to TEQUILA v{0}?', entry.version))}</h2>
     <p id="rollback-body" data-no-i18n>${esc(
       t(
-        'TEQUILA will download and SHA-256 verify {0} ({1}), replace the launcher and core files, and restart automatically. Your saves, settings, and mods will stay intact.',
+        'TEQUILA will download and SHA-256 verify {0} ({1}), replace the core files, and restart automatically. Your saves, settings, and mods will stay intact. The first start may take some minutes, because the shaders may have to be prepared again.',
         entry.tag,
         entry.source,
       ),
@@ -3907,6 +3917,30 @@ function renderAbout(): string {
       </div>`
 }
 
+/** Reads the versions a player can pick from. The settings page asks once by itself; an error stands beside the list. */
+async function loadReleases(): Promise<void> {
+  if (releasesLoading) return
+  releasesLoading = true
+  releasesError = ''
+  const redraw = () => {
+    if (tab === 'Settings' && settingsTab === 'game') drawSettingsTabContent()
+  }
+  if (releasesList) redraw()
+  try {
+    await configQueue
+    const list = await invoke<ReleaseEntry[]>('list_releases', { larpExe: config.paths.larpExe })
+    releasesList = list
+    if (!selectedReleaseTag || !list.some(r => r.tag === selectedReleaseTag)) {
+      selectedReleaseTag = list.find(r => !r.isCurrent)?.tag ?? list[0]?.tag ?? ''
+    }
+  } catch (error) {
+    releasesError = String(error)
+  } finally {
+    releasesLoading = false
+    redraw()
+  }
+}
+
 function drawSettingsTabContent(): void {
   const host = el('settings-content')
   if (!host) return
@@ -3928,6 +3962,7 @@ function drawSettingsTabContent(): void {
     void refreshBindings()
   }
   if (settingsTab === 'sound') void refreshAudioOutputs()
+  if (settingsTab === 'game' && !releasesList && !releasesError) void loadReleases()
   settingsSearch.stale()
   host.innerHTML = settingsTabHtml(settingsTab, search)
   lightFoundSetting()
@@ -7021,24 +7056,8 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       break
     }
     case 'load-releases': {
-      if (releasesLoading) break
-      releasesLoading = true
-      releasesError = ''
-      if (tab === 'Settings' && settingsTab === 'game') drawSettingsTabContent()
-      try {
-        await configQueue
-        const list = await invoke<ReleaseEntry[]>('list_releases')
-        releasesList = list
-        if (!selectedReleaseTag || !list.some(r => r.tag === selectedReleaseTag)) {
-          selectedReleaseTag = list.find(r => !r.isCurrent)?.tag ?? list[0]?.tag ?? ''
-        }
-      } catch (error) {
-        releasesError = String(error)
-        setNotice(error, true)
-      } finally {
-        releasesLoading = false
-        if (tab === 'Settings' && settingsTab === 'game') drawSettingsTabContent()
-      }
+      await loadReleases()
+      if (releasesError) setNotice(releasesError, true)
       break
     }
     case 'switch-release': {
