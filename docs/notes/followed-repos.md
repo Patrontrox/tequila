@@ -6,7 +6,7 @@ or first of all.
 | Repository | What it is good for | Last looked at |
 |---|---|---|
 | `recompdev/tequila` | the official version, `main` | `4d901129` |
-| `Ememas07/tequila` | release branches and pull requests | v1.0.1-rc1 as released (`50c9e217`), pull requests up to 93 |
+| `Ememas07/tequila` | release branches and pull requests | v1.0.1-rc1 as released (`50c9e217`), pull requests up to 106; #102 taken |
 | `3DpCode/tequila` (r3d) | light, ray-traced shadows of the sun and lamps | `20bdc408` |
 | `git.larpcity.xyz/larpcity/larp` | classic line, very active: shaders, ray tracing, frame generation pacing | `b2160ffb1`; the code of eleven changes read. Taken: #1674, #1725, #1693, #1778. To look at: rays without a direction (#1722, #1723), light probes at global illumination Ultra (#1657; we hold Ultra at High), reflection distances by the depth texture (#1824), wave-32 mesh fold (#326) |
 | `git.gtahub.st/system/EngineHook-archive` | an archive: order of the engine's lists, shader tunings | `dfd0ad8`, its last state |
@@ -31,3 +31,27 @@ changes named below.
 | `apex-compute/ANR` | neural upscaling, ray reconstruction and frame generation for all cards, 0.2.0. No licence in it and the network is closed: its files must not be in our repository or releases |
 | `ReVIctory`, `VIctory-xmem`, `foxhound`, `hyphen`, `MiniXS`, GitHub's `larp` | taken down |
 | OceanDrive, ReVIve, GIMZZY, CNF, mythical-larp, Whiplash | not read: their hosts are not reached from here, or there is no source listed |
+
+## Sweep of 2026-12-31, all 227 clones (read by commit titles and changed files; the code only where it is named here)
+
+No clone failed. The changes of the day before were compared with `experimental` and `wip-corners`.
+
+| Source | Result |
+|---|---|
+| Mandy `cc0e5787c`, `d052901d6` | taken |
+| Mandy `83be7a891` (no clear of the effects' target), `97b593342` (small layouts without the heap), `3206d9627` (no camera from before a cut), `8b9539278` | here already in another form: `engine/wide_clear.rs`, `Layouts::Few`, `streamline.rs`, layer gradients |
+| Mandy `ba649c01c` (no wait between two reads of a buffer) | not taken: it holds where each wait is for everything behind it. Ours name who waits (`Wait::of`), so a second reader may still need its own |
+| Mandy `98e566deb`, `edeebaca2` (views once a frame) | put off: `recorder.rs`, which `wip-corners` changes as well |
+| Mandy `c14a23fa0` (what an upscaler leaves goes back once the card is through) | to do: video memory after a change of upscaler; 14 files. We go by five seconds |
+| Mandy `474c4bf23`, `38f5fd37f` (DLSS models J and K) | to look at: picture alone, needs comparing in the game |
+| vilocity `db951db7` | two of three taken; the third is `engine/view_guard.rs`. `2f589f2b` was here in classic |
+| `Ememas07/tequila#102` | taken. #104 to #106 are tools for finding flicker: to look at |
+| r3d `340a3b4c`, `6b547ce0`, `173a6399` | here already |
+| WingVIn `fbc70cfd` (full card: textures come back sooner) | Vulkan and AMD alone, one commit for everything: read by its notes, nothing taken. `um/resting.rs` and `um/allowance.rs` to look at for ideas |
+| Shiraz `957a49d2`, `7d422230` | not taken: ours waits 8 ms a frame, not 250. Its list of 578 pairs that players' draws waited for is to look at for "Prepare Shaders" |
+| qfv, Valkyrie, Rafx, Miranda, Snap, VIctory-MA, Revive | titles alone, not compared |
+
+New in PortWatch's lists and reached from here: `ball-droid/xbox6pc` (`299fba1`), `Lkxex/LucVIa` (`752ba0d`), `zhu120212-dot/scarlett-larp-nvidia` (`61ea9ab`): none changed since the middle of December, code not read.
+`boykopovar/anyps5` (`ca4ab39e`) is a PlayStation 5 emulator: another machine. Asked for and refused, gone or private: `ivall/xcl`, `brcly/tuxbox`, `fxceless/victory-fork`,
+`marvisak/victory`, `belobug/victory-belobug-amd`, `codefloe.com/x2win-scarlett`. OceanDrive, ReVIve's own host, GIMZZY, CNF, mythical-larp and Whiplash are still not reached. activity.wtf builds its list in the
+browser: its newest entries were not read this time.
