@@ -66,6 +66,7 @@ mod joinwake;
 mod kind_lookup;
 mod model_check;
 mod model_detail;
+pub(crate) mod list_room;
 mod lock_retry;
 mod map_instances_eh;
 mod masked_stores;
@@ -278,6 +279,7 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
             job_wake::install(base);
         }
         object_room::install(base)?;
+        list_room::install(base)?;
         job_room::install(base)?;
         distance_start = draw_distance::install(base, hooks)?;
         view_watch::install(base);

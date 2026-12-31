@@ -1213,6 +1213,7 @@ impl State {
             }
             27 => {
                 other(crate::engine::object_room::line());
+                other(crate::engine::list_room::line());
                 other(crate::engine::job_room::line());
             }
             _ => {
