@@ -18,6 +18,10 @@ on:
         description: 'Version, e.g. 0.8.0-rc2 or 0.8.0. Empty: the next test build'
         required: false
         type: string
+      testing:
+        description: 'What there is to try in this build, in a few words. It stands in the title'
+        required: false
+        type: string
       lto:
         description: 'thin: quick. fat: one whole program, slower to build'
         required: false
@@ -330,9 +334,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           COMMIT_SHA: ${{ github.sha }}
+          TESTING: ${{ inputs.testing }}
         run: |
           $ErrorActionPreference = 'Stop'
           $tag = $env:RELEASE_TAG
+          $testing = "$env:TESTING".Trim()
+          $title = if ($testing) { "$tag - $testing" } else { $tag }
           if (-not ($tag -match '^v')) {
             throw "Release tag must start with 'v' (got '$tag')."
           }
@@ -345,7 +352,7 @@ jobs:
           if ($m.Success) {
             Set-Content -Path $notesFile -Value $m.Value.Trim() -Encoding UTF8
           } else {
-            Set-Content -Path $notesFile -Value "Release $tag" -Encoding UTF8
+            Set-Content -Path $notesFile -Value $(if ($testing) { "To try in this build: $testing" } else { "Release $tag" }) -Encoding UTF8
           }
 
           $zip = 'dist\tequila-win64.zip'
@@ -358,5 +365,5 @@ jobs:
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) { throw "There is a release $tag already. Choose the next version." }
           $kind = if ($tag.Contains('-')) { '--prerelease' } else { '--latest' }
-          gh release create $tag $zip $sums --target $env:COMMIT_SHA --title $tag --notes-file $notesFile $kind
+          gh release create $tag $zip $sums --target $env:COMMIT_SHA --title $title --notes-file $notesFile $kind
           if ($LASTEXITCODE -ne 0) { throw "gh release create failed with exit code $LASTEXITCODE." }
