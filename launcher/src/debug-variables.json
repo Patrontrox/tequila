@@ -1340,7 +1340,7 @@
 {"name": "LARP_RAM_TRIM", "in": "native+classic", "about": "LARP_RAM_TRIM: off unless 1, on, true or yes."},
 {"name": "LARP_RANGE_PATCH", "in": "native+classic", "about": "(LARP_RANGE_PATCH=0, as in Tequila.)", "value": "0"},
 {"name": "LARP_RAW_KEEPS", "in": "native"},
-{"name": "LARP_RAW_SHADOWS", "in": "native+classic", "about": "Ray Reconstruction upscaled a frame in this run (and LARP_RAW_SHADOWS is not off): from then on crate::draw looks the shadow programs up."},
+{"name": "LARP_RAW_SHADOWS", "in": "native+classic", "about": "(LARP_RAW_SHADOWS=0 does not hold that back: to compare, turn traced_lamps off.)", "value": "0"},
 {"name": "LARP_RAY_TRACING", "in": "native"},
 {"name": "LARP_RECOMP", "in": "classic", "about": "Surgical recompilation of hot title functions in native Rust (LARP_RECOMP=1|2, a module list such as LARP_RECOMP=lookup,spatial, or per-subsystem overrides such as LARP_RECOMP_SYNC=1)."},
 {"name": "LARP_RECOMP_ALLOC", "in": "classic", "about": "Reads LARP_RECOMP and per-subsystem overrides (LARP_RECOMP_TABLES, LARP_RECOMP_RING, LARP_RECOMP_READBACK, LARP_RECOMP_SYNC, LARP_RECOMP_RENDER, LARP_RECOMP_LOOKUP, LARP_RECOMP_ALLOC, LARP_RECOMP_LOD, LARP_RECOMP_SPATIAL, LARP_RECOMP_CORE, LARP_RECOMP_JOBS, LARP_RECOMP_STREAM, …"},

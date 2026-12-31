@@ -208,6 +208,8 @@ impl Seen {
             Some("path tracing Full had no light for most of its bounces: there are contact shadows only")
         } else if self.mode == super::ProfileMode::Full as u8 && self.lamps == Some([0, 0]) {
             Some("path tracing for lamps is on, and the game traces no shadows of lamps: that needs Ray-traced local shadows above Low, and a restart (or no lamp is near)")
+        } else if self.mode == super::ProfileMode::Full as u8 && matches!(self.lamps, Some([0, _])) {
+            Some("path tracing for lamps is on, and all of their shadows were the game's own: that needs Ray Reconstruction")
         } else {
             None
         }
@@ -281,6 +283,8 @@ mod tests {
         assert!(!s.line().contains("lamps' shadows"), "nobody asked");
         s.lamps = Some([0, 0]);
         assert!(s.warning().unwrap().contains("above Low"));
+        s.lamps = Some([0, 300]);
+        assert!(s.warning().unwrap().contains("Ray Reconstruction"));
         s.lamps = Some([300, 20]);
         assert!(s.warning().is_none() && s.line().contains("a ray for each pixel 300 times, and the game's own 20 times"));
     }

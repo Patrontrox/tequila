@@ -1,7 +1,7 @@
 //! The shadows of the sun and of the lamps raw to DLSS Ray Reconstruction while that makes the pictures, and as before otherwise
 //! (`LARP_RAW_SHADOWS`: `sun` for the sun's alone, anything else but `0` or `off` for both; not set: neither). The lamps' go raw as well by the setting
 //! `traced_lamps`, while path tracing is on Full: then every pixel sends a ray of its own to a place on each lamp that casts, by the lamp's shape and size,
-//! and the light itself stays the engine's.
+//! and the light itself stays the engine's. (`LARP_RAW_SHADOWS=0` does not hold that back: to compare, turn `traced_lamps` off.)
 //!
 //! Ray Reconstruction averages the noise of single rays over the frames by itself, but takes for part of the scene what a filter in front of it has
 //! smeared over several pixels. So while it works, the programs of these shadows run in another form ([`super::pack::RAW_SHADOWS`]): traces with no

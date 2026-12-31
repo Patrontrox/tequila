@@ -44,7 +44,8 @@ fn matches(base: usize, size: usize, at: usize, bytes: &[u8]) -> bool {
     unsafe { std::slice::from_raw_parts((base + at) as *const u8, bytes.len()) == bytes }
 }
 
-/// `LARP_PC_LAMP_HAIR` if it is set, else whether rays go to the lamps from every pixel (`traced_lamps`), as chosen when the game starts.
+/// `LARP_PC_LAMP_HAIR` if it is set, else whether rays go to the lamps from every pixel (`traced_lamps`, with path tracing on Full), as chosen when the
+/// game starts.
 fn lamp_hair_wanted(said: Option<&str>, traced: bool) -> bool {
     match said.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
         None | Some("") => traced,
@@ -54,7 +55,10 @@ fn lamp_hair_wanted(said: Option<&str>, traced: bool) -> bool {
 
 /// Apply the two independent options before the title runs.
 pub(super) fn install(base: usize, size: usize) {
-    if lamp_hair_wanted(std::env::var("LARP_PC_LAMP_HAIR").ok().as_deref(), crate::settings::trials::on(larp_game::settings::Ours::TracedLamps, || false)) {
+    // (Without path tracing on Full nothing sends those rays, and the hair would cost time for the engine's own few.)
+    let full = crate::settings::wanted(larp_game::settings::Target::PathTracing) == Some(f64::from(crate::render::pt::ProfileMode::Full as u8));
+    let traced = full && crate::settings::trials::on(larp_game::settings::Ours::TracedLamps, || false);
+    if lamp_hair_wanted(std::env::var("LARP_PC_LAMP_HAIR").ok().as_deref(), traced) {
         lamp_hair(base, size);
     }
     let mode = std::env::var("LARP_HAIR_TILE_SHADOWS").unwrap_or_default();
