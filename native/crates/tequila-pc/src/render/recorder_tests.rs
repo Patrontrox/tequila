@@ -2876,6 +2876,39 @@ fn distant_windows_wait_for_both_arguments_and_visible_data() {
 }
 
 #[test]
+fn whatever_makes_blocks_waits_unasked() {
+    let of = |compute, pixel| [compute, None, pixel];
+    assert!(waits_for_blocks(of(None, Some(0x7684_dd77_8f02_c82f)), false) && !waits_for_blocks(of(None, Some(0x52)), false));
+    assert!(waits_for_blocks(of(Some(0x542c_f11d_9113_c8ad), None), true) && !waits_for_blocks(of(Some(0x54), None), true));
+    assert!([0x6c41_60ea_b4a5_73bb, 0xdc33_a831_d92a_ddd1].into_iter().all(|skin| waits_for_blocks(of(Some(skin), None), true)));
+    // A context keeps the names of the last program of the other kind.
+    assert!(!waits_for_blocks(of(Some(0x542c_f11d_9113_c8ad), Some(0x52)), false) && !waits_for_blocks(of(None, None), true));
+}
+
+#[test]
+fn a_copy_waits_for_the_shaders_that_wrote_its_source() {
+    let Some(mut d) = Desk::new("copy_waits", &[], &[]) else { return };
+    let (to, to_api, to_desc) = d.texture(28, 0, 1, false, 0x9_0000_0000);
+    let (written, written_api, written_desc) = d.texture(28, UNORDERED, 1, false, 0);
+    let (plain, plain_api, plain_desc) = d.texture(28, 0, 1, false, 0x9_0010_0000);
+    d.r.textures.of(to_api, &to_desc).unwrap();
+    d.r.textures.of(written_api, &written_desc).unwrap();
+    d.r.textures.of(plain_api, &plain_desc).unwrap();
+    for (from, waits) in [(written, 1), (plain, 0), (written, 1)] {
+        let (to, from) = (d.end(0, to, [0; 2], [0; 6], 0), d.end(0, from, [0; 2], [0; 6], 0));
+        // Once so all three are known, then flush any pending state returns before measuring.
+        d.copy(to, from);
+        let list = d.rec.list().expect("open copy list");
+        d.rec.tracker.emit(&list);
+        let before = d.rec.tracker.counts.emitted;
+        d.copy(to, from);
+        assert_eq!(d.rec.tracker.counts.emitted - before, waits);
+    }
+    d.rec.end();
+    d.quiet();
+}
+
+#[test]
 fn only_lamp_traces_need_the_culled_tiles_before_the_cut() {
     for hash in [0x96cc_b14e_f981_fd85, 0x0e64_f14f_ae06_0d04, 0x002e_93a6_cc2a_a355, 0xdbdb_f362_9872_7135, 0x07c9_3bfb_77fe_cebb] {
         assert!(raw_shadows::lamp_trace(hash));
