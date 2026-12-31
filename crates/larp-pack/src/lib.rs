@@ -223,7 +223,7 @@ fn wide_pixels(amd: bool, lanes: u32) -> bool {
 /// The game's programs whose own code has another stretch in it since packs were made (`larp-shader`'s `emit/by_hash/code.rs`, which is data and not
 /// among its [`larp_shader::sources`]), each with how many times that changed. A pack from before is used on, and only these are made again. Whoever
 /// adds a stretch there, or changes one, says so here.
-const STRETCHES: [(u64, u64); 14] = [
+const STRETCHES: [(u64, u64); 20] = [
     // The pictures of a lens, the blur around it, and "PAUSE", on a screen wider than 16:9.
     (0x4feb_144b_5ca8_0b1f, 1),
     (0xc5ed_13ea_331f_b787, 1),
@@ -240,6 +240,13 @@ const STRETCHES: [(u64, u64); 14] = [
     (0x46cb_8297_277a_177f, 1),
     // The interface's alpha in the opening credits.
     (0x4763_1473_3171_7b20, 1),
+    // Far trees and plants: both halves of a group are counted (CS_Slod_BatchCull and its siblings).
+    (0x1c4b_3c05_47e3_e6fa, 1),
+    (0x651c_3e09_4924_61e5, 1),
+    (0x038b_dace_6570_bb21, 1),
+    (0x508b_d37c_5156_bbe2, 1),
+    (0xa808_75c4_2562_d595, 1),
+    (0x6798_8243_e32a_d516, 1),
 ];
 
 /// The lines of [`STRETCHES`] in a recipe.
@@ -1083,7 +1090,7 @@ mod tests {
             files.iter().flat_map(|f| f.lines()).filter(|l| !l.contains("LOOKED_AT: &str")).for_each(|l| _ = all.update(l.as_bytes()).update(b"\n"));
             all.finalize().to_hex()[..16].to_owned()
         };
-        const LOOKED_AT: &str = "4c5bec1c384b922d";
+        const LOOKED_AT: &str = "8085c683decfca47";
         assert_eq!(word(&MAKER), LOOKED_AT);
         // A card without rays has packs of its own.
         assert_ne!(identity(CARD), identity(Card { no_rays: true, ..CARD }));
