@@ -1888,6 +1888,13 @@ mod tests {
                 };
                 if shader != 5 {
                     slot.programs = vec![Arc::new(make_pass(device, LIVE_SHADERS[shader].1).unwrap())];
+                } else {
+                    // (Made beside us: until then a picture keeps the title's. Nothing but that may be the matter.)
+                    let since = Instant::now();
+                    while let Err(why) = [5, 6].into_iter().try_for_each(|shader| ao.ready(device, shader)) {
+                        assert!(why == programs::SOON && since.elapsed().as_secs() < 60, "{why}");
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
                 }
                 gpu.run(|list| {
                     unsafe {
