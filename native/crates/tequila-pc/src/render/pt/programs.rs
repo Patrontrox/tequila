@@ -96,7 +96,7 @@ fn ask(device: &ID3D12Device, codes: impl IntoIterator<Item = Code>, first: bool
     }
     let device = device.clone();
     let work = move || make_all(&device);
-    if let Err(why) = std::thread::Builder::new().name("path tracing ahead".into()).spawn(work) {
+    if let Err(why) = crate::render::driver::thread().name("path tracing ahead".into()).spawn(work) {
         // (The next that asks tries again. Nobody draws with what is not there.)
         tracing::warn!("path tracing: no thread to make its programs: {why}");
         if let Some(shelf) = held().as_mut() {

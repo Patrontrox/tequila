@@ -1150,7 +1150,7 @@ pub(super) unsafe fn over(
         if s.made.is_none() && *AHEAD.get_or_init(|| says("LARP_NR_AHEAD")) && super::dlss::has_context() && s.ahead.due(key) {
             let free = super::card::memory_used().is_some_and(|[used, room]| used + AHEAD_ROOM <= room);
             let device = device.clone();
-            s.ahead.busy = free && std::thread::Builder::new().name("neural ahead".into()).spawn(move || make_ahead(&device, key, seen)).is_ok();
+            s.ahead.busy = free && super::driver::thread().name("neural ahead".into()).spawn(move || make_ahead(&device, key, seen)).is_ok();
         }
         return None;
     };

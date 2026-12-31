@@ -600,7 +600,7 @@ impl Warp {
                 let _ = made.send(Programs { own: own::Programs::new(&device), field, edges });
             };
             // (Without a thread they are made when a picture needs them.)
-            let begun = std::thread::Builder::new().name("warp ahead".into()).spawn(work).is_ok();
+            let begun = super::driver::thread().name("warp ahead".into()).spawn(work).is_ok();
             self.ahead = if begun { Ahead::Soon(take) } else { Ahead::There };
         }
         if let Ahead::Soon(take) = &self.ahead {
