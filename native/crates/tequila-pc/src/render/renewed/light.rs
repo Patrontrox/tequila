@@ -615,6 +615,53 @@ fn one_patch_that_is_brighter_is_chance_and_all_of_it_is_not() {
     assert!(all.iter().all(|v| *v > 3.5), "{all:?}");
 }
 
+/// The build that is faster on some cards ([`super::LIGHT_STRAIGHT`]) makes the same picture: at rest and under a moving view, with a history that grows
+/// and one that is whole, on the rough ceiling and on a smoother wall.
+#[test]
+fn the_straight_build_makes_the_same_light() {
+    let Some(gpu) = card() else { return };
+    // (With steadier leaves too: what sways, thin cover of the class of leaves, and what does neither.)
+    for material in [0, SWAYS, LEAF, LEAF | SWAYS] {
+        let [old, new] = [super::LIGHT_LEAVES, super::LIGHT_LEAVES_STRAIGHT].map(|code| of_cover(&gpu, code, material).2);
+        let most = old.iter().flatten().zip(new.iter().flatten()).map(|(a, b)| (a - b).abs() / a.abs().max(0.01)).fold(0.0, f32::max);
+        assert!(most < 1.0e-3, "leaves, material {material}: {most}");
+    }
+    let apart = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(a, b)| (a - b).abs() / a.abs().max(0.01)).fold(0.0, f32::max);
+    let mut differ = Vec::new();
+    for (step, forms) in [0.0, 1.0].into_iter().flat_map(|s| [(s, [ours(), super::LIGHT_STRAIGHT]), (s, [super::LIGHT_LEAVES, super::LIGHT_LEAVES_STRAIGHT])]) {
+        for frames in [2, 5, 60] {
+            let [old, new] = forms.map(|code| ceiling(&gpu, code, step, frames, dots));
+            let most = [0, 1].map(|l| apart(&old[l], &new[l]));
+            println!("ceiling, {step} pixels a frame, {frames} frames: {most:?}");
+            assert!(new[1].iter().any(|v| *v > 0.1) && most.iter().all(|m| *m < 1.0e-3), "{step} {frames}: {most:?}");
+        }
+        // The old build a second time as well: what it differs by from itself is the card's doing.
+        let mut walls = [forms[0], forms[0], forms[1]].map(|code| Wall::new(&gpu, code, 4, step));
+        let leaves = std::ptr::eq(forms[0], super::LIGHT_LEAVES);
+        for n in 0..40 {
+            let [old, again, new] = walls.each_mut().map(|wall| wall.draw(&grain(SIZE, n, 1.0)));
+            for (who, other) in [("itself", &again), ("the straight build", &new)] {
+                for l in 0..3 {
+                    let most = apart(&old[l], &other[l]);
+                    if most >= 1.0e-3 {
+                        let many = old[l].iter().zip(&other[l]).filter(|(a, b)| (*a - *b).abs() / a.abs().max(0.01) >= 1.0e-3).count();
+                        let level = (mean(&old[l]), mean(&other[l]));
+                        let what = format!("wall, leaves {leaves}, {step} pixels a frame, frame {n}, light {l}, against {who}: {most} at most, {many} of {} pixels, means {level:?}", old[l].len());
+                        println!("{what}");
+                        // The program rounds the glossy light by a dice onto the 11/11/10 bit grid of its history (`hold_round_copy`), so a sum that
+                        // is another in its last bit can come out a step apart, at most 1/64. One pixel of 8192 did for four frames on a software card.
+                        let rounded = l == 1 && who != "itself" && many <= 2 && most <= 1.0 / 64.0 && (level.0 - level.1).abs() < 1.0e-5;
+                        if !rounded {
+                            differ.push(what);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(differ.is_empty(), "{} pictures differ: {differ:#?}", differ.len());
+}
+
 /// How it does with a ceiling (with `TEQUILA_LIGHT_PROGRAMS`: a list of files too), and with `TEQUILA_LIGHT_COST` what it costs on this card.
 #[test]
 #[ignore = "a measurement"]

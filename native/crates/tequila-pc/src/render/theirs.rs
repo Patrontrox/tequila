@@ -166,7 +166,12 @@ pub(super) fn stops_the_card(hash: u64) -> bool {
         && crate::settings::trials::on(larp_game::settings::Ours::GlassGuard, || super::dlss_inputs::says("LARP_RTX50_SKIP_GLASS"))
 }
 
-fn is_blackwell(vendor: u32, name: &str) -> bool {
+/// Whether the card everything is drawn with is an RTX 50.
+pub(super) fn blackwell() -> bool {
+    BLACKWELL.load(Relaxed)
+}
+
+pub(super) fn is_blackwell(vendor: u32, name: &str) -> bool {
     let name = name.to_ascii_uppercase();
     let mut words = name.split_ascii_whitespace();
     vendor == super::driver_profile::NVIDIA
