@@ -1799,7 +1799,7 @@ fn dispatch(
                 allowed.store(slots, Relaxed);
                 // Don't even allocate a thread's stack until there's room for it.
                 for worker in all.len()..slots {
-                    let thread = std::thread::Builder::new().name(format!("prepare {worker}")).spawn_scoped(s, move || work(worker))
+                    let thread = super::driver::thread().name(format!("prepare {worker}")).spawn_scoped(s, move || work(worker))
                         .map_err(|e| format!("starting preparation worker {worker}: {e}"))?;
                     all.push(thread);
                 }

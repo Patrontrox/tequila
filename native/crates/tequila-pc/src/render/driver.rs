@@ -575,10 +575,46 @@ fn forget_in(local: &Path, names: &[String]) -> u64 {
     bytes
 }
 
+/// The bytes of [`thread`]'s stack, where `LARP_PC_COMPILE_STACK_MB` says this. None: as many as Rust gives any thread.
+fn stack_of(said: Option<&str>) -> Option<usize> {
+    match said.and_then(|v| v.trim().parse::<usize>().ok()) {
+        Some(0) => None,
+        Some(mib) => Some(mib.min(1024) << 20),
+        None => Some(64 << 20),
+    }
+}
+
+/// A thread of ours that pipelines are made on. The driver compiles on the stack of whoever asks it to, and the 2 MiB Rust gives a thread can be too few:
+/// others report NVIDIA's compiler going over them on an RTX 5080 (`0xc00000fd` in nvgpucomp64.dll). Of a larger one Windows only sets the addresses
+/// aside; memory goes to what is used of it. `LARP_PC_COMPILE_STACK_MB=<n>` says another size, `0` Rust's own. (After Mandy `e5b8a487f` by OreoFR,
+/// GPL-3.0-or-later.)
+pub(super) fn thread() -> std::thread::Builder {
+    static STACK: OnceLock<Option<usize>> = OnceLock::new();
+    let stack = *STACK.get_or_init(|| stack_of(std::env::var("LARP_PC_COMPILE_STACK_MB").ok().as_deref()));
+    let thread = std::thread::Builder::new();
+    match stack {
+        Some(bytes) => thread.stack_size(bytes),
+        None => thread,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::render::testgpu::Gpu;
+
+    #[test]
+    fn a_thread_that_makes_pipelines_has_a_large_stack() {
+        assert_eq!([None, Some("much"), Some("0"), Some(" 8 "), Some("4096")].map(stack_of), [Some(64 << 20), Some(64 << 20), None, Some(8 << 20), Some(1 << 30)]);
+        let room = || {
+            let (mut low, mut high) = (0, 0);
+            // SAFETY: a plain question about this thread, with two numbers for the answer.
+            unsafe { windows::Win32::System::Threading::GetCurrentThreadStackLimits(&mut low, &mut high) };
+            high - low
+        };
+        let has = thread().spawn(room).unwrap().join().unwrap();
+        assert!(has >= 60 << 20, "{has:#x}");
+    }
 
     #[test]
     fn driver_cache_policy_defaults_to_auto_and_recognizes_overrides() {
