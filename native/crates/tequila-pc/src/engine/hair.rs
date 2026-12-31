@@ -13,7 +13,7 @@
 //! run past its end. The title's bytes are compared first; another build is left alone.
 //! `LARP_HAIR_TILE_SHADOWS=0` leaves the sun's tiles as the title made them.
 //!
-//! `LARP_PC_LAMP_HAIR=1` separately enables the title's strand geometry in the local
+//! `LARP_PC_LAMP_HAIR=1`, or the setting `traced_lamps` at the start of the game, separately enables the title's strand geometry in the local
 //! lights' acceleration structure. The lights' masks, ray tests and filtering are unchanged.
 //!
 //! From Tequila (`apps/larp/src/hair.rs`), after larp-more-better v0.8.1 (GPL-3.0-or-later).
@@ -44,9 +44,17 @@ fn matches(base: usize, size: usize, at: usize, bytes: &[u8]) -> bool {
     unsafe { std::slice::from_raw_parts((base + at) as *const u8, bytes.len()) == bytes }
 }
 
+/// `LARP_PC_LAMP_HAIR` if it is set, else whether rays go to the lamps from every pixel (`traced_lamps`), as chosen when the game starts.
+fn lamp_hair_wanted(said: Option<&str>, traced: bool) -> bool {
+    match said.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+        None | Some("") => traced,
+        Some(v) => !matches!(v, "0" | "off" | "false" | "no"),
+    }
+}
+
 /// Apply the two independent options before the title runs.
 pub(super) fn install(base: usize, size: usize) {
-    if larp_core::switch::on("LARP_PC_LAMP_HAIR") {
+    if lamp_hair_wanted(std::env::var("LARP_PC_LAMP_HAIR").ok().as_deref(), crate::settings::trials::on(larp_game::settings::Ours::TracedLamps, || false)) {
         lamp_hair(base, size);
     }
     let mode = std::env::var("LARP_HAIR_TILE_SHADOWS").unwrap_or_default();
@@ -115,6 +123,12 @@ fn hair_tile_shadows(base: usize, size: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hair_in_the_lamps_shadows_goes_with_their_rays() {
+        let of = super::lamp_hair_wanted;
+        assert_eq!([of(None, true), of(None, false), of(Some("1"), false), of(Some("off"), true)], [true, false, true, false]);
+    }
+
     use super::*;
 
     #[test]
