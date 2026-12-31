@@ -2074,6 +2074,8 @@
     "setting.mirror_screen.label": "La pantalla en los reflejos",
     "setting.traced_light.about": "usual: los rayos toman la luz guardada del juego. real: miran la superficie y sus lámparas. max: ayudan los fotogramas anteriores, hasta 0,5 GB más.",
     "setting.traced_light.label": "Luz del Path Tracing Full",
+    "setting.traced_view.about": "split: a la izquierda la luz propia del juego y a la derecha la del Path Tracing. sweep: la línea se mueve. Para ver qué cambia en una misma imagen.",
+    "setting.traced_view.label": "Comparar el Path Tracing",
     "setting.rr_water.about": "Le dice a Ray Reconstruction dónde está la superficie del agua, para reflejos más claros. Solo con Ray Reconstruction.",
     "setting.rr_water.label": "Agua en Ray Reconstruction",
     "setting.leaf_shadows.about": "Las sombras del sol por trazado de rayos en las hojas, como en PS5 Pro.",

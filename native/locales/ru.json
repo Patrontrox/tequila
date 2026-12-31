@@ -2064,6 +2064,8 @@
         "setting.mirror_screen.label": "Экран в отражениях",
         "setting.traced_light.about": "usual: сохранённый свет игры. real: настоящие поверхности и лампы. max: помогают и прошлые кадры, до 0,5 ГБ больше памяти.",
         "setting.traced_light.label": "Свет в Path Tracing Full",
+        "setting.traced_view.about": "split: слева собственный свет игры, справа трассировка пути. sweep: граница движется. Показывает разницу в одном кадре.",
+        "setting.traced_view.label": "Сравнить трассировку пути",
         "setting.rr_water.about": "Сообщает Ray Reconstruction, где поверхность воды: отражения чище. Только с Ray Reconstruction.",
         "setting.rr_water.label": "Вода в Ray Reconstruction",
         "setting.leaf_shadows.about": "Солнечные тени листвы с трассировкой лучей как на PS5 Pro.",

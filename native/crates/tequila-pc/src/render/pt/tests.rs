@@ -342,6 +342,10 @@ fn an_explicit_lever_outranks_the_profile_in_both_modes() {
 
 #[test]
 fn the_divider_is_off_in_final_follows_the_split_and_sweeps_inside_the_picture() {
+    // (The switch comes before the file; off leaves it alone.)
+    let shown = |view, mode| Params { mode, ..Params::default() }.seen(view);
+    assert_eq!([(1, Mode::Final), (2, Mode::Final), (0, Mode::Sweep)].map(|(view, mode)| shown(view, mode).mode), [Mode::Split, Mode::Sweep, Mode::Sweep]);
+    assert_eq!(shown(1, Mode::Final).divider(3.0, 1000), 500.0);
     let split = Params {
         mode: Mode::Split,
         split_x: 0.25,

@@ -236,6 +236,8 @@ pub enum Ours {
     /// What path tracing (Full) lights a room with: 0 the engine's probes, 1 rays that meet the real surfaces and lamps, 2 that and what the pictures before found
     /// (`render::pt`).
     TracedLight,
+    /// What path tracing changes, beside the picture without it.
+    TracedView,
     /// What the screen shows, in the reflections of Max Ray Tracing: 0 left out, 1 its light, 2 looked at first too (`render::raw_screen`).
     MirrorScreen,
     /// The sun's shadows of leaves as on the PS5 Pro (`render::renewed::leaves`).
@@ -418,6 +420,7 @@ impl Ours {
             Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms => "on",
             Ours::TickPacing => "try",
             Ours::TexturePacing | Ours::TracedLight => "usual",
+            Ours::TracedView => "off",
             Ours::MirrorScreen => "light",
             Ours::PadFirstPerson | Ours::AntiLag2 => "off",
             Ours::Adapter => "Windows' choice",
@@ -2458,6 +2461,15 @@ pub const SETTINGS: &[Setting] = &[
         "usual: rays end at the game's stored light. real: they read the real surface and its lamps. max: earlier frames help too, with up to 0.5 GB more.",
         Ours::TracedLight,
         &[c("usual", 0.0), c("real", 1.0), c("max", 2.0)],
+        When::Now,
+        None,
+    ),
+    ours(
+        "traced_view",
+        "Compare path tracing",
+        "split: left of the middle the game's own light, right of it path tracing's. sweep: the line between them moves. To see what it changes in one picture.",
+        Ours::TracedView,
+        &[c("off", 0.0), c("split", 1.0), c("sweep", 2.0)],
         When::Now,
         None,
     ),

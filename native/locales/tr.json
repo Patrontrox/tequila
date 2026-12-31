@@ -2062,6 +2062,8 @@
         "setting.mirror_screen.label": "Yansımalarda ekran",
         "setting.traced_light.about": "usual: oyunun kayıtlı ışığı. real: gerçek yüzeyler ve lambalar. max: önceki kareler de yardım eder, 0,5 GB'a kadar fazla bellek.",
         "setting.traced_light.label": "Path Tracing Full ışığı",
+        "setting.traced_view.about": "split: solda oyunun kendi ışığı, sağda path tracing. sweep: çizgi hareket eder. Farkı tek görüntüde gösterir.",
+        "setting.traced_view.label": "Path tracing'i karşılaştır",
         "setting.rr_water.about": "Ray Reconstruction'a su yüzeyinin yerini söyler, yansımalar netleşir. Yalnızca Ray Reconstruction ile.",
         "setting.rr_water.label": "Ray Reconstruction'da su",
         "setting.leaf_shadows.about": "Güneşin ışın izlemeli yaprak gölgeleri PS5 Pro'daki gibi.",

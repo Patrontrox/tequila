@@ -2061,6 +2061,8 @@
         "setting.mirror_screen.label": "Ekran w odbiciach",
         "setting.traced_light.about": "usual: światło zapisane przez grę. real: prawdziwe powierzchnie i lampy. max: pomagają też wcześniejsze klatki, do 0,5 GB więcej.",
         "setting.traced_light.label": "Światło w Path Tracing Full",
+        "setting.traced_view.about": "split: po lewej światło gry, po prawej path tracing. sweep: linia się przesuwa. Pokazuje różnicę na jednym obrazie.",
+        "setting.traced_view.label": "Porównaj path tracing",
         "setting.rr_water.about": "Mówi Ray Reconstruction, gdzie jest powierzchnia wody: czystsze odbicia. Tylko z Ray Reconstruction.",
         "setting.rr_water.label": "Woda w Ray Reconstruction",
         "setting.leaf_shadows.about": "Cienie słońca na liściach ze śledzeniem promieni jak na PS5 Pro.",

@@ -2061,6 +2061,8 @@
         "setting.mirror_screen.label": "Obrazovka v odrazech",
         "setting.traced_light.about": "usual: světlo uložené hrou. real: skutečné povrchy a lampy. max: pomáhají i dřívější snímky, až o 0,5 GB víc.",
         "setting.traced_light.label": "Světlo v Path Tracing Full",
+        "setting.traced_view.about": "split: vlevo světlo hry, vpravo path tracing. sweep: čára se pohybuje. Ukáže rozdíl v jednom obraze.",
+        "setting.traced_view.label": "Porovnat path tracing",
         "setting.rr_water.about": "Řekne Ray Reconstruction, kde je hladina vody, pro jasnější odrazy. Jen s Ray Reconstruction.",
         "setting.rr_water.label": "Voda v Ray Reconstruction",
         "setting.leaf_shadows.about": "Sluneční stíny listů sledováním paprsků jako na PS5 Pro.",

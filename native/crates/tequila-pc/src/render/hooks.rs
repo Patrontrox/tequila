@@ -1204,7 +1204,10 @@ impl State {
             23 => other(super::ledger::line()),
             24 => crate::engine::jobs::lines().into_iter().for_each(|line| tracing::info!("{line}")),
             25 => clock::running().into_iter().for_each(|clock| ours(clock.line())),
-            26 => self.say_unsaid(),
+            26 => {
+                self.say_unsaid();
+                super::pt::evidence::say();
+            }
             27 => {
                 other(crate::engine::object_room::line());
                 other(crate::engine::job_room::line());
