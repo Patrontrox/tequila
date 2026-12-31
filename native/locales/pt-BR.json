@@ -2063,6 +2063,8 @@
         "setting.traced_bounces.label": "Rebatidas de luz no path tracing",
         "setting.traced_glow.about": "Letreiros, telas e janelas acesas na imagem iluminam o que há em volta. Só com a luz do Path Tracing Full em real ou max e Ray Reconstruction.",
         "setting.traced_glow.label": "Luz dos letreiros no path tracing",
+        "setting.traced_glass.about": "Com path tracing nos reflexos, o que janelas, vitrines e vidros de carros refletem recebe luz do mesmo modo. Desligado: os vidros mantêm os reflexos do jogo.",
+        "setting.traced_glass.label": "Path tracing nos vidros",
         "setting.traced_light.about": "usual: luz guardada pelo jogo. real: superfícies e lâmpadas reais. max: quadros anteriores também ajudam, até 0,5 GB a mais.",
         "setting.traced_light.label": "Luz do Path Tracing Full",
         "setting.traced_water.about": "Com path tracing nos reflexos, o que mar, piscinas e canais refletem recebe luz do mesmo modo. Desligado: a água mantém os reflexos do jogo.",

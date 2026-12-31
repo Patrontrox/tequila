@@ -2063,6 +2063,8 @@
         "setting.traced_bounces.label": "Odrazy světla v path tracingu",
         "setting.traced_glow.about": "Reklamy, obrazovky a rozsvícená okna v obraze osvětlují své okolí. Jen se světlem Path Tracing Full na real nebo max a Ray Reconstruction.",
         "setting.traced_glow.label": "Světlo reklam v path tracingu",
+        "setting.traced_glass.about": "S path tracingem v odrazech dostane stejně světlo i to, co zrcadlí okna, výlohy a skla aut. Vypnuto: sklo má odrazy ze hry.",
+        "setting.traced_glass.label": "Path tracing ve skle",
         "setting.traced_light.about": "usual: světlo uložené hrou. real: skutečné povrchy a lampy. max: pomáhají i dřívější snímky, až o 0,5 GB víc.",
         "setting.traced_light.label": "Světlo v Path Tracing Full",
         "setting.traced_water.about": "S path tracingem v odrazech dostane stejně světlo i to, co zrcadlí moře, bazény a kanály. Vypnuto: voda má odrazy ze hry.",

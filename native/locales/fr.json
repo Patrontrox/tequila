@@ -2067,6 +2067,8 @@
         "setting.traced_bounces.label": "Rebonds de lumière en path tracing",
         "setting.traced_glow.about": "Enseignes, écrans et fenêtres éclairées de l'image éclairent leurs alentours. Seulement avec la lumière de Path Tracing Full sur real ou max et Ray Reconstruction.",
         "setting.traced_glow.label": "Lumière des enseignes en path tracing",
+        "setting.traced_glass.about": "Avec le path tracing dans les reflets, ce que reflètent fenêtres, vitrines et vitres de voiture est éclairé de même. Désactivé : le verre garde les reflets du jeu.",
+        "setting.traced_glass.label": "Path tracing dans le verre",
         "setting.traced_light.about": "usual : lumière stockée par le jeu. real : vraies surfaces et lampes. max : les images précédentes aident aussi, jusqu'à 0,5 Go de plus.",
         "setting.traced_light.label": "Lumière du Path Tracing Full",
         "setting.traced_water.about": "Avec le path tracing dans les reflets, ce que reflètent la mer, les piscines et les canaux est éclairé de même. Désactivé : l'eau garde les reflets du jeu.",

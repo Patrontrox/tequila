@@ -2064,6 +2064,8 @@
         "setting.traced_bounces.label": "Light bounces in path tracing",
         "setting.traced_glow.about": "Signs, screens and lit windows in the picture light what is around them. Only with Light in Path Tracing Full on real or max, and Ray Reconstruction.",
         "setting.traced_glow.label": "Light of signs in path tracing",
+        "setting.traced_glass.about": "With path tracing in reflections, what windows, shop fronts and the glass of cars mirror gets its light the same way. Off: glass keeps the game's own reflections.",
+        "setting.traced_glass.label": "Path tracing in glass",
         "setting.traced_light.about": "usual: rays end at the game's stored light. real: they read the real surface and its lamps. max: earlier frames help too, with up to 0.5 GB more.",
         "setting.traced_light.label": "Light in Path Tracing Full",
         "setting.traced_water.about": "With path tracing in reflections, what seas, pools and canals mirror gets its light the same way. Off: water keeps the game's own reflections.",

@@ -400,7 +400,7 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 
 /// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
 /// runs, so those that can change in play do.
-fn native_tests() -> [FileSetting; 19] {
+fn native_tests() -> [FileSetting; 20] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -494,6 +494,13 @@ fn native_tests() -> [FileSetting; 19] {
             "traced_water",
             "Path tracing in water",
             "With Path tracing in reflections on: what the sea, pools and canals mirror gets its light from the sun and every lamp around it as well. Off: water keeps the game's own reflections. Changes at once, also while you play.",
+            SWITCH,
+            "on",
+        ),
+        native(
+            "traced_glass",
+            "Path tracing in glass",
+            "With Path tracing in reflections on: what windows, shop fronts and the glass of cars mirror gets its light from the sun and every lamp around it as well. Off: glass keeps the game's own reflections. Changes at once, also while you play.",
             SWITCH,
             "on",
         ),

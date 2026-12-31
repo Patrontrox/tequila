@@ -2064,6 +2064,8 @@
         "setting.traced_bounces.label": "Path tracing'de ışık sekmeleri",
         "setting.traced_glow.about": "Görüntüdeki tabelalar, ekranlar ve ışıklı pencereler çevrelerini aydınlatır. Yalnızca Path Tracing Full ışığı real veya max iken ve Ray Reconstruction ile.",
         "setting.traced_glow.label": "Path tracing'de tabela ışığı",
+        "setting.traced_glass.about": "Yansımalarda path tracing açıkken pencere, vitrin ve araba camlarının yansıttığı da ışığını böyle alır. Kapalı: cam oyunun yansımalarını korur.",
+        "setting.traced_glass.label": "Camda path tracing",
         "setting.traced_light.about": "usual: oyunun kayıtlı ışığı. real: gerçek yüzeyler ve lambalar. max: önceki kareler de yardım eder, 0,5 GB'a kadar fazla bellek.",
         "setting.traced_light.label": "Path Tracing Full ışığı",
         "setting.traced_water.about": "Yansımalarda path tracing açıkken deniz, havuz ve kanalların yansıttığı da ışığını böyle alır. Kapalı: su oyunun yansımalarını korur.",

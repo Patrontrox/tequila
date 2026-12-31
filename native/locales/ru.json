@@ -2066,6 +2066,8 @@
         "setting.traced_bounces.label": "Отскоки света в трассировке пути",
         "setting.traced_glow.about": "Вывески, экраны и светящиеся окна в кадре освещают всё вокруг. Только если свет в Path Tracing Full — real или max, и с Ray Reconstruction.",
         "setting.traced_glow.label": "Свет вывесок в трассировке пути",
+        "setting.traced_glass.about": "С трассировкой пути в отражениях так же освещается то, что отражают окна, витрины и стёкла машин. Выкл.: у стекла остаются отражения игры.",
+        "setting.traced_glass.label": "Трассировка пути в стекле",
         "setting.traced_light.about": "usual: сохранённый свет игры. real: настоящие поверхности и лампы. max: помогают и прошлые кадры, до 0,5 ГБ больше памяти.",
         "setting.traced_light.label": "Свет в Path Tracing Full",
         "setting.traced_water.about": "С трассировкой пути в отражениях так же освещается то, что отражают море, бассейны и каналы. Выкл.: у воды остаются отражения игры.",

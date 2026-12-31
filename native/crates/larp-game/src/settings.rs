@@ -244,6 +244,7 @@ pub enum Ours {
     /// Reflections of Max Ray Tracing with the light of path tracing (`render::pt::mirror`).
     TracedMirrors,
     TracedWater,
+    TracedGlass,
     /// What the screen shows, in the reflections of Max Ray Tracing: 0 left out, 1 its light, 2 looked at first too (`render::raw_screen`).
     MirrorScreen,
     /// The sun's shadows of leaves as on the PS5 Pro (`render::renewed::leaves`).
@@ -423,7 +424,7 @@ impl Ours {
         match self {
             Self::DolbyVision | Self::SteadyLight => "off",
             Ours::SteadyLeaves | Ours::LeafShadows | Ours::EngineFunctions | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog => "off",
-            Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::TracedGlow | Ours::TracedWater => "on",
+            Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::TracedGlow | Ours::TracedWater | Ours::TracedGlass => "on",
             Ours::TickPacing => "try",
             Ours::TracedBounces => "1",
             Ours::TexturePacing | Ours::TracedLight => "usual",
@@ -2512,6 +2513,15 @@ pub const SETTINGS: &[Setting] = &[
         "Path tracing in water",
         "With path tracing in reflections, what seas, pools and canals mirror gets its light the same way. Off: water keeps the game's own reflections.",
         Ours::TracedWater,
+        SWITCH,
+        When::Now,
+        None,
+    ),
+    ours(
+        "traced_glass",
+        "Path tracing in glass",
+        "With path tracing in reflections, what windows, shop fronts and the glass of cars mirror gets its light the same way. Off: glass keeps the game's own reflections.",
+        Ours::TracedGlass,
         SWITCH,
         When::Now,
         None,

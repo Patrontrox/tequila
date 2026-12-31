@@ -1140,8 +1140,12 @@ fn prepare(
                     }
                     said[0] = rays;
                     said[2] = m.flags();
-                    if m.water.is_some() {
-                        write_srv(device, shown.0, shown.1, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, v.place(first + 22));
+                    let more = m.layer.map(|l| match l {
+                        super::mirror::Layer::Water(_) => shown,
+                        super::mirror::Layer::Glass(panes) => (panes, super::mirror::PANES),
+                    });
+                    if let Some((texture, format)) = more {
+                        write_srv(device, texture, format, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, v.place(first + 22));
                         said[3] = first + 22;
                     }
                 }
@@ -1362,7 +1366,8 @@ pub(super) fn record(
         let more = |ahead: bool| {
             let turned = |t, to| if ahead { (t, Is::Home, to) } else { (t, to, Is::Home) };
             let rays = mirror.map(|(m, _)| turned(m.rays, Is::Read));
-            let all: Vec<_> = rays.into_iter().chain(mirror.and_then(|(m, _)| m.distance).map(|d| turned(d, Is::Written))).collect();
+            let panes = mirror.and_then(|(m, _)| match m.layer { Some(super::mirror::Layer::Glass(t)) => Some(turned(t, Is::Read)), _ => None });
+            let all: Vec<_> = rays.into_iter().chain(panes).chain(mirror.and_then(|(m, _)| m.distance).map(|d| turned(d, Is::Written))).collect();
             if !all.is_empty() {
                 turn_all(list, opt, &all);
             }

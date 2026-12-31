@@ -2011,7 +2011,7 @@ with neon and wet ground, a room lit through a window, and a shaded side street 
 | C | on | full | usual | off | sun shadows and contact; light should look nearly as in B |
 | D | on | full | real | off | the real bounce, and signs (`traced_glow` on and off) |
 | E | on | full | max | off | whether earlier frames calm it, and what stays behind when something moves |
-| D2 | on | full | real | on | as D, at the sea, a pool and a canal, with `traced_water` on and off |
+| D2 | on | full | real | on | as D, at the sea, a pool and a canal, with `traced_water` on and off; at shop fronts and cars with `traced_glass` on and off |
 | D3 | on | full | real | off | as D, with `traced_bounces` 1, 2 and 3: rooms and roofed streets |
 | F | on | full | max | on | reflections |
 
@@ -2041,7 +2041,7 @@ memory, unless Max Ray Tracing keeps it anyway. The detailed log says how many r
 Checked on a software card alone: a sign beside a wall lights it, twice as bright gives twice the light, and paint, no picture, or a camera that did not see it
 give none. Nobody has seen it in the game.
 
-### What water mirrors, and glass
+### What water and glass mirror
 
 `traced_water` (page Tests, on) counts with `traced_mirrors` and Max Ray Tracing. The pass that lays water over the picture has samples and whose they are,
 but no surface: that of the water is what its prepass left, which `rr_reflections.rs` keeps for Ray Reconstruction (`rr_water`), and now for this as well.
@@ -2049,8 +2049,10 @@ The same program as for solid things (`pt_mirror`) then follows each ray that wa
 where water is, so each texel says which of four prepasses wrote it, and one of another frame is not used. If the surface was not kept, or nothing was traced for the
 picture, the game's own samples stay; the log says which, as the number of such pictures doubles. What Ray Reconstruction is told does not change.
 
-Glass stays the game's. Its layer (`0x1069ceb574bc92ca`) has samples and owners alone, and no pass is known that leaves the direction and the depth of the pane: without
-them there is no ray to follow. To go on, a frame capture on a real card with a shop window or a car's glass in sight is needed, that shows which pass writes them.
+`traced_glass` (on) does the same for windows, shop fronts and the glass of cars. The pass that lays glass over the picture (`0x1069ceb574bc92ca`) can read the
+layer its rays began at, entry 117 of the table every program has: two words a pixel, how the pane faces in three bytes with how rough it is in five bits above
+them, and its depth. Only a pane in front of what the picture shows counts. The place and the meaning of the words are from Shiraz's and Darner's guides for Ray
+Reconstruction (GPL-3.0-or-later); the program is ours.
 
 Checked on a software card alone, with a surface made for the test. That the game's prepass runs ahead of the layer in the same frame is known from its use for
 Ray Reconstruction; the whole of it has not been seen in the game.

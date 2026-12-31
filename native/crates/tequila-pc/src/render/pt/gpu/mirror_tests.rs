@@ -93,6 +93,8 @@ struct Case {
     split: bool,
     /// The surface is that of water, and this says which turn its prepass had; the other is asked for.
     water: Option<u32>,
+    /// The surface is a pane of glass at that depth; the picture shows something at 0.5 behind or before it.
+    glass: Option<f32>,
     /// Red as it is to be, or the very sample.
     light: Option<(f32, f32)>,
 }
@@ -163,7 +165,7 @@ fn a_mirror_shows_a_wall_by_the_light_around_it() {
 
     const LIT: u32 = 5;
     let pi = std::f32::consts::PI;
-    let base = Case { name: "", sample: -2, word: LIT, half: false, sun: 0., lamp: 0., split: false, water: None, light: None };
+    let base = Case { name: "", sample: -2, word: LIT, half: false, sun: 0., lamp: 0., split: false, water: None, glass: None, light: None };
     let cases = [
         // Half the light of the sun comes back from grey, and some more as it is not quite dull. Halved, as samples are.
         Case { name: "sun", sun: pi, light: Some((0.2, 0.36)), ..base },
@@ -175,6 +177,9 @@ fn a_mirror_shows_a_wall_by_the_light_around_it() {
         Case { name: "a ray of the picture's", sun: pi, word: 0x2000_0000, ..base },
         Case { name: "water", sun: pi, water: Some(2), light: Some((0.2, 0.36)), ..base },
         Case { name: "water of a frame before", sun: pi, water: Some(1), ..base },
+        Case { name: "glass", sun: pi, glass: Some(0.5), light: Some((0.2, 0.36)), ..base },
+        Case { name: "glass behind a wall", sun: pi, glass: Some(0.4), ..base },
+        Case { name: "no glass", sun: pi, glass: Some(0.), ..base },
         Case { name: "left of the line", sun: pi, split: true, light: Some((0.2, 0.36)), ..base },
     ];
     for case in cases {
@@ -182,11 +187,18 @@ fn a_mirror_shows_a_wall_by_the_light_around_it() {
         // (Water has how rough it is in six bits, here 1/63, and the turn above.)
         let wet = make(DXGI_FORMAT_R8G8B8A8_UNORM, SIZE, &[255, 255, 255, (case.water.unwrap_or(0) << 6) as u8 | 1]);
         let facing = if case.water.is_some() { &wet } else { &facing };
+        // (As smooth, and it faces the eye too. With the picture's own surface a pane would do nothing: that is what faces away.)
+        let panes = case.glass.map(|depth| make(crate::render::pt::mirror::PANES, SIZE, &[[0xffu8, 0xff, 0xff, 0], depth.to_le_bytes()].concat()));
+        let away = make(DXGI_FORMAT_R8G8B8A8_UNORM, SIZE, &[255, 247, 127, 0]);
+        let facing = if panes.is_some() { &away } else { facing };
         let rays = make(DXGI_FORMAT_R32_UINT, if case.half { [16, 16] } else { SIZE }, &case.word.to_le_bytes());
         let far = make(DXGI_FORMAT_R16G16_FLOAT, SIZE, &[0; 4]);
         write_srv(device, &rays, DXGI_FORMAT_R32_UINT, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, cpu(RAYS));
         write_uav(device, &far, DXGI_FORMAT_R16G16_FLOAT, cpu(DISTANCE));
         write_srv(device, &depth, DXGI_FORMAT_R32_FLOAT, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, cpu(SHOWN));
+        if let Some(panes) = &panes {
+            write_srv(device, panes, crate::render::pt::mirror::PANES, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, cpu(SHOWN));
+        }
         // Between the mirror and the wall, half a metre off the wall.
         let lamp = PcLightRecord { pos_radius: [0., 0., -0.5, 20.], rgb_intensity: [1., 1., 1., case.lamp], ..Default::default() };
         let lamps = Mapped::new(device, 256).unwrap();
@@ -228,7 +240,7 @@ fn a_mirror_shows_a_wall_by_the_light_around_it() {
             near_radius: 250.,
             far_overlap_scale: 0.92195445,
             probe_mode: RAYS,
-            pad: [DISTANCE, 1 | u32::from(case.half) << 1 | case.water.map_or(0, |_| 4 | 2 << 8), if case.water.is_some() { SHOWN } else { 0 }],
+            pad: [DISTANCE, 1 | u32::from(case.half) << 1 | case.water.map_or(0, |_| 4 | 2 << 8) | u32::from(case.glass.is_some()) << 3, if case.water.is_some() || case.glass.is_some() { SHOWN } else { 0 }],
             scene_flags: flags,
             supported_bins: scene::supported_bins_standard(),
             ..Default::default()
@@ -244,7 +256,7 @@ fn a_mirror_shows_a_wall_by_the_light_around_it() {
         };
         gpu.run(|list| {
             unsafe { list.SetDescriptorHeaps(&[Some(heap.clone())]) };
-            let read = [&depth, facing, &samples, &rays, &picture];
+            let read: Vec<_> = [&depth, facing, &samples, &rays, &picture].into_iter().chain(&panes).collect();
             read.iter().for_each(|t| turn(list, t, Is::Home, Is::Read));
             [&target, &far].iter().for_each(|t| turn(list, t, Is::Home, Is::Written));
             prepared.encode(list, &slot, scene, [0, 1, 2, 3].map(card));
@@ -286,7 +298,7 @@ fn a_mirror_shows_a_wall_by_the_light_around_it() {
         if case.split {
             assert!((0..PIXELS).filter(|i| i % 32 < 14).all(|i| light[i] == stock), "{}: the engine's", case.name);
         }
-        let traced = case.word == LIT && case.water != Some(1);
+        let traced = case.word == LIT && case.water != Some(1) && case.glass.is_none_or(|d| d >= 0.5);
         assert_eq!(counts[6] != 0, traced, "{}: rays", case.name);
         assert_eq!(counts[0] + counts[1] + counts[2], counts[6], "{}: each ray met something, the sky or what cannot be read", case.name);
         assert!(counts[8] + counts[3] + counts[9] <= counts[0], "{}", case.name);

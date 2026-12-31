@@ -2063,6 +2063,8 @@
         "setting.traced_bounces.label": "Odbicia światła w path tracingu",
         "setting.traced_glow.about": "Szyldy, ekrany i jasne okna na obrazie oświetlają otoczenie. Tylko ze światłem Path Tracing Full na real lub max i Ray Reconstruction.",
         "setting.traced_glow.label": "Światło szyldów w path tracingu",
+        "setting.traced_glass.about": "Z path tracingiem w odbiciach także to, co odbijają okna, witryny i szyby aut, dostaje tak światło. Wyłączone: szkło ma odbicia z gry.",
+        "setting.traced_glass.label": "Path tracing w szkle",
         "setting.traced_light.about": "usual: światło zapisane przez grę. real: prawdziwe powierzchnie i lampy. max: pomagają też wcześniejsze klatki, do 0,5 GB więcej.",
         "setting.traced_light.label": "Światło w Path Tracing Full",
         "setting.traced_water.about": "Z path tracingiem w odbiciach także to, co odbija morze, baseny i kanały, dostaje tak światło. Wyłączone: woda ma odbicia z gry.",

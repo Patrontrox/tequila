@@ -2063,6 +2063,8 @@
         "setting.traced_bounces.label": "Số lần ánh sáng dội trong path tracing",
         "setting.traced_glow.about": "Biển hiệu, màn hình và cửa sổ sáng trong hình chiếu sáng xung quanh. Chỉ khi ánh sáng Path Tracing Full là real hoặc max, và có Ray Reconstruction.",
         "setting.traced_glow.label": "Ánh sáng biển hiệu trong path tracing",
+        "setting.traced_glass.about": "Khi bật path tracing trong phản chiếu, những gì cửa sổ, tủ kính và kính xe phản chiếu cũng nhận ánh sáng như vậy. Tắt: kính giữ phản chiếu của trò chơi.",
+        "setting.traced_glass.label": "Path tracing trong kính",
         "setting.traced_light.about": "usual: ánh sáng game lưu sẵn. real: bề mặt và đèn thật. max: các khung hình trước cũng góp phần, thêm tối đa 0,5 GB.",
         "setting.traced_light.label": "Ánh sáng của Path Tracing Full",
         "setting.traced_water.about": "Khi bật path tracing trong phản chiếu, những gì biển, hồ bơi và kênh phản chiếu cũng nhận ánh sáng như vậy. Tắt: nước giữ phản chiếu của trò chơi.",
