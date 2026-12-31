@@ -43,9 +43,9 @@ struct Run {
 
 static RUN: Mutex<Option<Run>> = Mutex::new(None);
 
-/// Somebody wants it. (Heard in the next frame, and forgotten while memory is being given back already.)
-pub(crate) fn ask() {
-    ASKED.store(true, Relaxed);
+/// Somebody wants it: heard in the next frame. Says no, and forgets it, while memory is being given back already.
+pub(crate) fn ask() -> bool {
+    !tight() && !ASKED.swap(true, Relaxed)
 }
 
 /// Whether the renderer is to behave as on a full card.
@@ -160,5 +160,16 @@ mod tests {
     fn a_second_press_is_not_kept_for_later() {
         let after = |s| begins(Some(Duration::from_secs(s)));
         assert!(begins(None) && !after(0) && !after(9) && after(10) && after(100));
+    }
+
+    #[test]
+    fn who_asks_hears_whether_it_runs_already() {
+        assert!(ask() && !ask(), "the second before the next frame");
+        ASKED.store(false, Relaxed);
+        TIGHT.store(true, Relaxed);
+        assert!(!ask() && !ASKED.load(Relaxed), "while memory is given back");
+        TIGHT.store(false, Relaxed);
+        assert!(ask());
+        ASKED.store(false, Relaxed);
     }
 }

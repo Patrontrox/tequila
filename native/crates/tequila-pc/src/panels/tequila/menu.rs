@@ -843,8 +843,8 @@ impl Menu {
             return;
         }
         if flush_row(self.page, list.len()) == Some(at) && act & CONFIRM != 0 {
-            render::flush::ask();
-            self.note = Some("Freeing VRAM: takes about ten seconds".into());
+            let begins = render::flush::ask();
+            self.note = Some(if begins { "Freeing VRAM: takes about ten seconds" } else { "Already freeing VRAM: wait a few seconds" }.into());
             return;
         }
         if self.page == INTERFACE_PAGE && at == list.len() {
@@ -1143,7 +1143,7 @@ impl Menu {
                 continue;
             }
             if flush_row(self.page, list.len()) == Some(top + slot) {
-                let spans = vec![span(LABEL_AT, "Free VRAM now", if selected { Tone::Heading } else { Tone::Text }), span(VALUE_AT, "Reload the scene", Tone::Later)];
+                let spans = vec![span(LABEL_AT, "Free VRAM now", if selected { Tone::Heading } else { Tone::Text }), span(VALUE_AT, "Press A or Enter", Tone::Later)];
                 rows.push(row(if selected { Band::Selected } else { Band::Plain }, spans));
                 continue;
             }
