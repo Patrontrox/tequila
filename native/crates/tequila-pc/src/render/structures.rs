@@ -922,7 +922,7 @@ impl Recorder {
         }
     }
 
-    /// The structure an entry of a table names. One that was never built is one with nothing in it.
+    /// The structure an entry of a table names. One that was never built, or is none of instances, is one with nothing in it.
     ///
     /// # Safety
     /// As [`Recorder::begin`].
@@ -933,7 +933,7 @@ impl Recorder {
         // SAFETY: the caller's.
         let Some(at) = (unsafe { self.structure_named(n, i, entry) }) else { return r.rays.nothing };
         // Nerr / beef-71 0950df6 (GPL-3.0-or-later). Classify a single snapshot, preserving Tequila's diagnostics.
-        match r.rays.at(at) {
+        match r.rays.traceable(at) {
             Some((_, Some(_))) => return at,
             Some(_) if r.rays.on() => {
                 r.rays.counts.early.fetch_add(1, Relaxed);
