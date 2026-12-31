@@ -15,6 +15,15 @@ const GROUP: u32 = 8;
 /// Where in the pixel a window is asked, as parts of it.
 const PLACES: [[f32; 2]; 4] = [[-0.125, -0.375], [0.375, -0.125], [0.125, 0.375], [-0.375, 0.125]];
 
+/// How many pixels a raindrop is wide at the least, and how many times wider than it is it may be made for that.
+const DROP_PIXELS: f32 = 1.5;
+const DROP_WIDER: f32 = 16.0;
+/// A drop is made wider in full from this many times as long as it is wide, and not at all below half of that.
+const DROP_LONG: f32 = 4.0;
+
+/// The bits of a particle's number that are its own. A particle has 68 bytes, so there are never as many as these can count.
+const NUMBER_BITS: u32 = 24;
+
 /// Where the next line goes: before line `at` of a block's body.
 #[derive(Clone, Copy)]
 struct Here {
@@ -46,6 +55,14 @@ impl Module {
 
     pub(crate) fn holes_rule(&mut self) -> Result<(), Why> {
         self.checked(Self::every_ray_looks)
+    }
+
+    pub(crate) fn rain_width_rule(&mut self) -> Result<(), Why> {
+        self.checked(Self::drops_a_pixel_wide)
+    }
+
+    pub(crate) fn rain_fade_rule(&mut self) -> Result<(), Why> {
+        self.checked(Self::drops_fade)
     }
 
     /// A rule, taken back if the program does not check out behind it. Some forms of the largest programs do not check out before it either (a phi names
@@ -118,6 +135,329 @@ impl Module {
         }
         if let V::Inst(few) = few {
             self.insts[few as usize].op = Op::Bin(Bin::And, said, low);
+        }
+        Ok(())
+    }
+
+    /// No raindrop is drawn thinner than [`DROP_PIXELS`]. One that would be is made that wide about its own middle, and how much of its opacity it
+    /// has to lose for that goes in the high byte of its number, which its picture's programs take out again ([`Self::drops_fade`]).
+    ///
+    /// A drop is a flat card, and one thinner than a pixel is met by a pixel's middle here and there only: a broken line of hard dots.
+    /// It grows across only, and only if it is long ([`DROP_LONG`]): the same programs draw the splashes, which lie flat on the road and look thin
+    /// from where one stands. Made wider they stood up from it.
+    fn drops_a_pixel_wide(&mut self) -> Result<(), Why> {
+        let mut place = [None; 4];
+        let mut number = None;
+        for b in &self.blocks {
+            for &line in &b.body {
+                let Some((5, args)) = self.dx_call(V::Inst(line)) else { continue };
+                let (signature, column, value) = (self.int_value(args[1]), self.int_value(args[3]), args[4]);
+                let slot = match (signature, column) {
+                    (Some(0), Some(n @ 0..=3)) => &mut place[n as usize],
+                    _ if !self.is_float(value) => &mut number,
+                    _ => continue,
+                };
+                if slot.replace((line, value)).is_some() {
+                    return Err("an output is written twice");
+                }
+            }
+        }
+        let [Some(x), Some(y), Some(z), Some(w)] = place else { return Err("no position") };
+        let (number_line, number) = number.ok_or("no number of a drop")?;
+        let outs = [x, y, z, w];
+        let ends = outs.map(|o| self.ends_of(o.1));
+
+        let mut new: [Vec<(V, V)>; 4] = Default::default();
+        let mut lost = Vec::new();
+        for &depth in &ends[3] {
+            let Some((block, _)) = self.place_of(depth) else { continue };
+            let mut corner = [depth; 4];
+            for (n, ends) in ends.iter().enumerate() {
+                let mut here = ends.iter().filter(|v| self.place_of(**v).is_some_and(|p| p.0 == block));
+                corner[n] = *here.next().ok_or("a corner in parts")?;
+                if here.next().is_some() {
+                    return Err("more than one corner in one place");
+                }
+            }
+            let sides = self.sides_of(&corner)?;
+            let (made, loss) = self.wide_corner(block, corner, sides)?;
+            for n in 0..4 {
+                new[n].push((corner[n], made[n]));
+            }
+            lost.push((depth, loss));
+        }
+        if lost.is_empty() {
+            return Err("no drop");
+        }
+        let i32t = self.int(32);
+        for (n, (line, value)) in outs.into_iter().enumerate() {
+            let value = self.along_the_ways(value, &new[n], None);
+            if let Op::Call(_, args) = &mut self.insts[line as usize].op {
+                args[4] = value;
+            }
+        }
+        let none = self.i32(0);
+        let loss = self.along_the_ways(w.1, &lost, Some((i32t, none)));
+        let mut here = self.before(number_line)?;
+        let both = self.put(&mut here, i32t, Op::Bin(Bin::Add, number, loss));
+        if let Op::Call(_, args) = &mut self.insts[number_line as usize].op {
+            args[4] = both;
+        }
+        Ok(())
+    }
+
+    /// The two products of a corner with a side of its card that a position is made of.
+    fn sides_of(&self, corner: &[V; 4]) -> Result<[(V, V, V); 2], Why> {
+        let (mut open, mut seen, mut sides) = (corner.to_vec(), std::collections::HashSet::new(), Vec::new());
+        let mut guards = std::collections::HashMap::new();
+        while let Some(v) = open.pop() {
+            if !matches!(v, V::Inst(_)) || !seen.insert(v) {
+                continue;
+            }
+            if let Some([a, b]) = self.product(v) {
+                let greater = |v: V| matches!(self.dx_call(v), Some((35, _)));
+                // (For some cards the greater of two is chosen apart where both are nought.)
+                let is_corner = |v: V| greater(v) || matches!(self.made_by(v), Some(&Op::Select(_, a, b)) if greater(a) || greater(b));
+                match (is_corner(a), is_corner(b)) {
+                    (true, false) => sides.push((v, a, b)),
+                    (false, true) => sides.push((v, b, a)),
+                    _ => {}
+                }
+            }
+            // Nought times anything is nought: a product behind that choice is the choice.
+            if let Some(&Op::Select(_, none, product)) = self.made_by(v)
+                && self.f32_value(none) == Some(0.0)
+            {
+                guards.insert(product, v);
+            }
+            match self.made_by(v) {
+                Some(Op::Phi(_)) | None => {}
+                Some(op) => for_each_operand(op, |v| open.push(v)),
+            }
+        }
+        for side in &mut sides {
+            side.0 = guards.get(&side.0).copied().unwrap_or(side.0);
+        }
+        sides.sort();
+        sides.try_into().map_err(|_| "not a card with two sides")
+    }
+
+    /// A corner of a drop's card that is wide enough, and what its number has to say for it.
+    fn wide_corner(&mut self, block: usize, corner: [V; 4], sides: [(V, V, V); 2]) -> Result<([V; 4], V), Why> {
+        let at = corner.iter().filter_map(|v| self.place_of(*v)).map(|p| p.1).max().ok_or("a corner without a place")?;
+        let mut here = Here { block, at };
+        let view = self.view_size(here).ok_or("no size of the picture")?;
+        let (f32t, i32t, i1) = (self.float(), self.int(32), self.int(1));
+        let [zero, one, half, few, most, wanted, near, full, tiny, short, less] =
+            [0.0, 1.0, 0.5, 1e-4, DROP_WIDER, DROP_PIXELS, 0.05, 255.0, 1e-6, 2.0 / DROP_LONG, -1.0].map(|k: f32| self.f32(k.to_bits()));
+
+        // The card's middle, and how far a metre of each side goes from there. All of it is straight, so three corners say it.
+        let mut with = |m: &mut Self, given: [V; 2]| -> Result<[V; 4], Why> {
+            let mut known: std::collections::HashMap<V, V> = sides.iter().map(|s| s.0).zip(given).collect();
+            let mut out = corner;
+            for v in &mut out {
+                *v = m.made_with(&mut here, *v, &mut known, 0)?;
+            }
+            Ok(out)
+        };
+        let middle = with(self, [zero, zero])?;
+        let ends = [with(self, [one, zero])?, with(self, [zero, one])?];
+
+        let seen = self.put(&mut here, i1, Op::Cmp(pred::OGT, middle[3], near));
+        let depth = self.dx(&mut here, "binary.f32", 35, &[middle[3], near]);
+        let over = self.put(&mut here, f32t, Op::Bin(Bin::SDiv, one, depth));
+        let on_screen = [0, 1].map(|n| self.put(&mut here, f32t, Op::Bin(Bin::Mul, middle[n], over)));
+        let to_pixels = view.map(|size| {
+            let of = self.put(&mut here, f32t, Op::Bin(Bin::Mul, size, half));
+            self.put(&mut here, f32t, Op::Bin(Bin::Mul, of, over))
+        });
+        let mut made = corner;
+        let mut kept = one;
+        let sizes = sides.map(|s| self.dx(&mut here, "unary.f32", 6, &[s.2]));
+        for (n, (side, end)) in sides.into_iter().zip(ends).enumerate() {
+            // How long it is for its width, in metres: 0 for a splash or the drop's own length, 1 for the width of a drop.
+            let own = self.dx(&mut here, "binary.f32", 35, &[sizes[n], tiny]);
+            let long = self.put(&mut here, f32t, Op::Bin(Bin::SDiv, sizes[1 - n], own));
+            let long = self.dx(&mut here, "tertiary.f32", 46, &[long, short, less]);
+            let long = self.dx(&mut here, "unary.f32", 7, &[long]);
+            let goes = [0, 1, 2, 3].map(|n| self.put(&mut here, f32t, Op::Bin(Bin::Sub, end[n], middle[n])));
+            // In pixels: what it goes across the picture, less what the picture shrinks by meanwhile.
+            let [across, down] = [0, 1].map(|n| {
+                let shrinks = self.put(&mut here, f32t, Op::Bin(Bin::Mul, on_screen[n], goes[3]));
+                let moves = self.put(&mut here, f32t, Op::Bin(Bin::Sub, goes[n], shrinks));
+                let pixels = self.put(&mut here, f32t, Op::Bin(Bin::Mul, moves, to_pixels[n]));
+                self.put(&mut here, f32t, Op::Bin(Bin::Mul, pixels, side.2))
+            });
+            let square = self.put(&mut here, f32t, Op::Bin(Bin::Mul, down, down));
+            let square = self.dx(&mut here, "tertiary.f32", 46, &[across, across, square]);
+            let pixels = self.dx(&mut here, "unary.f32", 24, &[square]);
+            let pixels = self.dx(&mut here, "binary.f32", 35, &[pixels, few]);
+            let wider = self.put(&mut here, f32t, Op::Bin(Bin::SDiv, wanted, pixels));
+            let wider = self.dx(&mut here, "binary.f32", 35, &[wider, one]);
+            let wider = self.dx(&mut here, "binary.f32", 36, &[wider, most]);
+            let wider = self.put(&mut here, f32t, Op::Select(seen, wider, one));
+            let more = self.put(&mut here, f32t, Op::Bin(Bin::Sub, wider, one));
+            let more = self.put(&mut here, f32t, Op::Bin(Bin::Mul, more, long));
+            let wider = self.put(&mut here, f32t, Op::Bin(Bin::Add, more, one));
+            let more = self.put(&mut here, f32t, Op::Bin(Bin::Mul, more, side.0));
+            for n in 0..4 {
+                made[n] = self.dx(&mut here, "tertiary.f32", 46, &[more, goes[n], made[n]]);
+            }
+            kept = self.put(&mut here, f32t, Op::Bin(Bin::SDiv, kept, wider));
+        }
+        let lost = self.put(&mut here, f32t, Op::Bin(Bin::Sub, one, kept));
+        let lost = self.dx(&mut here, "tertiary.f32", 46, &[lost, full, half]);
+        let lost = self.put(&mut here, i32t, Op::Cast(Cast::FpToUi, lost));
+        let high = self.i32(NUMBER_BITS);
+        Ok((made, self.put(&mut here, i32t, Op::Bin(Bin::Shl, lost, high))))
+    }
+
+    /// The width and height of the picture that are read by `here`: words 68 and 72 of the view.
+    fn view_size(&self, here: Here) -> Option<[V; 2]> {
+        let body = &self.blocks[here.block].body[..here.at];
+        let is_size = |v: V| {
+            let (139, args) = self.dx_call(v)? else { return None };
+            let Op::Bin(Bin::Add, a, b) = self.made_by(args[2])? else { return None };
+            [a, b].into_iter().any(|v| self.int_value(*v) == Some(68)).then_some(())
+        };
+        [0, 1].map(|n| {
+            body.iter().map(|i| V::Inst(*i)).find(|v| matches!(self.made_by(*v), Some(&Op::Extract(read, part)) if part == n && is_size(read).is_some()))
+        })
+        .into_iter()
+        .collect::<Option<Vec<_>>>()?
+        .try_into()
+        .ok()
+    }
+
+    /// The value `v` would have if those in `known` were what is said there. What does not hang on them stays the line it is.
+    fn made_with(&mut self, here: &mut Here, v: V, known: &mut std::collections::HashMap<V, V>, deep: u32) -> Result<V, Why> {
+        if let Some(v) = known.get(&v) {
+            return Ok(*v);
+        }
+        let V::Inst(i) = v else { return Ok(v) };
+        let mut again = self.insts[i as usize].clone();
+        let pure = match &again.op {
+            Op::Bin(..) | Op::Cast(..) | Op::Cmp(..) | Op::Select(..) | Op::Extract(..) => true,
+            Op::Call(f, _) => self.funcs[*f as usize].attr == Some(Attr::ReadNone),
+            _ => false,
+        };
+        if deep > 60 {
+            return Err("a corner that is too long");
+        }
+        // A read or a choice between ways: from before the sides, for a side stands in none of them.
+        if !pure {
+            known.insert(v, v);
+            return Ok(v);
+        }
+        let mut reads = Vec::new();
+        for_each_operand(&again.op, |v| reads.push(v));
+        let mut other = Vec::new();
+        for v in &reads {
+            other.push(self.made_with(here, *v, known, deep + 1)?);
+        }
+        let new = if other == reads {
+            v
+        } else {
+            let mut next = other.into_iter();
+            map_operands(&mut again.op, |v| *v = next.next().unwrap_or(*v));
+            self.put(here, again.ty, again.op)
+        };
+        known.insert(v, new);
+        Ok(new)
+    }
+
+    /// The values `v` can be, over the ways that lead to it.
+    fn ends_of(&self, v: V) -> Vec<V> {
+        let (mut open, mut seen, mut ends) = (vec![v], std::collections::HashSet::new(), Vec::new());
+        while let Some(v) = open.pop() {
+            if !seen.insert(v) {
+                continue;
+            }
+            match self.made_by(v) {
+                Some(Op::Phi(ways)) => open.extend(ways.iter().map(|w| w.0)),
+                Some(&Op::Select(_, a, b)) if self.f32_value(b).is_some() => open.push(a),
+                Some(_) => ends.push(v),
+                None => {}
+            }
+        }
+        ends
+    }
+
+    /// `v` with other values at the ends of its ways: those in `new`, and at all others what they are, or `or` where a type and a value are given.
+    fn along_the_ways(&mut self, v: V, new: &[(V, V)], or: Option<(Ty, V)>) -> V {
+        let mut made: std::collections::HashMap<V, V> = new.iter().copied().collect();
+        let mut open = vec![v];
+        let mut phis = Vec::new();
+        while let Some(v) = open.pop() {
+            if made.contains_key(&v) {
+                continue;
+            }
+            if let Some(&Op::Select(seen, there, away)) = self.made_by(v)
+                && self.f32_value(away).is_some()
+            {
+                let there = self.along_the_ways(there, new, or);
+                let away = or.map_or(away, |o| o.1);
+                let ty = or.map_or(self.type_of(v), |o| o.0);
+                let chosen = match self.behind(v) {
+                    Ok(mut here) => self.put(&mut here, ty, Op::Select(seen, there, away)),
+                    Err(_) => v,
+                };
+                made.insert(v, chosen);
+                continue;
+            }
+            let Some(Op::Phi(ways)) = self.made_by(v).cloned() else {
+                made.insert(v, or.map_or(v, |o| o.1));
+                continue;
+            };
+            let block = self.place_of(v).map_or(0, |p| p.0);
+            let ty = or.map_or(self.type_of(v), |o| o.0);
+            let phi = self.phi(block, ty);
+            made.insert(v, phi);
+            open.extend(ways.iter().map(|w| w.0));
+            phis.push((phi, ways));
+        }
+        for (phi, ways) in phis {
+            if let V::Inst(i) = phi {
+                self.insts[i as usize].op = Op::Phi(ways.into_iter().map(|(v, from)| (made[&v], from)).collect());
+            }
+        }
+        made[&v]
+    }
+
+    /// A drop's picture loses as much of its opacity as the high byte of its number says ([`Self::drops_a_pixel_wide`]).
+    fn drops_fade(&mut self) -> Result<(), Why> {
+        let i32t = self.int(32);
+        let number = self
+            .only(|m, v| matches!(m.dx_call(v), Some((4, _)) if m.type_of(v) == i32t).then_some(v))?
+            .ok_or("no number of a drop")?;
+        let opacity = self
+            .only(|m, v| match m.made_by(v)? {
+                &Op::Cmp(pred::OGE, nought, opacity) if m.f32_value(nought) == Some(0.0) => Some(opacity),
+                _ => None,
+            })?
+            .ok_or("nothing asks whether a drop is seen")?;
+        let readers: Vec<u32> = self.blocks.iter().flat_map(|b| b.phis.iter().chain(&b.body)).copied().collect();
+        let f32t = self.float();
+
+        let mut here = self.behind(number)?;
+        let (low, high) = (self.i32((1 << NUMBER_BITS) - 1), self.i32(NUMBER_BITS));
+        let (share, one) = (self.f32((-1.0f32 / 255.0).to_bits()), self.f32(1f32.to_bits()));
+        let own = self.put(&mut here, i32t, Op::Bin(Bin::And, number, low));
+        let lost = self.put(&mut here, i32t, Op::Bin(Bin::LShr, number, high));
+        let lost = self.put(&mut here, f32t, Op::Cast(Cast::UiToFp, lost));
+        let kept = self.dx(&mut here, "tertiary.f32", 46, &[lost, share, one]);
+        let mut here = self.behind(opacity)?;
+        let tree = self.dominator_tree();
+        let kept = self.bring(&mut here, kept, &tree, 0)?;
+        let faded = self.put(&mut here, f32t, Op::Bin(Bin::Mul, opacity, kept));
+        for i in readers {
+            map_operands(&mut self.insts[i as usize].op, |v| {
+                if *v == number {
+                    *v = own;
+                } else if *v == opacity {
+                    *v = faded;
+                }
+            });
         }
         Ok(())
     }
@@ -609,6 +949,8 @@ mod tests {
             Op::Bin(Bin::Or, a, b) => (of(*a) != 0.0 || of(*b) != 0.0).into(),
             Op::Bin(Bin::Xor, a, b) => ((of(*a) != 0.0) != (of(*b) != 0.0)).into(),
             Op::Bin(Bin::And, a, b) => (of(*a) as i64 & of(*b) as i64) as f64,
+            Op::Bin(Bin::Shl, a, b) => f64::from((of(*a) as u32) << of(*b) as u32),
+            Op::Bin(Bin::LShr, a, b) => f64::from(of(*a) as u32 >> of(*b) as u32),
             Op::Cast(Cast::UiToFp, a) => short(of(*a)),
             Op::Cast(Cast::ZExt, a) => of(*a),
             Op::Cast(Cast::FpToUi, a) => of(*a).trunc(),
@@ -629,9 +971,13 @@ mod tests {
             Op::Call(..) => {
                 let (code, args) = m.dx_call(v).unwrap();
                 match code {
+                    6 => of(args[1]).abs(),
                     7 => of(args[1]).clamp(0.0, 1.0),
                     28 => of(args[1]).ceil(),
                     52 => f64::from((of(args[3]) as u32 >> of(args[2]) as u32) & ((1 << of(args[1]) as u32) - 1)),
+                    24 => short(of(args[1]).sqrt()),
+                    35 => of(args[1]).max(of(args[2])),
+                    36 => of(args[1]).min(of(args[2])),
                     46 => short(of(args[1]) * of(args[2]) + of(args[3])),
                     code => panic!("dx.op {code}"),
                 }
@@ -1034,6 +1380,210 @@ mod tests {
         let mut w = water(false, false);
         let before = w.m.write();
         assert!(w.m.holes_rule().is_err());
+        assert_eq!(w.m.write(), before);
+    }
+
+    /// A drop as the game's program has it: a card of a width and a length before a camera, 1280x720 pixels.
+    struct Drop {
+        m: Module,
+        /// Corner across, corner along, width, length, depth, and the drop's number.
+        ins: [V; 6],
+        view: [V; 2],
+    }
+
+    const LENS: f64 = 1.5;
+
+    fn drop_card() -> Drop {
+        drop_card_as(false)
+    }
+
+    /// The same, or as it is written for cards where nought times anything is nought, and behind a choice whether the drop is seen.
+    fn drop_card_as(guarded: bool) -> Drop {
+        let mut m = Module::default();
+        let (void, i32t, f32t) = (m.void(), m.int(32), m.float());
+        let b = m.new_block();
+        let input = |m: &mut Module, n: u32| {
+            let n = m.i32(n);
+            m.dx_op(b, "loadInput.f32", f32t, 4, &[n])
+        };
+        let [across, along, width, length, depth] = [0, 1, 2, 3, 4].map(|n| input(&mut m, n));
+        let five = m.i32(5);
+        let number = m.dx_op(b, "loadInput.i32", i32t, 4, &[five]);
+        let handle = m.named_struct("dx.types.Handle", vec![i32t]);
+        let h = m.undef(handle);
+        let read = m.named_struct("dx.types.ResRet.f32", vec![f32t, f32t, f32t, f32t, i32t]);
+        let (at, none, mask, four) = (m.i32(68), m.undef(i32t), m.i8(3), m.i32(4));
+        let at = m.bin(b, Bin::Add, at, number);
+        let size = m.dx_op(b, "rawBufferLoad.f32", read, 139, &[h, at, none, mask, four]);
+        let view = [0, 1].map(|n| m.extract(b, size, n));
+        let least = m.f32((-0.5f32).to_bits());
+        let corners = [across, along].map(|v| m.dx_op(b, "binary.f32", f32t, 35, &[v, least]));
+        let corners = if guarded {
+            [0, 1].map(|n| {
+                let is_least = m.cmp(b, pred::OEQ, [across, along][n], least);
+                m.select(b, is_least, least, corners[n])
+            })
+        } else {
+            corners
+        };
+        let [w, l] = [(corners[0], width), (corners[1], length)].map(|(c, s)| product(&mut m, b, c, s, guarded));
+        let lens = m.f32((LENS as f32).to_bits());
+        let middle = m.f32(0.25f32.to_bits());
+        let x = m.dx_op(b, "tertiary.f32", f32t, 46, &[w, lens, middle]);
+        let y = m.dx_op(b, "tertiary.f32", f32t, 46, &[l, lens, middle]);
+        let near = m.f32(0.1f32.to_bits());
+        let near = m.bin(b, Bin::Mul, depth, near);
+        let nought = m.f32(0);
+        let away = m.f32((-1f32).to_bits());
+        let is_there = m.cmp(b, pred::OGT, length, nought);
+        let [x, y] = [x, y].map(|v| if guarded { m.select(b, is_there, v, away) } else { v });
+        for (col, v) in [x, y, near, depth].into_iter().enumerate() {
+            let (zero, col) = (m.i32(0), m.i8(col as _));
+            m.dx_op(b, "storeOutput.f32", void, 5, &[zero, zero, col, v]);
+        }
+        let (six, zero, col) = (m.i32(6), m.i32(0), m.i8(0));
+        m.dx_op(b, "storeOutput.i32", void, 5, &[six, zero, col, number]);
+        m.terminate(b, Term::Ret);
+        Drop { m, ins: [across, along, width, length, depth, number], view }
+    }
+
+    /// Position and number that a corner of a drop comes out with.
+    fn corner(d: &Drop, given: [f64; 6]) -> [f64; 5] {
+        let known = |v: V| {
+            let seen = d.view.iter().position(|i| *i == v).map(|n| [1280.0, 720.0][n]);
+            d.ins.iter().position(|i| *i == v).map(|n| given[n]).or(seen)
+        };
+        let mut out = [0.0; 5];
+        for &i in &d.m.blocks[0].body {
+            if let Some((5, args)) = d.m.dx_call(V::Inst(i)) {
+                let n = if d.m.int_value(args[1]) == Some(6) { 4 } else { d.m.int_value(args[3]).unwrap() as usize };
+                out[n] = worked_out(&d.m, args[4], &known);
+            }
+        }
+        out
+    }
+
+    /// How many pixels wide and long a drop is, where its middle is, and its number's word.
+    fn seen(d: &Drop, width: f64, length: f64, depth: f64) -> ([f64; 2], [f64; 2], u32) {
+        let at = |x, y| corner(d, [x, y, width, length, depth, 1234.0]);
+        let (a, b) = (at(-0.5, -0.5), at(0.5, 0.5));
+        let pixel = |p: [f64; 5]| [p[0] / p[3] * 640.0, p[1] / p[3] * 360.0];
+        let (p, q) = (pixel(a), pixel(b));
+        ([q[0] - p[0], q[1] - p[1]], [(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0], a[4] as u32)
+    }
+
+    #[test]
+    fn a_thin_drop_is_a_pixel_and_a_half_wide_and_fades_by_as_much() {
+        let before = drop_card();
+        let mut after = drop_card();
+        assert_eq!(after.m.rain_width_rule(), Ok(()));
+        for depth in [4.0, 10.0, 25.0] {
+            let (was, middle, _) = seen(&before, 0.004, 0.5, depth);
+            let (is, still, word) = seen(&after, 0.004, 0.5, depth);
+            assert!(was[0] < 1.0 && was[1] > 1.5, "{was:?}");
+            assert!((is[0] - 1.5).abs() < 0.01, "{depth}: {is:?}");
+            assert!((is[1] - was[1]).abs() < 0.01, "its length stays: {is:?} {was:?}");
+            assert!((still[0] - middle[0]).abs() < 0.01 && (still[1] - middle[1]).abs() < 0.01);
+            assert_eq!(word & 0xff_ffff, 1234);
+            let left = 1.0 - f64::from(word >> 24) / 255.0;
+            assert!((left - was[0] / 1.5).abs() < 0.004, "{depth}: {left} {was:?}");
+        }
+    }
+
+    /// What a drop throws up where it lands is about as long as it is wide, and often lies flat on the road: thin only from where one stands.
+    #[test]
+    fn a_splash_stays_as_it_is_and_a_drop_grows_across_only() {
+        let before = drop_card();
+        let mut after = drop_card();
+        after.m.rain_width_rule().unwrap();
+        for (width, length) in [(0.01, 0.01), (0.03, 0.02), (0.01, 0.02), (0.002, 0.003)] {
+            for depth in [3.0, 12.0, 40.0] {
+                let given = [0.5, -0.5, width, length, depth, 7.0];
+                let (a, b) = (corner(&before, given), corner(&after, given));
+                assert!(a.iter().zip(&b).all(|(a, b)| close(*a, *b)), "{given:?}: {a:?} {b:?}");
+            }
+        }
+        for (size, long) in [([0.002, 0.03], 1), ([0.03, 0.002], 0)] {
+            let (was, ..) = seen(&before, size[0], size[1], 40.0);
+            let (is, ..) = seen(&after, size[0], size[1], 40.0);
+            assert!(was[long] < 1.5 && (is[long] - was[long]).abs() < 0.01, "{is:?} {was:?}");
+            assert!((is[1 - long] - 1.5).abs() < 0.01 || is[1 - long] / was[1 - long] > 15.9, "{is:?} {was:?}");
+        }
+    }
+
+    #[test]
+    fn a_drop_is_as_wide_on_every_card() {
+        let (mut plain, mut guarded) = (drop_card(), drop_card_as(true));
+        assert_eq!(plain.m.rain_width_rule(), Ok(()));
+        assert_eq!(guarded.m.rain_width_rule(), Ok(()));
+        // (A corner may be cut back to the drop's middle: there the card stays, and its number says the same.)
+        for given in [[-0.5, 0.5], [0.5, -0.5], [0.0, 0.5], [0.3, 0.0]] {
+            for depth in [0.5, 6.0, 20.0] {
+                let given = [given[0], given[1], 0.004, 0.3, depth, 9.0];
+                let (a, b) = (corner(&plain, given), corner(&guarded, given));
+                assert!(a.iter().zip(&b).all(|(a, b)| close(*a, *b)), "{given:?}: {a:?} {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_drop_that_is_wide_enough_or_behind_the_camera_stays_as_it_is() {
+        let before = drop_card();
+        let mut after = drop_card();
+        after.m.rain_width_rule().unwrap();
+        for given in [[-0.5, 0.5, 0.05, 0.5, 4.0, 7.0], [0.5, -0.5, 0.004, 0.5, 0.1, 7.0], [0.5, 0.5, 0.004, 0.5, -3.0, 7.0], [0.5, 0.5, 0.004, 0.5, 0.0, 7.0]] {
+            let (a, b) = (corner(&before, given), corner(&after, given));
+            assert!(a.iter().zip(&b).all(|(a, b)| close(*a, *b)), "{given:?}: {a:?} {b:?}");
+        }
+    }
+
+    #[test]
+    fn a_drop_of_no_size_stays_away() {
+        let mut after = drop_card();
+        after.m.rain_width_rule().unwrap();
+        let (size, ..) = seen(&after, 0.0, 0.0, 5.0);
+        assert_eq!(size, [0.0, 0.0]);
+    }
+
+    /// A drop's picture: what reads its number, whether it is seen at all, and its opacity.
+    fn drop_picture() -> (Module, [V; 2], [V; 3]) {
+        let mut m = Module::default();
+        let (i32t, f32t) = (m.int(32), m.float());
+        let b = m.new_block();
+        let zero = m.i32(0);
+        let number = m.dx_op(b, "loadInput.i32", i32t, 4, &[zero]);
+        let picture = m.dx_op(b, "loadInput.f32", f32t, 4, &[zero]);
+        let one = m.f32(1f32.to_bits());
+        let opacity = m.bin(b, Bin::Mul, picture, one);
+        let two = m.i32(2);
+        let read = m.bin(b, Bin::Add, number, two);
+        let nought = m.f32(0);
+        let gone = m.cmp(b, pred::OGE, nought, opacity);
+        let out = m.bin(b, Bin::Mul, opacity, one);
+        m.terminate(b, Term::Ret);
+        (m, [number, picture], [read, gone, out])
+    }
+
+    #[test]
+    fn a_drops_picture_fades_by_what_its_number_says() {
+        let (mut m, ins, outs) = drop_picture();
+        assert_eq!(m.rain_fade_rule(), Ok(()));
+        for (lost, opacity) in [(0u32, 0.8), (51, 0.8), (255, 0.8), (51, 0.0)] {
+            let known = |v: V| ins.iter().position(|i| *i == v).map(|n| [f64::from(lost << 24 | 1234), opacity][n]);
+            let [read, gone, out] = outs.map(|v| worked_out(&m, v, &known));
+            let left = opacity * (1.0 - f64::from(lost) / 255.0);
+            assert_eq!(read, 1236.0);
+            assert!((out - left).abs() < 1e-6, "{lost}: {out} {left}");
+            assert_eq!(gone != 0.0, left < 1e-7);
+        }
+    }
+
+    #[test]
+    fn programs_without_drops_are_left_alone_by_the_rain() {
+        let mut w = water(false, false);
+        let before = w.m.write();
+        assert!(w.m.rain_width_rule().is_err());
+        assert!(w.m.rain_fade_rule().is_err());
         assert_eq!(w.m.write(), before);
     }
 }

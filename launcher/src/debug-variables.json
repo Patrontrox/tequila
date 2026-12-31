@@ -1344,6 +1344,7 @@
 {"name": "LARP_RAGE_REFCOUNT_PATCH", "in": "native+classic", "about": "Five hot spots of the engine's own code, each with the same result in fewer cycles. - LARP_CAS_TO_LOCK_ADD (on; also LARP_RAGE_REFCOUNT_PATCH): 44 places add to one counter with a loop that reads it, adds, and tries to store"},
 {"name": "LARP_RAIN_FIX", "in": "native+classic", "about": "(On unless LARP_WEATHER_FIX=0, LARP_RAIN_FIX=0.)", "value": "0"},
 {"name": "LARP_RAIN_RANGE", "in": "native", "about": "What each row does in this build: - Console add-ons owned (LARP_DLC_OWNED): the store answers that the player owns the title's add-ons, for players who own them on their console (darner_hle xstore.rs; default off). - Early depth test (LARP_EARLY_DEPTH): the base's early depth test of the …"},
+{"name": "LARP_RAIN_WIDTH", "in": "native+classic", "about": "Long, falling raindrops are drawn at least a pixel and a half wide, and fainter by as much, so they are soft lines instead of broken dots. 0: as thin as the game has them. Changing it prepares the rain's shaders once more.", "value": "0"},
 {"name": "LARP_RAM_TRIM", "in": "native+classic", "about": "LARP_RAM_TRIM: off unless 1, on, true or yes."},
 {"name": "LARP_RANGE_PATCH", "in": "native+classic", "about": "(LARP_RANGE_PATCH=0, as in Tequila.)", "value": "0"},
 {"name": "LARP_RAW_KEEPS", "in": "native"},

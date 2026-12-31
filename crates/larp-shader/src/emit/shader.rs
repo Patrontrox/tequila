@@ -1301,6 +1301,8 @@ impl Shader {
                 ("water cells", rules.water_cells, super::bitcode::Module::water_rule as fn(&mut super::bitcode::Module) -> Result<(), &'static str>),
                 ("tower windows", rules.steady_windows, super::bitcode::Module::window_rule),
                 ("holes for rays", rules.ray_holes, super::bitcode::Module::holes_rule),
+                ("the width of rain", rules.rain_width, super::bitcode::Module::rain_width_rule),
+                ("the fading of rain", rules.rain_fade, super::bitcode::Module::rain_fade_rule),
             ] {
                 if wanted && let Err(why) = rule(&mut self.m) {
                     eprintln!("RULE {:016x}: {of} left as they were: {why}", super::by_hash::current_hash());

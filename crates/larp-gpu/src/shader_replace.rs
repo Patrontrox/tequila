@@ -841,7 +841,7 @@ pub fn open() -> Result<(), String> {
         }
         let off = larp_shader::emit::switched_off();
         if !off.is_empty() {
-            tracing::info!(programs = off.len(), "LARP_WATER_CELLS=0 or LARP_TOWER_WINDOWS=0: these programs run as the title has them");
+            tracing::info!(programs = off.len(), "LARP_WATER_CELLS=0, LARP_TOWER_WINDOWS=0 or LARP_RAIN_WIDTH=0: these programs run as the title has them");
             skipped.extend(off);
             skipped.sort_unstable();
             skipped.dedup();

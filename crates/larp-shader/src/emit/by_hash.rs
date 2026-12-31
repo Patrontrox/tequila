@@ -902,6 +902,20 @@ const TOWER_WINDOWS: &[u64] = &[
 /// marked surfaces ([`super::bitcode::Module::holes_rule`]). Without a bit that the game never sets (`larp-rays` does) all is as it was.
 const REFLECTED_RAYS: u64 = 0x6d7f_e774_5ab9_c6d8;
 
+/// The two programs that place the corners of a raindrop: none is thinner than a pixel and a half
+/// ([`super::bitcode::Module::rain_width_rule`]). `LARP_RAIN_WIDTH=0` turns it off, for these programs' keys and [`RAIN_PICTURES`]' alone.
+const RAIN_CARDS: [u64; 2] = [0x97cd_f70a_c9cf_5525, 0xc184_0293_b985_a2a6];
+
+/// The three that draw a raindrop's picture: it fades by what it was made wider. They belong to [`RAIN_CARDS`], whose high bits they take out
+/// of the drop's number: never one without the other.
+const RAIN_PICTURES: [u64; 3] = [0x175b_7bea_0cfc_9a9c, 0x6497_4027_a11d_aa59, 0x89e9_ab13_95b5_d1c9];
+
+/// Whether [`RAIN_CARDS`] and [`RAIN_PICTURES`] are on.
+fn rain_width() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| super::lower::env_switch_on("LARP_RAIN_WIDTH"))
+}
+
 /// Whether [`WATER_CELLS`] is on. (Our own programs for two of the three do it as well: they are left out with it.)
 fn water_cells() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -916,7 +930,16 @@ fn tower_windows() -> bool {
 
 /// The programs whose rule a switch has turned off. Ours for them have the same in them, so they stay out as well.
 pub fn switched_off() -> Vec<u64> {
-    without_rules(!water_cells(), !tower_windows())
+    let mut off = without_rules(!water_cells(), !tower_windows());
+    if !rain_width() {
+        off.extend(rain_programs());
+    }
+    off
+}
+
+/// [`RAIN_CARDS`] and [`RAIN_PICTURES`]: always all of them.
+fn rain_programs() -> impl Iterator<Item = u64> {
+    RAIN_CARDS.into_iter().chain(RAIN_PICTURES)
 }
 
 /// [`switched_off`], with the switches given.
@@ -984,6 +1007,10 @@ pub(super) struct Lowering {
     pub water_cells: bool,
     /// [`TOWER_WINDOWS`].
     pub steady_windows: bool,
+    /// [`RAIN_CARDS`].
+    pub rain_width: bool,
+    /// [`RAIN_PICTURES`].
+    pub rain_fade: bool,
     /// [`REFLECTED_RAYS`].
     pub ray_holes: bool,
 }
@@ -1015,6 +1042,8 @@ pub(super) fn lowering_of(h: u64) -> Lowering {
         submerged_volume_columns: h == SUBMERGED_VOLUME_COLUMNS,
         water_cells: WATER_CELLS.contains(&h) && water_cells(),
         steady_windows: TOWER_WINDOWS.contains(&h) && tower_windows(),
+        rain_width: RAIN_CARDS.contains(&h) && rain_width(),
+        rain_fade: RAIN_PICTURES.contains(&h) && rain_width(),
         ray_holes: h == REFLECTED_RAYS,
         cube_array_sample: CUBE_ARRAYS.iter().find(|e| e.0 == h && cube_arrays_on()).map(|e| e.1),
         decal_guarded_reciprocals: DECAL_GUARDED_RECIPROCALS.iter().find(|e| e.0 == h).map_or(&[], |e| e.1),
@@ -1108,6 +1137,8 @@ thread_local! {
             own_walks: false,
             water_cells: false,
             steady_windows: false,
+            rain_width: false,
+            rain_fade: false,
             ray_holes: false,
         }) };
 }
@@ -1752,6 +1783,7 @@ fn rules_for_tune(c: &Container, h: u64, tune: Option<tune_table::ShaderTuneVec>
             alike, halves, batch, counted, chosen_samplers, own_barriers, ordered_views, exchanged_adds,
             bounded_scalar_reads, local_wave_body, uint_buffer, rounded_points, submerged_volume_columns,
             lds_title_bounds, cube_array_sample, decal_guarded_reciprocals, own_walks, water_cells, steady_windows, ray_holes,
+            rain_width, rain_fade,
         } = l;
         f.u64(4);
         for on in [alike, halves, batch, counted, chosen_samplers] {
@@ -1787,6 +1819,12 @@ fn rules_for_tune(c: &Container, h: u64, tune: Option<tune_table::ShaderTuneVec>
         }
         if steady_windows {
             f.u64(u64::from_le_bytes(*b"tow_wind"));
+        }
+        if rain_width {
+            f.u64(u64::from_le_bytes(*b"rain_wid"));
+        }
+        if rain_fade {
+            f.u64(u64::from_le_bytes(*b"rain_fad"));
         }
         if bounded_scalar_reads {
             f.u64(9);
@@ -2263,6 +2301,20 @@ mod loops_open_tests {
         assert_eq!(without_rules(false, true), TOWER_WINDOWS);
         assert_eq!(without_rules(true, true).len(), 16);
         assert!(without_rules(false, false).is_empty());
+    }
+
+    #[test]
+    fn a_raindrops_card_and_its_picture_are_changed_together() {
+        for hash in RAIN_CARDS {
+            assert!(lowering_of(hash).rain_width && !lowering_of(hash).rain_fade, "{hash:016x}");
+        }
+        for hash in RAIN_PICTURES {
+            assert!(lowering_of(hash).rain_fade && !lowering_of(hash).rain_width, "{hash:016x}");
+        }
+        assert_eq!(rain_programs().count(), 5);
+        for hash in rain_programs() {
+            assert_eq!(lowering_of(hash ^ 1), Lowering::default(), "{hash:016x}");
+        }
     }
 
     #[test]
