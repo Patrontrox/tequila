@@ -195,7 +195,7 @@ pub(super) fn page_of_key(key: &str) -> Option<usize> {
 
         // 12. Tests
         "steady_leaves" | "tick_pacing" | "texture_pacing" | "memory_guard" | "rr_water" | "reflex_within" | "glass_guard"
-        | "traced_light" | "traced_view" | "traced_mirrors" | "mirror_screen" | "leaf_shadows" | "facade_programs" | "engine_functions" | "fine_hair" | "detailed_log" => TESTS_PAGE,
+        | "traced_light" | "traced_view" | "traced_glow" | "traced_mirrors" | "mirror_screen" | "leaf_shadows" | "facade_programs" | "engine_functions" | "fine_hair" | "detailed_log" => TESTS_PAGE,
 
         _ => return None,
     })

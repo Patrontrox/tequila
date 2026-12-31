@@ -146,6 +146,13 @@ pub(super) fn keep(device: &ID3D12Device, batch: &Batch, d: &Drawn) -> Result<()
     Ok(())
 }
 
+/// The steady picture of the frame before `now`, if it is so large.
+pub(super) fn picture(size: [u32; 2], now: u64) -> Option<ID3D12Resource> {
+    let all = held(&ALL);
+    let p = all.pictures.as_ref().filter(|p| p.size == size)?;
+    p.of.filter(|of| now.abs_diff(of.frame) <= FRESH).map(|_| p.steady.clone())
+}
+
 /// By how many pixels the camera's rows from the world to the picture move it, across and down.
 fn moved(rows: &[[f32; 4]; 3], size: [u32; 2]) -> Option<[f32; 2]> {
     let along = |i: usize, j: usize| rows.iter().map(|r| r[i] * r[j]).sum::<f32>();

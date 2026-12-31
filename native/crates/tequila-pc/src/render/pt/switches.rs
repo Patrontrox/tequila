@@ -95,6 +95,11 @@ pub(crate) fn mirrors_enabled() -> bool {
         && crate::settings::trials::on(larp_game::settings::Ours::TracedMirrors, || false)
 }
 
+/// Whether what glows in the picture lights what is around it (`pt_glow.hlsli`), where rays read the real surfaces.
+pub(crate) fn glow_enabled() -> bool {
+    light() != 0 && crate::settings::trials::on(larp_game::settings::Ours::TracedGlow, || true)
+}
+
 /// Whether a pass needs the hit scene to trace a real diffuse bounce.
 pub fn real_bounce_enabled() -> bool {
     REAL_BOUNCE.is_on() || light() != 0 || gi_only_enabled()

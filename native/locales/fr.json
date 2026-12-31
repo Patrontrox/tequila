@@ -2063,6 +2063,8 @@
         "setting.glass_guard.label": "Verre brisé sur RTX 50",
         "setting.mirror_screen.about": "Avec Max Ray Tracing. light : ce que montre l'écran se reflète avec sa vraie lumière, comme un néon au sol. first : les rayons y cherchent d'abord. off : rayons seuls.",
         "setting.mirror_screen.label": "L'écran dans les reflets",
+        "setting.traced_glow.about": "Enseignes, écrans et fenêtres éclairées de l'image éclairent leurs alentours. Seulement avec la lumière de Path Tracing Full sur real ou max et Ray Reconstruction.",
+        "setting.traced_glow.label": "Lumière des enseignes en path tracing",
         "setting.traced_light.about": "usual : lumière stockée par le jeu. real : vraies surfaces et lampes. max : les images précédentes aident aussi, jusqu'à 0,5 Go de plus.",
         "setting.traced_light.label": "Lumière du Path Tracing Full",
         "setting.traced_mirrors.about": "Ce qui se reflète est éclairé par le soleil et toutes les lampes autour. Coûte des FPS. Seulement avec Path Tracing Full et Max Ray Tracing.",

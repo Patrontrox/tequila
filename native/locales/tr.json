@@ -2060,6 +2060,8 @@
         "setting.glass_guard.label": "RTX 50'de kırık cam",
         "setting.mirror_screen.about": "Max Ray Tracing ile. light: ekranda görünen, gerçek ışığıyla yansır, zemindeki neon gibi. first: ışınlar önce oraya bakar. off: yalnızca ışınlar.",
         "setting.mirror_screen.label": "Yansımalarda ekran",
+        "setting.traced_glow.about": "Görüntüdeki tabelalar, ekranlar ve ışıklı pencereler çevrelerini aydınlatır. Yalnızca Path Tracing Full ışığı real veya max iken ve Ray Reconstruction ile.",
+        "setting.traced_glow.label": "Path tracing'de tabela ışığı",
         "setting.traced_light.about": "usual: oyunun kayıtlı ışığı. real: gerçek yüzeyler ve lambalar. max: önceki kareler de yardım eder, 0,5 GB'a kadar fazla bellek.",
         "setting.traced_light.label": "Path Tracing Full ışığı",
         "setting.traced_mirrors.about": "Yansıyanlar ışığını güneşten ve çevredeki tüm lambalardan alır. FPS düşürür. Yalnızca Path Tracing Full ve Max Ray Tracing ile.",

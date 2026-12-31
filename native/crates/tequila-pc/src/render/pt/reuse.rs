@@ -410,9 +410,28 @@ struct ReuseMeta {
     disturbed_count: u32,
     flags: u32,
     prev_offset: [u32; 2],
+    seen: Seen,
 }
 
-const _: () = assert!(size_of::<ReuseMeta>() == 368 && size_of::<ReuseMeta>() as u64 <= META_BYTES);
+/// The camera of the picture that shows what glows, and by how much a place lies elsewhere from it than from ours (`pt_glow.hlsli`).
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+pub(super) struct Seen {
+    pub(super) rays: [[f32; 4]; 3],
+    pub(super) step: [f32; 4],
+}
+
+impl Seen {
+    fn of(before: &Past, now: &Past) -> Self {
+        let (was, is) = (before.eye(), now.eye());
+        Self {
+            rays: before.camera.lens.rays.map(|[x, y, z]| [x, y, z, 0.0]),
+            step: std::array::from_fn(|i| if i < 3 { (is[i] - was[i]) as f32 } else { 0.0 }),
+        }
+    }
+}
+
+const _: () = assert!(std::mem::offset_of!(ReuseMeta, seen) == 368 && size_of::<ReuseMeta>() == 432 && size_of::<ReuseMeta>() as u64 <= META_BYTES);
 
 static LOST: AtomicU64 = AtomicU64::new(1);
 pub(super) fn release_unasked() {
@@ -425,6 +444,8 @@ pub(super) struct History {
     sizes: [Sizes; 3],
     resources: Vec<Option<ID3D12Resource>>,
     past: Option<Past>,
+    /// The picture before this one, whether anything else of it is used or not.
+    pictured: Option<Past>,
     parity: usize,
     cache_epoch: u32,
     book: LightBook,
@@ -495,6 +516,12 @@ impl History {
             .past
             .filter(|p| mode.reservoirs && Past::reset_for(Some(p), &now, RESERVOIRS).is_none());
         let from = before.unwrap_or(now);
+        // (The picture that is kept is that of the frame before, and through another camera a sign would hang elsewhere.)
+        let pictured = self.pictured.replace(now).filter(|p| now.frame.abs_diff(p.frame) <= 1 && Past::reset_for(Some(p), &now, CACHE).is_none());
+        let glow = pictured.filter(|_| super::glow_enabled()).and_then(|p| Some((p, crate::render::raw_seen::picture(frame.size, now.frame)?)));
+        if let Some((_, picture)) = &glow {
+            scene.pad[2] = slot.shows_glow(device, picture);
+        }
         let mut programs = Vec::new();
         if mode != Mode::OFF {
             for stage in STAGES.into_iter().filter(|s| s.runs(mode, clears)) {
@@ -525,6 +552,7 @@ impl History {
             disturbed_count: 0,
             flags: 0,
             prev_offset: super::camera::block_offset(from.index),
+            seen: glow.as_ref().map_or_else(Seen::default, |(before, _)| Seen::of(before, &now)),
         };
         if let Some(lights) = super::lights::staged_lights()
             .filter(|l| super::uncapped_lights_enabled() && l.frame == now.frame && !l.records.is_empty())
@@ -582,7 +610,7 @@ impl History {
         if split {
             meta.flags |= 2;
         }
-        // SAFETY: 368 bytes fit in the 512-byte, CBV-aligned metadata area.
+        // SAFETY: 432 bytes fit in the 512-byte, CBV-aligned metadata area.
         unsafe {
             (slot.upload.cpu as *mut u8)
                 .add(256)

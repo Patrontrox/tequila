@@ -9,11 +9,13 @@
 #define PT_USES_RESERVOIRS ((PT_LIVE_MODE & 1) != 0)
 #define PT_USES_CACHE ((PT_LIVE_MODE & 2) != 0)
 
+#define PT_SEES_PICTURE
 #if PT_USES_CACHE
 #include "pt_reuse_cache.hlsli"
 #else
 #include "pt_reuse_live.hlsli"
 #endif
+#include "pt_glow.hlsli"
 
 #if PT_USES_RESERVOIRS
 RWStructuredBuffer<GiReservoir> gi_current : register(u0, space2);
@@ -237,6 +239,9 @@ PathSample TracePath(
         bool found;
         path.radiance += PtDiffuseAlbedo(hit) * ProbeLight(light, hit.P, hit.Ng, hit.Ns, found);
     }
+    float3 own = PtGlow(hit, path.radiance);
+    path.radiance += own;
+    path.trainable += own;
     if (!PtFinite3(path.radiance)) path.radiance = 0.0;
     path.radiance = max(path.radiance, 0.0);
     return path;
@@ -337,4 +342,5 @@ void main(uint3 id : SV_DispatchThreadID) {
     FlushCounts(counts, reasons);
 #endif
     FlushOobSubcases(oob_subcases);
+    PtFlushGlow();
 }

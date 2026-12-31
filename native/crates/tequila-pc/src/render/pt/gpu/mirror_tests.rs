@@ -27,10 +27,10 @@ fn build(gpu: &Gpu, inputs: D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS
     out
 }
 
-/// One great triangle a metre behind the eye.
-fn wall(gpu: &Gpu) -> [ID3D12Resource; 2] {
+/// One great triangle.
+pub(super) fn wall(gpu: &Gpu, corners: [[f32; 3]; 3]) -> [ID3D12Resource; 2] {
     let data = Mapped::new(&gpu.device, 256).unwrap();
-    unsafe { (data.cpu as *mut [[f32; 3]; 3]).write([[-60., -40., -1.], [60., -40., -1.], [0., 80., -1.]]) };
+    unsafe { (data.cpu as *mut [[f32; 3]; 3]).write(corners) };
     let geometry = D3D12_RAYTRACING_GEOMETRY_DESC {
         Type: D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES,
         Flags: D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE,
@@ -58,7 +58,7 @@ fn wall(gpu: &Gpu) -> [ID3D12Resource; 2] {
     [tlas, blas]
 }
 
-fn raw(device: &ID3D12Device, buffer: &Mapped, bytes: u32, at: D3D12_CPU_DESCRIPTOR_HANDLE) {
+pub(super) fn raw(device: &ID3D12Device, buffer: &Mapped, bytes: u32, at: D3D12_CPU_DESCRIPTOR_HANDLE) {
     let desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
         Format: DXGI_FORMAT_R32_TYPELESS,
         ViewDimension: D3D12_SRV_DIMENSION_BUFFER,
@@ -149,7 +149,7 @@ fn a_mirror_shows_a_wall_by_the_light_around_it() {
     raw(device, &material, 256, cpu(MATERIAL));
     write_srv(device, &picture, DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, cpu(PICTURE));
 
-    let [tlas, _blas] = wall(&gpu);
+    let [tlas, _blas] = wall(&gpu, [[-60., -40., -1.], [60., -40., -1.], [0., 80., -1.]]); // (A metre behind the eye.)
     let pool = uav(device, 4096).unwrap();
     let scene = Scene { roots: [unsafe { tlas.GetGPUVirtualAddress() }; 2], positions: [unsafe { pool.GetGPUVirtualAddress() }; 3], flags: 0 };
     let depth = make(DXGI_FORMAT_R32_FLOAT, SIZE, &0.5f32.to_le_bytes());

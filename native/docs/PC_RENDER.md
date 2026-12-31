@@ -2006,6 +2006,20 @@ reservoirs, cache, reflections), and they stay. A picture that comes before its 
 bounce is missing; the log counts that as `Soon`, and says how long all of them took and which took longest. What this saves in the game was not measured.
 `LARP_PC_PT_AHEAD=0`: as before.
 
+### What glows
+
+`traced_glow` (page Tests, on) counts with `traced_light` on `real` or `max` and Ray Reconstruction. No record we know says which surfaces glow, so a sign was a
+dark panel to every ray that met it. The picture of the frame before has it as it is: where a ray met something that is on the screen, the place is looked up
+there, through the camera of that frame (`pt_glow.hlsli`, `raw_seen.rs`). What is over white and over four times as bright as sun, lamps and stored light make
+it is its own light, up to eight times white, and lights the surface the ray came from.
+
+What it does not do: a sign behind the player or behind a wall lights nothing. A surface as smooth as glass is left out, for it shows the glow of something
+else; so may a sign be that is as smooth. The title often hangs a lamp beside a sign, and both count then. The steady picture costs 20 bytes a pixel of video
+memory, unless Max Ray Tracing keeps it anyway. The detailed log says how many rays met what glows.
+
+Checked on a software card alone: a sign beside a wall lights it, twice as bright gives twice the light, and paint, no picture, or a camera that did not see it
+give none. Nobody has seen it in the game.
+
 ### Path tracing in reflections
 
 `traced_mirrors` (page Tests, off) needs Full, Max Ray Tracing and Ray Reconstruction. Behind the title's rays, where it traced one, a ray of ours goes from
