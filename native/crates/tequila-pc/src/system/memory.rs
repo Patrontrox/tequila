@@ -73,7 +73,7 @@ struct EmptyResult {
 
 /// Decommits `[at, at + bytes)`. When Windows returns `E_INVALIDARG` (`0x80070057`), which happens
 /// when one or more 64 KiB granules were pinned by `ID3D12Device13::OpenExistingHeapFromAddress1`
-/// (`render::space`), retries granule-by-granule so unpinned neighbor pages are still reclaimed.
+/// (`render::space`), retries batches and then individual granules so unpinned neighbor pages are still reclaimed.
 fn empty_with<F>(at: usize, bytes: usize, mut decommit: F) -> EmptyResult
 where
     F: FnMut(usize, usize) -> windows::core::Result<()>,
@@ -90,17 +90,30 @@ where
             let (mut freed, mut pinned, mut failed) = (0usize, 0usize, 0usize);
             let end = at.saturating_add(bytes);
             let mut page = at;
+            // Retry in 1 MiB batches first: a single pinned granule should not
+            // turn a large free into one syscall per 64 KiB page. A failed
+            // batch still gets the original page-by-page treatment.
+            const BATCH: usize = 16 * PAGE;
             while page < end {
-                let len = (end - page).min(PAGE);
-                match decommit(page, len) {
-                    Ok(()) => freed += len,
-                    Err(pe) if pe.code() == E_INVALIDARG => pinned += len,
-                    Err(pe) => {
-                        failed += len;
-                        tracing::error!("memory: {len:#x} bytes at {page:#x} did not go back: {pe}");
-                    }
+                let len = (end - page).min(BATCH);
+                if len == BATCH && bytes > BATCH && decommit(page, len).is_ok() {
+                    freed += len;
+                    page = page.saturating_add(len);
+                    continue;
                 }
-                page = page.saturating_add(PAGE);
+                let batch_end = page.saturating_add(len);
+                while page < batch_end {
+                    let len = (batch_end - page).min(PAGE);
+                    match decommit(page, len) {
+                        Ok(()) => freed += len,
+                        Err(pe) if pe.code() == E_INVALIDARG => pinned += len,
+                        Err(pe) => {
+                            failed += len;
+                            tracing::error!("memory: {len:#x} bytes at {page:#x} did not go back: {pe}");
+                        }
+                    }
+                    page = page.saturating_add(PAGE);
+                }
             }
             EmptyResult { freed, pinned, failed }
         }
@@ -597,6 +610,48 @@ mod tests {
         let (one, other) = (plain(100, 16 << 24), plain(100, 16 << 24));
         assert!(one != other && !one.is_null() && !other.is_null());
         plain_back(std::ptr::null_mut(), 0);
+    }
+
+    #[test]
+    fn empty_batches_sparse_pins_without_losing_page_accounting() {
+        let base = 0x1000_0000usize;
+        let pages = 256;
+        let pin = base + 63 * PAGE;
+        let mut calls = 0;
+        let res = empty_with(base, pages * PAGE, |addr, len| {
+            calls += 1;
+            if (addr..addr + len).contains(&pin) {
+                Err(windows::core::Error::from(E_INVALIDARG))
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(res, EmptyResult { freed: (pages - 1) * PAGE, pinned: PAGE, failed: 0 });
+        assert_eq!(calls, 1 + pages / 16 + 16);
+    }
+
+    #[test]
+    fn empty_batches_dense_pins_and_preserves_partial_tail_and_errors() {
+        let base = 0x1000_0000usize;
+        let bytes = 48 * PAGE + PAGE / 2;
+        let denied = base + 20 * PAGE;
+        let mut calls = 0;
+        let res = empty_with(base, bytes, |addr, len| {
+            calls += 1;
+            if (addr..addr + len).contains(&denied) {
+                if len == PAGE {
+                    Err(windows::core::Error::from(HRESULT(0x8007_0005u32 as i32)))
+                } else {
+                    Err(windows::core::Error::from(E_INVALIDARG))
+                }
+            } else if addr < base + 32 * PAGE {
+                Err(windows::core::Error::from(E_INVALIDARG))
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(res, EmptyResult { freed: 16 * PAGE + PAGE / 2, pinned: 31 * PAGE, failed: PAGE });
+        assert_eq!(calls, 1 + 3 + 32 + 1);
     }
 
     #[test]
