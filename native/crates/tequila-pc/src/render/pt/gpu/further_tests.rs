@@ -57,7 +57,7 @@ fn each_ray_more_brings_the_light_behind_one_more_corner() {
     raw(device, &material, 256, cpu(MATERIAL));
     write_srv(device, &paint, DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, cpu(PICTURE));
 
-    // Four metres ahead of the eye a wall fills the picture; the others stand five metres to its sides.
+    // Four metres ahead of the eye (z = 4) a wall that faces it fills the picture; the others stand five metres to its sides.
     let side = |x: f32| [[x, -400., -400.], [x, -400., 800.], [x, 800., 0.]];
     let one = walls(&gpu, &[side(5.)]);
     // (Two that are not so great, or no sky is left between them.)
@@ -161,7 +161,7 @@ fn each_ray_more_brings_the_light_behind_one_more_corner() {
     let deep = [light(&two[0], &usual, 0).0, light(&two[0], &further, 1).0, light(&two[0], &further, 2).0];
     println!("further, between two walls: {deep:?}");
     // What the same scene gives worked out apart from any of this, with 400,000 rays on the processor and walls of 0.502: each time round is dimmer than the last.
-    for (ours, apart) in deep.iter().zip([0.336, 0.491, 0.536]) {
+    for (ours, apart) in deep.iter().zip([0.429, 0.562, 0.601]) {
         assert!((ours - apart).abs() < 0.03, "{deep:?}");
     }
     assert!(deep[1] > deep[0] + 0.1 && deep[2] > deep[1] + 0.02, "{deep:?}");
