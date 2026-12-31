@@ -30,8 +30,13 @@ Leído en el código (los cambios, no los títulos). «Ya lo tenemos» se compro
 | Snap `0562a1e`, `755a568` | bucles sobrantes al leer descriptores; borde de las copas de los árboles | conversor de la versión clásica; cambia todos los shaders. Pendiente de comparar |
 | Revive `33103b0` | limpia argumentos indirectos en NVIDIA | versión clásica, 1460 líneas. Pendiente |
 | nyxia `c169b14`, `7bf58b0`, `8889cf8` y otros | listas que fallaban en su propio D3D12 | otra arquitectura; leída la explicación, sin equivalente comprobado |
+| clancy-larp 3.1.18 `11a2ac6` | cierres por cruces, piezas y ruedas; luz junto a estanterías; modo foto | ya lo tenemos (`junctionguard.rs`, `faults/gone_things.rs`, `vehcontacts.rs`, `drawn_steps.rs`, `photo_mode.rs`); los cables más anchos son para RX 7000 |
+| LNX-xsp `1ea6d38` | segundo motor | copia del de Mandy; lo demás de hoy es su launcher |
+| PengVIn `e1b8efe` | tema de Año Nuevo del launcher | nada del motor |
+| Vertex 4.0.2, rama `source` | motor clásico con parches de procesador (`peng_cpu`, `uprof_spins`, `spin_fixes`) | versión clásica; vista la lista de ficheros, no el código. Pendiente |
+| Mandy `068ea1387`, `df0a5c2c1` | listas de copia que comparten memoria | solo sin Resizable BAR; no hace falta |
 
 Solo se leyó la explicación y la lista de ficheros de: WingVIn, Suspect, Leila, Revive, DarlingLucia, hyperport, Omega-VI, Snap 0.1.7, y el resto de larpcity, qfv y Mandy.
-De sludgemu, LNX-xsp, PengVIn y clancy 3.1.18, los títulos; de Vertex, no se leyó la rama `source`. Sin acceso: YouCanSeeEVIrything, vodka-continued, vodka-ultra, vodka-x. El PR 529 sigue sin estar en Tequila.
+De sludgemu, los títulos. Sin acceso: YouCanSeeEVIrything, vodka-continued, vodka-ultra, vodka-x. El PR 529 sigue sin estar en Tequila.
 
 Las cifras de Tequila-FPS son de su autor (RTX 4090, Zen 3, 4K, con PGO y todas las piezas juntas): de +1,8 a +5,9 % de media en 4K con DLSS y +0,2 % cuando limita la gráfica. No son nuestras.
