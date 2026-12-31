@@ -315,6 +315,7 @@ extern "system" fn resetting() {
     let wish = asked();
     let was = held(&TAKEN).replace(wish);
     DLSS_LEFT_OUT.told(wish.who);
+    super::rr::sync_glass_rays();
     if was != Some(wish) {
         DRAWN.store(0, Relaxed);
         tracing::info!("upscaler: from now on {wish}");
