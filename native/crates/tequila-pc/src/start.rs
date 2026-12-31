@@ -220,6 +220,7 @@ fn set_up() -> Result<Option<usize>, String> {
         return Ok(None);
     }
     tracing::info!("the PC: {}", panels::pc());
+    system::ram::mark("the program began");
     at.own = player::begins(&at.data, &at.game);
     render::begins_again(&places);
     // (Mods may leave no long stretch of low addresses free.)
@@ -227,6 +228,7 @@ fn set_up() -> Result<Option<usize>, String> {
     // (Others' changes go into the program as it is, before ours.)
     let (vicehook_clients, bbc_clients) = mods::load_mods(own.info.size_of_image, own.info.entry_rva);
     mods::truekeys::begin(&at.game, own.info.size_of_image);
+    system::ram::mark("the mods");
     let image = larp_loader::own_program(own.info, at.game.join(title::PROGRAM)).map_err(said)?;
     let base = image.base();
     settings::load(at.data.join("settings.ini"));
@@ -266,6 +268,7 @@ fn set_up() -> Result<Option<usize>, String> {
             total_ms = began.elapsed().as_millis() as u64, "loading: device and recording setup");
         made
     })?;
+    system::ram::mark("the card");
     // SAFETY: the program of this build, by the hash of the file it was made from; nothing of it has run, and this is its first thread.
     unsafe {
         let began = Instant::now();
@@ -273,6 +276,7 @@ fn set_up() -> Result<Option<usize>, String> {
         let hooks = larp_game::hooks::hooks(title::BUILD).ok_or("the engine: there is no table for this build")?;
         render::upscaler::install(base, hooks, settings::upscaler_kept())?;
         tracing::info!(ms = began.elapsed().as_millis() as u64, "loading: scale and upscaler on startup thread");
+        system::ram::mark("the upscalers");
         render::reflex::install(base, hooks);
         tequila_sound::install(base, tequila_sound::Host { begins: Some(engine::placement::sounds), ..tequila_sound::Host::from_env() })?;
         engine::install(base)?;
@@ -283,6 +287,7 @@ fn set_up() -> Result<Option<usize>, String> {
         // Classic clients register before profile resolution and game entry.
         vicehook_clients.finish();
         render::install(base, &places)?;
+        system::ram::mark("the pipelines");
         panels::install();
         advice::begins();
         achievements::install(base, &game.storage);
@@ -303,6 +308,7 @@ fn set_up() -> Result<Option<usize>, String> {
         // Classic weather clients must have had a chance to register first.
         engine::install_weather(base)?;
         tracing::info!("the engine: every change is in place");
+        system::ram::mark("all changes to the engine");
         engine::finish(base, image.info());
     }
     let libraries = system::libraries();

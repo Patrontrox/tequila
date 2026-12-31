@@ -2069,6 +2069,8 @@
         "setting.facade_programs.label": "Naše shadery fasád",
         "setting.engine_functions.about": "Některé funkce enginu běží ve verzi pro váš procesor (AVX2 nebo AVX-512).",
         "setting.engine_functions.label": "Rychlejší funkce enginu",
+        "setting.less_ram.about": "Paměť, kterou hra drží jen pro procesor, se plní podle potřeby, ne celá najednou. Ušetří až 1,1 GB RAM.",
+        "setting.less_ram.label": "Méně RAM",
         "setting.fine_hair.about": "Tenčí a méně rozmazané prameny. Jen s DLSS nebo DLAA. Další start znovu převede dva shadery.",
         "setting.fine_hair.label": "Jemné vlasy",
         "setting.detailed_log.about": "Záznam řekne, co zaměstnává kartu a co prodlužuje snímky. Trochu pomalejší: po testu vypněte.",

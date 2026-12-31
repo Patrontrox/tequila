@@ -213,6 +213,7 @@ pub(super) fn ends(draws: u64) {
         WORLD_SINCE.get_or_init(|| {
             let now = Instant::now();
             loading("first world frame");
+            crate::system::ram::mark("the first frame of the world");
             #[cfg(windows)]
             if std::env::var("TEQUILA_FMP_V7_WORLD").as_deref() == Ok("loading") {
                 // SAFETY: Windows serializes environment access. Signal only
