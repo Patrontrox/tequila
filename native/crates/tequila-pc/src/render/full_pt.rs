@@ -1651,7 +1651,9 @@ mod tests {
             let mut at = std::ptr::null_mut();
             up.Map(0, None, Some(&mut at)).unwrap();
             std::ptr::copy_nonoverlapping(words32.as_ptr(), at.cast::<u32>(), words32.len());
-            let queue: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC::default()).unwrap();
+            // (A software card is at it for far longer than Windows gives a card.)
+            let queue: ID3D12CommandQueue =
+                device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC { Flags: D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT, ..Default::default() }).unwrap();
             let pool: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
             let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &pool, None).unwrap();
             let list: ID3D12GraphicsCommandList7 = list.cast().unwrap();
@@ -1817,9 +1819,12 @@ mod tests {
             list.CopyBufferRegion(&sea_mirror, 0, &world, WET, light);
             list.Close().unwrap_or_else(|e| panic!("{e}: {:#?}", gpu.complaints()));
             queue.ExecuteCommandLists(&[Some(list.cast().unwrap())]);
-            queue.Signal(&fence, 1).unwrap();
-            fence.SetEventOnCompletion(1, windows::Win32::Foundation::HANDLE::default()).unwrap();
-            device.GetDeviceRemovedReason().expect("the card held");
+            let began = std::time::Instant::now();
+            let why = |what: &str| panic!("{what} after {:?}: {:?}; {:#?}", began.elapsed(), device.GetDeviceRemovedReason(), gpu.complaints());
+            queue.Signal(&fence, 1).unwrap_or_else(|_| why("no signal"));
+            fence.SetEventOnCompletion(1, windows::Win32::Foundation::HANDLE::default()).unwrap_or_else(|_| why("no end"));
+            device.GetDeviceRemovedReason().unwrap_or_else(|_| why("the card went"));
+            eprintln!("the frame took {:?}", began.elapsed());
         }
         drop(pool);
         let said = gpu.complaints();
@@ -1828,7 +1833,7 @@ mod tests {
         // SAFETY: the copy is done; `light` bytes.
         let seen: Vec<u64> = unsafe {
             let mut at = std::ptr::null_mut();
-            back.Map(0, None, Some(&mut at)).unwrap();
+            back.Map(0, None, Some(&mut at)).unwrap_or_else(|e| panic!("{e}: {:?}", device.GetDeviceRemovedReason()));
             std::slice::from_raw_parts(at.cast::<u64>(), (W * H) as usize).to_vec()
         };
         let real = |v: u64| { let v = v as u32; let (e, m) = ((v >> 10) & 31, v & 1023); if e == 31 { f32::NAN } else if e == 0 { m as f32 / 16_777_216.0 } else { (1.0 + m as f32 / 1024.0) * (e as f32 - 15.0).exp2() } };
