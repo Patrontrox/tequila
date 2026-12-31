@@ -311,9 +311,52 @@ impl Spot<'_> {
     }
 }
 
+impl Spot<'_> {
+    /// Its size in texels, and how many of them a block has each way.
+    fn size(&self) -> ([u32; 3], u32) {
+        let block = |format: DXGI_FORMAT| if compressed(format.0 as u32) { 4 } else { 1 };
+        if let Some(rows) = &self.rows {
+            let f = &rows.Footprint;
+            return ([f.Width, f.Height, f.Depth], block(f.Format));
+        }
+        // SAFETY: a plain query of a live texture.
+        let desc = unsafe { self.resource.GetDesc() };
+        let level = self.part % u32::from(desc.MipLevels).max(1);
+        let depth = if desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D { u32::from(desc.DepthOrArraySize) >> level } else { 1 };
+        ([desc.Width as u32 >> level, desc.Height >> level, depth].map(|n| n.max(1)), block(desc.Format))
+    }
+}
+
+/// `LARP_PC_COPY_FIT` (on; `0` off): a copy between textures is cut to what it goes into ([`what_fits`]).
+fn cuts() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| super::super::dlss_inputs::says("LARP_PC_COPY_FIT"))
+}
+
+/// The part of `cut` (none: all) of something of size `from` that has room in something of size `to` from `at` on; `None`: nothing of it. Sizes are in
+/// texels, each side's with its block: between a compressed texture and a plain one a texel is copied for a block.
+///
+/// The title packs what is painted on a character (tattoos, dirt, badges) into one small texture for every level, and copies the whole of that into each
+/// level, those that are smaller too. The console copies what fits. On a PC such a copy is not allowed, and those levels kept what lay in their memory
+/// before. (From clancy-larp `b4b6486a`, ka1qux, GPL-3.0-or-later, by way of Mandy `34d8a87a9`.)
+fn what_fits(to: ([u32; 3], u32), at: [u32; 2], from: ([u32; 3], u32), cut: Option<D3D12_BOX>) -> Option<Option<D3D12_BOX>> {
+    let [width, height, depth] = from.0;
+    let asked = cut.unwrap_or(D3D12_BOX { left: 0, top: 0, front: 0, right: width, bottom: height, back: depth });
+    // (`into`, `of`: the blocks of both sides; there are none in the depth.)
+    let end = |room: u32, at: u32, first: u32, last: u32, [into, of]: [u32; 2]| {
+        let room = room.div_ceil(into).saturating_sub(at / into);
+        (room != 0).then(|| if last.saturating_sub(first).div_ceil(of) <= room { last } else { first + room * of })
+    };
+    let blocks = [to.1, from.1];
+    let right = end(to.0[0], at[0], asked.left, asked.right, blocks)?;
+    let bottom = end(to.0[1], at[1], asked.top, asked.bottom, blocks)?;
+    let back = end(to.0[2], 0, asked.front, asked.back, [1, 1])?;
+    if [right, bottom, back] == [asked.right, asked.bottom, asked.back] { Some(cut) } else { Some(Some(D3D12_BOX { right, bottom, back, ..asked })) }
+}
+
 thread_local! {
     // Only empty storage is returned here. Each pair borrows from the current call's sides and Space.
-    static SPOTS: Cell<Vec<(D3D12_TEXTURE_COPY_LOCATION, D3D12_TEXTURE_COPY_LOCATION)>> = const { Cell::new(Vec::new()) };
+    static SPOTS: Cell<Vec<(D3D12_TEXTURE_COPY_LOCATION, D3D12_TEXTURE_COPY_LOCATION, Option<D3D12_BOX>)>> = const { Cell::new(Vec::new()) };
     // The first and the number of each run of a query object's answers, and the places of the textures to bring. Empty between calls too.
     static RUNS: Cell<Vec<(u32, u32)>> = const { Cell::new(Vec::new()) };
     static WANTED: Cell<Vec<usize>> = const { Cell::new(Vec::new()) };
@@ -1001,6 +1044,20 @@ impl Recorder {
             let counts: [u32; 3] = std::array::from_fn(|i| into[i][1].min(of[i][1]));
             let (into, of) = ([0, 1, 2].map(|i| [into[i][0], counts[i]]), [0, 1, 2].map(|i| [of[i][0], counts[i]]));
             let sides = [(&to_side, into), (&from_side, of)];
+            // (Depth and textures of several samples are copied whole.)
+            let whole_only = [&to_side, &from_side].iter().any(|s| matches!(s, Side::Ours(t) if t.depth() || t.title.samples > 1));
+            let cut = match cut {
+                Some(c) if whole_only => {
+                    let Side::Ours(t) = &from_side else { return Err("part of a depth texture from memory".into()) };
+                    let m = of[0][0];
+                    let whole = [c.left, c.top, x, y] == [0; 4] && u64::from(c.right) >= (t.title.width >> m).max(1) && c.bottom >= (t.title.height >> m).max(1);
+                    if !whole {
+                        return Err("part of a depth texture, or of one with samples".into());
+                    }
+                    None
+                }
+                cut => cut,
+            };
             let reuse = optimized();
             let mut spots = if reuse { SPOTS.take() } else { Vec::new() };
             // The opt-out retains an owning COM reference to each endpoint until the copy is recorded.
@@ -1017,32 +1074,20 @@ impl Recorder {
                         {
                             return Err(format!("texels of {y} bytes into some of {x}"));
                         }
+                        let fits = if whole_only || !cuts() { Some(cut) } else { what_fits(a.size(), [x, y], b.size(), cut) };
+                        let Some(cut) = fits else { continue };
                         if !reuse {
                             owners.push((a.resource.clone(), b.resource.clone()));
                         }
-                        spots.push((a.api(), b.api()));
+                        spots.push((a.api(), b.api(), cut));
                     }
                 }
             }
-            // (Depth and textures of several samples are copied whole.)
-            let whole_only = [&to_side, &from_side].iter().any(|s| matches!(s, Side::Ours(t) if t.depth() || t.title.samples > 1));
-            let cut = match cut {
-                Some(c) if whole_only => {
-                    let Side::Ours(t) = &from_side else { return Err("part of a depth texture from memory".into()) };
-                    let m = of[0][0];
-                    let whole = [c.left, c.top, x, y] == [0; 4] && u64::from(c.right) >= (t.title.width >> m).max(1) && c.bottom >= (t.title.height >> m).max(1);
-                    if !whole {
-                        return Err("part of a depth texture, or of one with samples".into());
-                    }
-                    None
-                }
-                cut => cut,
-            };
             let list = self.visit(&sides)?;
             if matches!(to_side, Side::Rows(..)) {
                 self.release_for_write(Some(&list));
             }
-            for (a, b) in &spots {
+            for (a, b, cut) in &spots {
                 list.CopyTextureRegion(a, x, y, 0, b, cut.as_ref().map(std::ptr::from_ref));
             }
             if reuse {
@@ -1804,5 +1849,89 @@ mod tests {
         // SAFETY: these have the same format family, shape and sample count, with all levels at home.
         gpu.run(|list| unsafe { list.CopyResource(&to.resource, &from.resource) });
         assert_eq!(gpu.complaints(), Vec::<String>::new());
+    }
+}
+
+#[cfg(test)]
+mod fitting_tests {
+    use super::*;
+    use crate::render::testgpu::{Gpu, committed};
+
+    fn of(cut: Option<D3D12_BOX>) -> Option<[u32; 6]> {
+        cut.map(|c| [c.left, c.top, c.front, c.right, c.bottom, c.back])
+    }
+
+    #[test]
+    fn a_copy_is_cut_to_what_it_goes_into() {
+        let scratch = ([32, 32, 1], 1);
+        let level = |n: u32| ([n, n, 1], 4);
+        // What fits stays as it was said.
+        assert_eq!(what_fits(level(128), [0, 0], scratch, None).map(of), Some(None));
+        let part = D3D12_BOX { left: 4, top: 0, front: 0, right: 8, bottom: 4, back: 1 };
+        assert_eq!(what_fits(level(16), [0, 0], scratch, Some(part)).map(of), Some(Some([4, 0, 0, 8, 4, 1])));
+        // A texel goes into a block; the last levels are smaller than one.
+        for (size, blocks) in [(64, 16), (16, 4), (8, 2), (4, 1), (2, 1), (1, 1)] {
+            assert_eq!(what_fits(level(size), [0, 0], scratch, None).map(of), Some(Some([0, 0, 0, blocks, blocks, 1])), "{size}");
+        }
+        assert_eq!(what_fits(level(16), [8, 4], scratch, None).map(of), Some(Some([0, 0, 0, 2, 3, 1])));
+        assert_eq!(what_fits(level(16), [16, 0], scratch, None).map(of), None);
+        // The other way round, and with a depth.
+        assert_eq!(what_fits(([4, 2, 1], 1), [0, 0], level(32), None).map(of), Some(Some([0, 0, 0, 16, 8, 1])));
+        assert_eq!(what_fits(([8, 8, 2], 1), [0, 0], ([8, 8, 4], 1), None).map(of), Some(Some([0, 0, 0, 8, 8, 2])));
+    }
+
+    /// The levels of a compressed texture get their blocks from one small texture for all of them, and the driver has nothing against it.
+    #[test]
+    fn the_small_levels_of_a_decoration_get_their_blocks() {
+        let Some(gpu) = Gpu::get() else { return };
+        let texture = |format, size: u32, levels: u16| {
+            let desc = D3D12_RESOURCE_DESC {
+                Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+                Width: size.into(),
+                Height: size,
+                DepthOrArraySize: 1,
+                MipLevels: levels,
+                Format: format,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                ..Default::default()
+            };
+            let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
+            let mut made: Option<ID3D12Resource> = None;
+            // SAFETY: a plain creation.
+            unsafe { gpu.device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, None, &mut made) }.unwrap();
+            made.unwrap()
+        };
+        const PITCH: u32 = 512;
+        let scratch = texture(DXGI_FORMAT_R32G32B32A32_UINT, 32, 1);
+        let decoration = texture(DXGI_FORMAT_BC7_UNORM, 128, 8);
+        let buffer = committed(&gpu.device, D3D12_HEAP_TYPE_DEFAULT, u64::from(PITCH) * 32, D3D12_RESOURCE_FLAG_NONE);
+        // (Each block says where it lay.)
+        let block = |x: u32, y: u32| [0x40 | x, y, 0x5a5a_0000 | x << 8 | y, 7];
+        let bytes: Vec<u8> = (0..32).flat_map(|y| (0..32).flat_map(move |x| block(x, y))).flat_map(u32::to_le_bytes).collect();
+        gpu.write_buffer(&buffer, 0, &bytes);
+        gpu.copy_rows(&scratch, &buffer, DXGI_FORMAT_R32G32B32A32_UINT, [32, 32], PITCH, true);
+        let from = Spot { resource: &scratch, rows: None, part: 0 };
+        for level in 0..8u32 {
+            let to = Spot { resource: &decoration, rows: None, part: level };
+            let cut = what_fits(to.size(), [0, 0], from.size(), None).unwrap();
+            let blocks = (32 >> level).max(1);
+            let texels = blocks * 4;
+            let rows = D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+                Offset: 0,
+                Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Format: DXGI_FORMAT_BC7_UNORM, Width: texels, Height: texels, Depth: 1, RowPitch: PITCH },
+            };
+            let back = Spot { resource: &buffer, rows: Some(rows), part: 0 };
+            // SAFETY: textures at home (each list leaves them so), rows inside the buffer; all of it lives until the list has run.
+            gpu.run(|l| unsafe { l.CopyTextureRegion(&to.api(), 0, 0, 0, &from.api(), cut.as_ref().map(std::ptr::from_ref)) });
+            gpu.run(|l| unsafe { l.CopyTextureRegion(&back.api(), 0, 0, 0, &to.api(), None) });
+            let there = gpu.read_buffer(&buffer, 0, u64::from(PITCH) * 32);
+            for (x, y) in (0..blocks).flat_map(|y| (0..blocks).map(move |x| (x, y))) {
+                let at = (y * PITCH + x * 16) as usize;
+                let is: Vec<u8> = block(x, y).into_iter().flat_map(u32::to_le_bytes).collect();
+                assert_eq!(there[at..at + 16], is, "level {level}, block {x} {y}");
+            }
+        }
+        let said = gpu.complaints();
+        assert!(said.is_empty(), "{}", said.join(" | "));
     }
 }
