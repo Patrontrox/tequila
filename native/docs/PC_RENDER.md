@@ -2103,6 +2103,28 @@ title's own pass stayed where it did. It warns if Full is on and nothing was tra
 card's counts of one pixel in 256 come along: how many rays met something, the sky or what cannot be read, how many were in the sun or by a lamp, and how
 bright the bounce is beside the title's.
 
+## The full path tracer
+
+`full_paths` (page Tests, off; `LARP_FULL_PT=1` where nothing is chosen) is another path tracer, VIPT 0.3.4 by noasden as Leila has it for this renderer
+(`render/full_pt.rs`, `shaders/paths`). The one above adds rays to the title's light; this one takes the place of the title's probes, final gather, reflections,
+lamp tiles, shadow masks, panes and water, and leaves the rest of the frame as it is. Its passes hang on the title's by the hash of the program that is dispatched
+(`pt_before`, `pt_after`, `pt_skips`) and read the title's own views, so no program of the title's is made anew.
+
+| | paths a pixel | bounces | lamps asked | pixels | cells of light | reach |
+| --- | --- | --- | --- | --- | --- | --- |
+| low | 1 | 3 | 1 | every other | 32,000 | 1200 m |
+| normal | 1 | 6 | 1 | all | 48,000 | 2000 m |
+| high | 2 | 6 | 2 | all | 96,000 | 2500 m |
+| max | 4 | 8 | 4 | all | 128,000 | 3500 m |
+
+Paths of neighbours and earlier frames are shared (ReSTIR GI). It needs DLSS with Ray Reconstruction and at most 2.88 million pixels before DLSS (1440p with
+Quality fits, DLAA does not), else the picture is the title's and the menu says why. On or off is settled at the start, for Max Ray Tracing, the raw shadows and
+the path tracing above stay off with it; the amount changes at once. `LARP_FULL_PT_SET` sets single values, as `glass=0 water=0`.
+
+Its lists share one buffer the title knows nothing of, so they keep their order over all queues (`Submission::paths_wait`), and the title's own computing beside
+the graphics queue is off unless the player asks for it. Checked by us: its 71 programs compile and validate with DXC 1.8, and the tests of `full_pt.rs`; one of
+those traces a whole frame of a made-up room on Microsoft's software card. Not seen in the game, and no time was taken on a card.
+
 ## What a change of the upscaler costs
 
 DLSS's features, the contexts of FSR and XeSS and Ray Reconstruction's surfaces went back already once the card was through with every list begun before they

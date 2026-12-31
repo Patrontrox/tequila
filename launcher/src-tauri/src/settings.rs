@@ -407,7 +407,7 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 
 /// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
 /// runs, so those that can change in play do.
-fn native_tests() -> [FileSetting; 24] {
+fn native_tests() -> [FileSetting; 25] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -418,6 +418,7 @@ fn native_tests() -> [FileSetting; 24] {
     const MIRROR: &[Choice] = &[c("off", 0.0), c("light", 1.0), c("first", 2.0)];
     const COMPARED: &[Choice] = &[c("off", 0.0), c("split", 1.0), c("sweep", 2.0)];
     const BOUNCES: &[Choice] = &[c("1", 1.0), c("2", 2.0), c("3", 3.0)];
+    const PATHS: &[Choice] = &[c("off", 0.0), c("low", 1.0), c("normal", 2.0), c("high", 3.0), c("max", 4.0)];
     const TRACED: &[Choice] = &[c("usual", 0.0), c("real", 1.0), c("max", 2.0)];
     [
         native(
@@ -489,6 +490,13 @@ fn native_tests() -> [FileSetting; 24] {
             "How often light may be thrown back before the game's stored light takes over. More is truer indoors and under roofs, and costs frame rate. With Max, what earlier frames found has them already, so it helps less there. Only with Light in Path Tracing Full on Real or Max. Changes at once, also while you play.",
             BOUNCES,
             "1",
+        ),
+        native(
+            "full_paths",
+            "Full path tracing",
+            "The light of the sun, the sky, lamps and signs, all shadows, mirrors, glass and water come from paths that every pixel sends out, as in the path tracing of other games. It takes the place of Path Tracing and Max Ray Tracing. Very heavy: begin with Low or Normal and DLSS on Performance. Needs DLSS (not DLAA) and Ray Reconstruction, and about 550 MB of video memory. On or off applies at the next launch; how much changes at once. Not seen in the game by us yet.",
+            PATHS,
+            "off",
         ),
         native(
             "traced_lamps",
