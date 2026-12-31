@@ -3,7 +3,7 @@
 use super::{
     Lane,
     camera::{self, Frame},
-    evidence, live_shaders, probe_timing, reservoir, reuse, scene, slot_table,
+    evidence, live_shaders, probe_timing, programs, reservoir, reuse, scene, slot_table,
 };
 use crate::render::{
     passes::{self, Is, Seen, turn, turn_batch},
@@ -502,9 +502,12 @@ struct Pool {
 static POOL: Mutex<Option<Pool>> = Mutex::new(None);
 
 impl Pool {
-    fn program(&mut self, device: &ID3D12Device, (name, code): (&'static str, &[u8])) -> Result<Arc<Pass>, String> {
+    fn program(&mut self, device: &ID3D12Device, (name, code): programs::Code) -> Result<Arc<Pass>, String> {
         if let Some(pass) = live_shaders::select(name) {
             return Ok(pass);
+        }
+        if programs::ahead() {
+            return programs::get(device, (name, code));
         }
         if let Some(pass) = self.programs.get(name) {
             return Ok(pass.clone());
@@ -512,6 +515,15 @@ impl Pool {
         let pass = Arc::new(make_pass(device, code).map_err(|e| format!("{name}: {e}"))?);
         self.programs.insert(name, pass.clone());
         Ok(pass)
+    }
+    /// Whether all that this picture's pass runs is there, before anything is laid out for it.
+    fn ready(&mut self, device: &ID3D12Device, shader: usize) -> Result<(), String> {
+        let mode = reuse::Mode::asked();
+        if shader != 8 || mode == reuse::Mode::OFF {
+            return self.program(device, LIVE_SHADERS[shader]).map(drop);
+        }
+        let mut all = reuse::live_shaders().filter(|c| reuse::programs_of(mode).any(|name| name == c.0));
+        all.try_for_each(|code| self.program(device, code).map(drop))
     }
     fn take(&mut self, device: &ID3D12Device, lane: Lane, size: [u32; 2]) -> Result<Slot, String> {
         if let Some(i) = self
@@ -843,6 +855,20 @@ struct Prepared {
     shader: usize,
 }
 
+/// Which of [`LIVE_SHADERS`] a pass runs. (8: or those of [`reuse`] in its place.)
+fn shader_of(frame: &Frame<'_>, probe: bool, real: bool) -> usize {
+    match frame.lane {
+        Lane::Sun => 0,
+        Lane::Guide => 2,
+        Lane::Mirror => 10,
+        Lane::Indirect if frame.standalone.is_some() => 4,
+        Lane::Indirect if probe => 7,
+        Lane::Indirect if real => 8,
+        Lane::Indirect if frame.params.bounces() => 3,
+        Lane::Indirect => 1,
+    }
+}
+
 fn prepare(
     pool: &mut Pool,
     r: &Renderer,
@@ -871,16 +897,7 @@ fn prepare(
     let indirect = frame.lane == Lane::Indirect && frame.standalone.is_none() && frame.eye.is_some();
     let probe = indirect && super::hit_probe_enabled();
     let real = indirect && frame.params.bounces() && real;
-    let shader = match frame.lane {
-        Lane::Sun => 0,
-        Lane::Guide => 2,
-        Lane::Mirror => 10,
-        Lane::Indirect if frame.standalone.is_some() => 4,
-        Lane::Indirect if probe => 7,
-        Lane::Indirect if real => 8,
-        Lane::Indirect if frame.params.bounces() => 3,
-        Lane::Indirect => 1,
-    };
+    let shader = shader_of(frame, probe, real);
     if matches!(shader, 0 | 3 | 7 | 8 | 10) {
         let hit = scene::select_hit_scene(hit).filter(|h| h.tlas_roots == s.roots && h.is_valid_for_probe());
         let records = hit.and_then(|h| address(r, h.hit_records_title_va, h.hit_records_bytes));
@@ -1113,10 +1130,12 @@ fn prepare(
         }
     }
     if let Some(work) = &work {
+        let mut all = Vec::with_capacity(work.programs.len());
         for &(kernel, _) in &work.programs {
             let code = reuse::live_shaders().nth(kernel).ok_or("PT kernel")?;
-            slot.programs.push(pool.program(device, code)?);
+            all.push(pool.program(device, code)?);
         }
+        slot.programs.extend(all);
     } else {
         slot.programs.push(pool.program(device, LIVE_SHADERS[shader])?);
     }
@@ -1234,13 +1253,30 @@ pub(super) fn record(
         } else {
             None
         };
+        let half = frame.standalone.is_some() && super::rtao_half_res_enabled();
+        let mut real = super::real_bounce_enabled();
+        if half {
+            [5, 6].into_iter().try_for_each(|shader| pool.ready(device, shader))?;
+        } else if finish.is_none() {
+            let shader = shader_of(&frame, false, real);
+            match pool.ready(device, shader) {
+                // (The title's probes light it until then. If that program is not there either the picture stays as it is.)
+                Err(why) if shader == 8 => {
+                    if why != programs::SOON {
+                        less_light(&why);
+                    }
+                    real = false;
+                    pool.ready(device, shader_of(&frame, false, false))?;
+                }
+                ready => ready?,
+            }
+        }
         let (mut slot, previous) = if let Some(split) = finish {
             (split.slot, Some(split.prepared))
         } else {
             (pool.take(device, frame.lane, frame.size)?, None)
         };
         let first = Views::ring_slot(r.views.blocks.take(), 0);
-        let half = frame.standalone.is_some() && super::rtao_half_res_enabled();
         let prepared = if half || previous.is_some() {
             None
         } else {
@@ -1249,7 +1285,6 @@ pub(super) fn record(
                     pool, r, &frame, &mut slot, first, scene, s, view, hit, exp, live, false, real, mirror,
                 )
             };
-            let real = super::real_bounce_enabled();
             Some(match with(real) {
                 Err(why) if real && frame.lane == Lane::Indirect => {
                     // The title's probes give better light than none of ours would.
@@ -1326,6 +1361,9 @@ pub(super) fn record(
         result
     })();
     result.map_err(|why| {
+        if why == programs::SOON {
+            return Refusal::Soon;
+        }
         if mirror.is_some() {
             // (In every picture, as long as something is missing.)
             static TIMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -1396,7 +1434,9 @@ pub(super) fn probe(
         .take(device, Lane::Indirect, input.size)
         .map_err(|_| Step1Error::Dispatch)?;
     let program = pool.program(device, LIVE_SHADERS[9]).map_err(|why| {
-        tracing::warn!(why, "PT probe program");
+        if why != programs::SOON {
+            tracing::warn!(why, "PT probe program");
+        }
         Step1Error::Pipeline
     })?;
     let prepared = prepare(

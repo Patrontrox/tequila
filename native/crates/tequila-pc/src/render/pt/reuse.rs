@@ -115,6 +115,11 @@ pub(super) fn live_shaders() -> impl Iterator<Item = (&'static str, &'static [u8
     KERNEL_NAMES.into_iter().zip(KERNELS)
 }
 
+/// The programs one picture has with it, the first one too, which clears.
+pub(super) fn programs_of(mode: Mode) -> impl Iterator<Item = &'static str> {
+    STAGES.into_iter().filter(move |s| s.runs(mode, true)).map(move |s| KERNEL_NAMES[s.kernel(mode)])
+}
+
 impl Stage {
     fn runs(self, mode: Mode, clears_cache: bool) -> bool {
         match self {

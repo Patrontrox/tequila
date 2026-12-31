@@ -8,6 +8,7 @@ mod config;
 pub(crate) mod evidence;
 mod frontdoor;
 mod gpu;
+mod programs;
 pub mod lights;
 pub(crate) mod mirror;
 pub mod live_shaders;
