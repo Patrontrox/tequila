@@ -1956,6 +1956,8 @@ struct Programs {
     pixel: Pixel,
     /// Whether they are asked for as they run as a rule: only then may they be packed.
     usual: bool,
+    /// And drawn with one sample a pixel.
+    may_pack: bool,
 }
 
 /// The scheduling estimate for a seed without a scan ticket. A changed swap
@@ -2008,7 +2010,9 @@ impl Programs {
             None if quad => Pixel::MaskAlone,
             None => Pixel::None,
         };
-        Ok(Self { first: shader(stage, hash)?, pixel, usual: p.form == 0 })
+        // (What is packed is weighed by the place in the triangle of the pixel's middle: right with one sample a pixel.)
+        let one_sample = p.graphics.as_ref().is_none_or(|g| g.samples.Count <= 1);
+        Ok(Self { first: shader(stage, hash)?, pixel, usual: p.form == 0, may_pack: p.form == 0 && one_sample })
     }
 
     fn trims(&self, first: &[u8], pixel: Option<&[u8]>) -> bool {
@@ -2030,7 +2034,7 @@ impl Programs {
         let (first, pixel) = self.unpacked(pack)?;
         let packed = || {
             let (Pixel::Of(of), Some(Taken::Of(pixel))) = (&self.pixel, &pixel) else { return None };
-            if !self.usual || self.first.stage != Stage::Mesh || !meshtrim::packs(&first, pixel) {
+            if !self.may_pack || self.first.stage != Stage::Mesh || !meshtrim::packs(&first, pixel) {
                 return None;
             }
             let (mesh, taken) = (pack.packed(self.first.hash, Stage::Mesh)?, pack.packed(of.hash, of.stage)?);

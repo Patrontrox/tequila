@@ -36,6 +36,10 @@ own, for the values of a register are weighed alike.
 * **Of ours**, a pixel program has it if its source asks for `PACKED_HALVES` (`shaders/replace/packed_halves.hlsli`); it is then compiled twice.
 * **The renderer** (`Programs::code`) takes both programs of a pair in this form or neither, and only where the card then holds more groups.
   `LARP_MESH_PACK=0`: never.
+* **Only what runs unpacked is packed** (`Pack::packed`). The depth before the picture and the picture are drawn by two mesh programs that agree on every
+  place to the last bit. Where an embedded program of ours (or a twin or a renewed one) runs in the usual form, form 3 of the title's translation is another
+  program, and its surfaces could win against their own depth in one frame and lose in the next. Such a pair stays unpacked, unless the embedded program has a
+  packed form of its own (`BUILTIN_PACKED`, from the same source with `PACKED_HALVES=1`). Pictures with more than one sample a pixel are not packed.
 
 ### Programs written by hand
 

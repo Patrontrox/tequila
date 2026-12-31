@@ -62,10 +62,11 @@ alone. Set `LARP_PC_LAYERED_GBUFFER=0` before launch to use the pack's shaders f
   therefore byte for byte the pixel program and has no coverage mask. `-D QUAD_MASK=1` compiles the masked path.
 - `f0c91b4d2578f5bf.compute`: made with the 1.8.2502 release for Linux. The source before its last change gave the same
   instructions with it as with the SDK's; only the compiler's name in the file differs.
+- `18bbb989c875c8fb.packed-mesh`: made with the 1.8 release for Linux, as `f0c91b4d2578f5bf.compute`.
 - `3e6992c064c72c10.mesh`: after `restore_mad`, the unreferenced `t255, space1` view and an empty primitive signature were
   added to the listing by hand. No script here does that, so the bytes are not reproduced.
 
-## Programs new or changed since `207a096c` (301)
+## Programs new or changed since `207a096c` (302)
 
 | DXIL | HLSL source | Profile | Entry | Defines | After dxc | Command |
 |---|---|---|---|---|---|---|
@@ -99,6 +100,7 @@ alone. Set `LARP_PC_LAYERED_GBUFFER=0` before launch to use the pack's shaders f
 | `native_overrides/17829ac71aab4e8d.compute.dxil` | `shaders/native/17829ac71aab4e8d.compute.hlsl` | `cs_6_6` | `main` | - | - | `dxc -T cs_6_6 -E main -O3 -Qstrip_debug -Qstrip_reflect -Fo 17829ac71aab4e8d.compute.dxil shaders/native/17829ac71aab4e8d.compute.hlsl` |
 | `native_overrides/17e736204a05a105.compute.dxil` | `shaders/native/17e736204a05a105.compute.hlsl` | `cs_6_6` | `main` | - | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Fo 17e736204a05a105.compute.dxil shaders/native/17e736204a05a105.compute.hlsl` |
 | `native_overrides/18bbb989c875c8fb.mesh.dxil` | `shaders/native/18bbb989c875c8fb.mesh.hlsl` | `ms_6_6` | `main` | - | - | `dxc -T ms_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Fo 18bbb989c875c8fb.mesh.dxil shaders/native/18bbb989c875c8fb.mesh.hlsl` |
+| `native_overrides/18bbb989c875c8fb.packed-mesh.dxil` | `shaders/native/18bbb989c875c8fb.mesh.hlsl` | `ms_6_6` | `main` | `PACKED_HALVES=1` | - | `dxc -T ms_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -D PACKED_HALVES=1 -Fo 18bbb989c875c8fb.packed-mesh.dxil shaders/native/18bbb989c875c8fb.mesh.hlsl` |
 | `native_overrides/191ecaed66eea3b1.compute.dxil` | `shaders/native/191ecaed66eea3b1.compute.hlsl` | `cs_6_6` | `main` | - | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -enable-16bit-types -I shaders/replace -Fo 191ecaed66eea3b1.compute.dxil shaders/native/191ecaed66eea3b1.compute.hlsl` |
 | `native_overrides/1b76b94a7050f184.pixel.dxil` | `shaders/native/1b76b94a7050f184.pixel.hlsl` | `ps_6_6` | `main` | - | - | `dxc -T ps_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Fo 1b76b94a7050f184.pixel.dxil shaders/native/1b76b94a7050f184.pixel.hlsl` |
 | `native_overrides/1b76b94a7050f184.quad-mask-pixel.dxil` | `shaders/native/1b76b94a7050f184.pixel.hlsl` | `ps_6_6` | `main` | `QUAD_MASK=1` | - | `dxc -T ps_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -D QUAD_MASK=1 -Fo 1b76b94a7050f184.quad-mask-pixel.dxil shaders/native/1b76b94a7050f184.pixel.hlsl` |

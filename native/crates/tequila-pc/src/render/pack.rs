@@ -412,6 +412,11 @@ const BUILTIN_NATIVE: &[BuiltinNative] = &[
     BuiltinNative { hash: 0xf95c_2dcd_205a_0f5f, stage: Stage::Quad, expected_binds: "218866be2844fb73", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/f95c2dcd205a0f5f.quad-mask-pixel.dxil") },
 ];
 
+/// The packed forms ([`PACKED`]) of embedded mesh programs, from the same source with `PACKED_HALVES=1`. An embedded program without one is drawn
+/// as it is: what it would be packed as is another program ([`Pack::packed`]).
+const BUILTIN_PACKED: &[(u64, &[u8])] =
+    &[(0x18bb_b989_c875_c8fb, include_bytes!("../../shaders/native_overrides/18bbb989c875c8fb.packed-mesh.dxil"))];
+
 struct BuiltinNative {
     hash: u64,
     stage: Stage,
@@ -451,6 +456,7 @@ const LAYERED: [u64; 3] = [0x3ec6_2eca_bb36_f1d2, 0xee41_ebc3_eb3f_bbdc, 0xf95c_
 struct Builtins {
     enabled: bool,
     shaders: &'static [BuiltinNative],
+    packed: &'static [(u64, &'static [u8])],
     nvidia: bool,
     road_normals: bool,
     mesh_2ee0: bool,
@@ -481,7 +487,7 @@ impl Builtins {
         let layered = crate::settings::trials::on(larp_game::settings::Ours::FacadePrograms, || super::dlss_inputs::says("LARP_PC_LAYERED_GBUFFER"));
         let mesh_twins = !std::env::var("LARP_PC_MESH_TWINS").is_ok_and(|v| v.trim() == "0");
         Self {
-            enabled: !off, shaders: if off { &[] } else { shaders }, nvidia, road_normals, mesh_2ee0, hair_search, layered, mesh_twins,
+            enabled: !off, shaders: if off { &[] } else { shaders }, packed: if off { &[] } else { BUILTIN_PACKED }, nvidia, road_normals, mesh_2ee0, hair_search, layered, mesh_twins,
             meshes: OnceLock::new(), usual: super::prepare::fast().then(OnceLock::new),
         }
     }
@@ -515,6 +521,7 @@ impl Builtins {
             let of = name(name(of, &s.hash.to_le_bytes()), &[s.stage as u8, u8::from(s.nvidia_only)]);
             name(name(of, s.expected_binds.as_bytes()), blake3::hash(s.dxil).as_bytes())
         });
+        let named = self.packed.iter().fold(named, |of, p| name(name(of, &p.0.to_le_bytes()), blake3::hash(p.1).as_bytes()));
         if twins { name(named, b"mesh twins") } else { named }
     }
 }
@@ -796,12 +803,32 @@ impl Pack {
 
     /// The code of program `hash` with its 16-bit values packed, where the pack has it so; what it reads stands with the usual form. (Of a folder:
     /// `<hash>.<stage>-packed.dxil`.) None where the title's own runs in the place of one of ours: only ours is there packed.
+    ///
+    /// It is the packed form of the very program that runs unpacked, or none. The depth before the picture and the picture are drawn by two
+    /// mesh programs that agree on every place to the last bit; with one of ours in the usual form and the title's translation in the packed one
+    /// they need not, and a surface then wins against its own depth in one frame and loses in the next. (The classic version packs no pair
+    /// with one of ours either; so does Mandy's, `0b0e8626b`.)
     pub fn packed(&self, hash: u64, stage: Stage) -> Option<Code> {
         if stage == Stage::Compute || self.marked(hash, stage) || self.overlay(hash,stage).is_some() || (theirs::wanted(hash) && self.entry((hash, stage, TITLES)).is_some()) {
             return None;
         }
-        let ready = || self.native(hash, stage, NATIVE_PACKED).or_else(|| self.entry((hash, stage, PACKED)).map(|e| self.code(e)));
-        self.other(hash, stage, "-packed").or_else(ready)
+        if let Some(other) = self.other(hash, stage, "-packed") {
+            return Some(other);
+        }
+        let i = self.position((hash, stage, USUAL))?;
+        let usual = self.cached(i).cloned().unwrap_or_else(|| self.usual_code(&self.programs[i]));
+        let of = |form| self.entry((hash, stage, form));
+        let runs = |entry: &Entry| matches!(&usual.0, Source::Mapped { map, at, .. } if Arc::ptr_eq(map, &self.map) && *at == entry.at + entry.bindings);
+        match &usual.0 {
+            Source::Embedded(code) => {
+                let own = self.builtins.shaders.iter().find(|s| s.stage == stage && std::ptr::eq(s.dxil, *code))?;
+                self.builtins.packed.iter().find(|p| stage == Stage::Mesh && p.0 == own.hash).map(|p| Code(Source::Embedded(p.1)))
+            }
+            Source::Renewed(_) => None,
+            _ if of(NATIVE).is_some_and(runs) => of(NATIVE_PACKED).map(|e| self.code(e)),
+            _ if runs(&self.programs[i]) => of(PACKED).map(|e| self.code(e)),
+            _ => None,
+        }
     }
 
     /// Darner a16566f and cd1ef4b (GPL-3.0-or-later). On refusal use the original behind a renewed program, or a plain
@@ -1382,6 +1409,41 @@ pub(crate) mod tests {
         assert_eq!((&found.code[..], found.bindings.word_count()), (&b"ours"[..], 4));
         assert_eq!((&pack.packed(7, Stage::Mesh).unwrap()[..], &pack.program(8, Stage::Mesh).unwrap().code[..]), (&b"ours, packed"[..], &b"title's"[..]));
         assert_eq!((pack.programs().count(), pack.seconds().count(), pack.of_form(NATIVE).count()), (2, 2, 1));
+    }
+
+    /// What a pair is packed as is what runs unpacked, or the surface is drawn elsewhere than its depth.
+    #[test]
+    fn only_the_program_that_runs_is_packed() {
+        let words = |n| Data::of(MESH).with_words(n).written();
+        let binds: &'static str = String::leak(blake3::hash(&words(3)).to_hex()[..16].to_owned());
+        let own = |hash, dxil: &'static [u8]| BuiltinNative { hash, stage: Stage::Mesh, expected_binds: binds, nvidia_only: true, dxil };
+        let shaders: &'static [BuiltinNative] = Vec::leak(vec![own(7, b"ours of 7"), own(9, b"ours of 9")]);
+        let both = |hash, code: &[u8]| [(hash, 4, USUAL, words(3), code.to_vec()), (hash, 4, PACKED, vec![], [code, b", packed"].concat())];
+        // (6 and 7 are one program, 8 is only the title's, 9 has a packed form of ours, 10 is of the pack's own.)
+        let mut entries = [both(6, b"seven"), both(7, b"seven"), both(8, b"eight"), both(9, b"nine"), both(10, b"ten")].concat();
+        entries.push((10, 4, NATIVE, words(3), b"ours of 10".to_vec()));
+        let mut pack = pack("only-what-runs", &entries);
+        let codes = |pack: &Pack| [6, 7, 8, 9, 10].map(|hash| pack.packed(hash, Stage::Mesh).map(|c| String::from_utf8(c.to_vec()).unwrap()));
+        let texts = |of: [Option<&str>; 5]| of.map(|t| t.map(str::to_owned));
+        let packed: &'static [(u64, &'static [u8])] = &[(9, b"ours of 9, packed")];
+        for cached in [false, true] {
+            let usual = || cached.then(OnceLock::new);
+            pack.builtins = Builtins { mesh_twins: true, packed, usual: usual(), ..Builtins::new(shaders, None, true) };
+            assert_eq!(codes(&pack), texts([None, None, Some("eight, packed"), Some("ours of 9, packed"), None]));
+            pack.builtins = Builtins { mesh_twins: false, packed, usual: usual(), ..Builtins::new(shaders, None, true) };
+            assert_eq!(codes(&pack), texts([Some("seven, packed"), None, Some("eight, packed"), Some("ours of 9, packed"), None]));
+            pack.builtins = Builtins { usual: usual(), ..Builtins::new(shaders, Some("0"), true) };
+            assert_eq!(codes(&pack), texts([Some("seven, packed"), Some("seven, packed"), Some("eight, packed"), Some("nine, packed"), None]));
+        }
+    }
+
+    #[test]
+    fn a_packed_form_of_ours_belongs_to_one_that_is_embedded() {
+        for (hash, code) in BUILTIN_PACKED {
+            let own = BUILTIN_NATIVE.iter().find(|s| s.hash == *hash && s.stage == Stage::Mesh).expect("the usual form");
+            let count = |code: &[u8]| super::super::values::handed_on(code).unwrap().len();
+            assert_eq!(count(own.dxil), count(code), "{hash:016x}");
+        }
     }
 
     // Real bytecode as an opaque payload. These synthetic pack entries are never submitted to a device.

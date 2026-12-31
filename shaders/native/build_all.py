@@ -43,7 +43,7 @@ BUILD_MD = ROOT / SOURCES / "BUILD.md"
 BASE = "207a096c"
 DXC = r"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe"
 STAGES = {"Compute": "compute", "Pixel": "pixel", "Quad": "quad-mask-pixel", "Mesh": "mesh"}
-PROFILES = {"compute": "cs_6_6", "pixel": "ps_6_6", "quad-mask-pixel": "ps_6_6", "mesh": "ms_6_6"}
+PROFILES = {"compute": "cs_6_6", "pixel": "ps_6_6", "quad-mask-pixel": "ps_6_6", "mesh": "ms_6_6", "packed-mesh": "ms_6_6"}
 
 # Programs changed since BASE outside native_overrides and pt (all of those are new).
 CHANGED = {"clean_pair", "estimate_gather", "estimate_gather_more", "estimate_place", "fog_even", "guides", "neural", "plain",
@@ -136,14 +136,15 @@ def stated_commands(text):
 
 def override(path):
     key, stage = path.name.split(".")[:2]
-    source = f"{SOURCES}/{key}.{'pixel' if stage == 'quad-mask-pixel' else stage}.hlsl"
+    # (A mask or a packed form is made from the source of the usual one.)
+    source = f"{SOURCES}/{key}.{stage.removeprefix('quad-mask-').removeprefix('packed-')}.hlsl"
     program = Program(f"{OVERRIDES}/{path.name}", source, [], POST.get(f"{key}.{stage}", ()))
     if not (ROOT / source).is_file():
         program.problems.append(f"no source {source}")
         return program
     stated = stated_commands((ROOT / source).read_text(encoding="utf-8"))
     flags = [flags for flags, output in stated if output == path.name]
-    if not flags and stage != "quad-mask-pixel":
+    if not flags and stage not in ("quad-mask-pixel", "packed-mesh"):
         flags = [flags for flags, output in stated if output is None]
     if len(flags) != 1:
         program.problems.append(f"{source} states {len(flags)} dxc commands for {path.name}, not one")
@@ -352,6 +353,7 @@ alone. Set `LARP_PC_LAYERED_GBUFFER=0` before launch to use the pack's shaders f
   therefore byte for byte the pixel program and has no coverage mask. `-D QUAD_MASK=1` compiles the masked path.
 - `f0c91b4d2578f5bf.compute`: made with the 1.8.2502 release for Linux. The source before its last change gave the same
   instructions with it as with the SDK's; only the compiler's name in the file differs.
+- `18bbb989c875c8fb.packed-mesh`: made with the 1.8 release for Linux, as `f0c91b4d2578f5bf.compute`.
 - `3e6992c064c72c10.mesh`: after `restore_mad`, the unreferenced `t255, space1` view and an empty primitive signature were
   added to the listing by hand. No script here does that, so the bytes are not reproduced.
 
@@ -376,6 +378,13 @@ def check():
     pack = pack[pack.index("const BUILTIN_NATIVE:"):]
     pack = pack[:pack.index("\n];")]
     embedded = set()
+    text = (ROOT / PACK).read_text(encoding="utf-8")
+    forms = text[text.index("const BUILTIN_PACKED:"):]
+    for key, path in re.findall(r'\(0x([0-9a-f_]+), include_bytes!\("([^"]+)"\)\)', forms[:forms.index("];")]):
+        name = f"{key.replace('_', '')}.packed-mesh.dxil"
+        embedded.add(f"{OVERRIDES}/{name}")
+        if path != f"../../shaders/native_overrides/{name}":
+            errors.append(f"pack.rs: {name} embeds {path}")
     entries = re.findall(r'BuiltinNative \{ hash: 0x([0-9a-f_]+), stage: Stage::(\w+),.*?include_bytes!\("([^"]+)"\)', pack)
     if len(entries) != pack.count("BuiltinNative {"):
         errors.append("pack.rs: an entry of BUILTIN_NATIVE does not read as expected")

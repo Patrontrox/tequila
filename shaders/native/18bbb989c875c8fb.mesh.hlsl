@@ -2,6 +2,7 @@
 // BINDS: 1ba8627acbc9b0ea
 // Same streams as boned.hlsli, with the form-0 row packing and stride table.
 // Build: dxc -T ms_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Fo 18bbb989c875c8fb.mesh.dxil shaders/native/18bbb989c875c8fb.mesh.hlsl
+// Build: dxc -T ms_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -D PACKED_HALVES=1 -Fo 18bbb989c875c8fb.packed-mesh.dxil shaders/native/18bbb989c875c8fb.mesh.hlsl
 cbuffer Roots : register(b0, space0) { uint4 c[5]; }
 ByteAddressBuffer tables : register(t252, space1);
 ByteAddressBuffer strides : register(t255, space1);
