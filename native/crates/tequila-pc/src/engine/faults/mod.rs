@@ -14,6 +14,7 @@ mod attachments;
 mod ccd_pairs;
 mod hair_and_cloth;
 mod leg_ik;
+mod missing_items;
 #[cfg(test)]
 mod tests;
 mod world_clear;
@@ -123,7 +124,22 @@ pub(super) unsafe fn install(build: &str, base: usize) -> Result<(), String> {
             tracing::info!("{}: guarded", fix.name);
         }
     }
+    let what = "a vehicle without its items";
+    if !super::enabled(missing_items::SWITCH) {
+        tracing::info!("{what}: off ({}=0)", missing_items::SWITCH);
+    } else {
+        // SAFETY: by contract.
+        match unsafe { missing_items::install(base) } {
+            0 => tracing::warn!("{what}: other code there, left as it is"),
+            n => tracing::info!("{what}: guarded in {n} of 3 places"),
+        }
+    }
     Ok(())
+}
+
+/// What one of them did since the log last heard of it.
+pub(crate) fn line() -> Option<String> {
+    missing_items::line()
 }
 
 /// `jmp [rip+0]` and the address.

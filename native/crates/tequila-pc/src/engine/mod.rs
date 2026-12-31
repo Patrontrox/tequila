@@ -45,7 +45,7 @@ pub(crate) unsafe fn install_exit_game(base: usize) {
 mod fade_in;
 mod far_objects;
 pub(crate) mod fast_startup;
-mod faults;
+pub(crate) mod faults;
 pub(crate) mod finer;
 pub mod first_person;
 mod futex;
