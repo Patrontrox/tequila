@@ -17,6 +17,10 @@
 //! run of persistent records, whose words are always there. One the engine would put together for the draw becomes a run of words of ours:
 //! the slot of each persistent view, the short address of constants and raw bytes in the engine's arena, and a slot of the ring for the few
 //! other views made for one draw.
+//!
+//! Move-on-1 `Arc<Tex>` target binding in `Recorder::bind_targets` is adapted from `water-baseline`
+//! commit `11b47cd` (GPL-3.0-or-later). The fixed-size 2-way 128-set epoch `RunCache` is adapted from
+//! `larp-nerr` commits `2ae5a4b` and `53e5a53` (GPL-3.0-or-later).
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::panic::Location;
@@ -190,6 +194,12 @@ fn lean() -> bool {
 pub(super) fn opt2() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| super::dlss_inputs::says("LARP_PC_RECORDER_OPT2"))
+}
+
+/// `LARP_PC_RUN_CACHE=0`: restore the legacy `HashMap` for per-list descriptor run caching.
+fn run_cache_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| super::dlss_inputs::says("LARP_PC_RUN_CACHE"))
 }
 
 #[inline]
@@ -930,7 +940,7 @@ fn copy_at(copies: &[(u32, u32)], next: &mut usize, entry: u32, scan: bool) -> O
 
 /// Plans can be shared between programs and a title slot can move between tables.
 /// The run pointer fixes the stage, type of view, and any half-format overrides.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 struct RunKey {
     run: usize,
     stamps: [u64; 4],
@@ -956,6 +966,133 @@ impl RunKey {
             tables[i].stamp
         });
         Self { run: std::ptr::from_ref(run) as usize, stamps, slots, program: program.unwrap_or(0), live_copies }
+    }
+}
+
+/// 128-set x 2-way (256-entry) generation-tagged run cache (adapted from `larp-nerr`
+/// commits `2ae5a4b`/`53e5a53`, GPL-3.0-or-later).
+const RUN_CACHE_SETS: usize = 128;
+
+#[derive(Clone, Copy, Default)]
+struct RunEntry {
+    epoch: u32,
+    first: u32,
+    shifts: u32,
+    key: RunKey,
+}
+
+/// Fixed-size 2-way 128-set epoch cache for per-list descriptor runs with O(1) clear
+/// (adapted from `larp-nerr` commits `2ae5a4b`/`53e5a53`, GPL-3.0-or-later).
+struct RunCache {
+    sets: Box<[[RunEntry; 2]; RUN_CACHE_SETS]>,
+    victim: [u64; 2],
+    epoch: u32,
+}
+
+impl Default for RunCache {
+    fn default() -> Self {
+        let sets: Box<[[RunEntry; 2]; RUN_CACHE_SETS]> = vec![[RunEntry::default(); 2]; RUN_CACHE_SETS]
+            .into_boxed_slice()
+            .try_into()
+            .unwrap_or_else(|_| unreachable!("RUN_CACHE_SETS matches"));
+        Self { sets, victim: [0; 2], epoch: 1 }
+    }
+}
+
+impl RunCache {
+    #[inline]
+    fn set_index(key: &RunKey) -> usize {
+        let meta = u64::from(u32::from_ne_bytes(key.slots)) | (u64::from(key.live_copies) << 32);
+        let mut h = (key.run as u64)
+            .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+            ^ key.stamps[0]
+            ^ key.stamps[1].rotate_left(13)
+            ^ key.stamps[2].rotate_left(29)
+            ^ key.stamps[3].rotate_left(43)
+            ^ key.program.rotate_left(7)
+            ^ meta.wrapping_mul(0x517c_c1b7_2722_0a95);
+        h ^= h >> 30;
+        h = h.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        ((h ^ (h >> 27)) as usize) & (RUN_CACHE_SETS - 1)
+    }
+
+    #[inline]
+    fn get(&self, key: &RunKey) -> Option<(u32, u32)> {
+        let idx = Self::set_index(key);
+        let pair = &self.sets[idx];
+        if pair[0].epoch == self.epoch && pair[0].key == *key {
+            return Some((pair[0].first, pair[0].shifts));
+        }
+        if pair[1].epoch == self.epoch && pair[1].key == *key {
+            return Some((pair[1].first, pair[1].shifts));
+        }
+        None
+    }
+
+    #[inline]
+    fn insert(&mut self, key: RunKey, first: u32, shifts: u32) {
+        let idx = Self::set_index(&key);
+        let pair = &mut self.sets[idx];
+        let way = if pair[0].epoch != self.epoch || pair[0].key == key {
+            0
+        } else if pair[1].epoch != self.epoch || pair[1].key == key {
+            1
+        } else {
+            let word = idx >> 6;
+            let bit = 1u64 << (idx & 63);
+            let w = usize::from((self.victim[word] & bit) != 0);
+            self.victim[word] ^= bit;
+            w
+        };
+        pair[way] = RunEntry { epoch: self.epoch, first, shifts, key };
+    }
+
+    #[inline]
+    fn clear(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
+        if self.epoch == 0 {
+            self.epoch = 1;
+            self.victim = [0; 2];
+            self.sets.fill([RunEntry::default(); 2]);
+        }
+    }
+}
+
+/// Per-list descriptor run cache backed by either [`RunCache`] (`LARP_PC_RUN_CACHE=1`) or `Map` (`=0`).
+enum Runs {
+    Cache(RunCache),
+    Map(Map<RunKey, (u32, u32)>),
+}
+
+impl Runs {
+    fn new(use_cache: bool) -> Self {
+        if use_cache { Self::Cache(RunCache::default()) } else { Self::Map(Map::default()) }
+    }
+
+    #[inline]
+    fn get(&self, key: &RunKey) -> Option<(u32, u32)> {
+        match self {
+            Self::Cache(cache) => cache.get(key),
+            Self::Map(map) => map.get(key).copied(),
+        }
+    }
+
+    #[inline]
+    fn insert(&mut self, key: RunKey, value: (u32, u32)) {
+        match self {
+            Self::Cache(cache) => cache.insert(key, value.0, value.1),
+            Self::Map(map) => {
+                map.insert(key, value);
+            }
+        }
+    }
+
+    #[inline]
+    fn clear(&mut self) {
+        match self {
+            Self::Cache(cache) => cache.clear(),
+            Self::Map(map) => map.clear(),
+        }
     }
 }
 
@@ -1188,6 +1325,7 @@ pub(crate) struct Recorder {
     barrier_storage: Vec<Said>,
     /// Something was recorded that is worth running.
     worked: bool,
+    fast_target_bind: bool,
     pub(crate) tracker: Tracker,
     tally: Tally,
     /// Draws with vertex programs, whose numbers of corners a list in front makes; whether this list wrote memory such a list may read; whether
@@ -1227,7 +1365,7 @@ pub(crate) struct Recorder {
     /// An already checked state for arguments().
     checked: Option<(usize, usize)>,
     /// Runs of views put together in this list, with their raw views' shifts: by run and the tables' stamps.
-    runs: Map<RunKey, (u32, u32)>,
+    runs: Runs,
     /// The runs of views copied in a frame, by the slots they were copied from: most draws with other tables show the same ones.
     copies: Map<Vec<u32>, u32>,
     spare_keys: Vec<Vec<u32>>,
@@ -1408,6 +1546,7 @@ impl Recorder {
             record_opt: super::dlss_inputs::says("LARP_PC_RECORD_OPT"),
             recorder_opt: super::dlss_inputs::says("LARP_PC_RECORDER_OPT"),
             v2: super::dlss_inputs::says("LARP_PC_RECORDER_V2"),
+            fast_target_bind: super::targets::fast_target_bind(),
             open: None,
             token: 0,
             number: 0,
@@ -1445,7 +1584,7 @@ impl Recorder {
             recent: Default::default(),
             wanted: 0,
             checked: None,
-            runs: Map::default(),
+            runs: Runs::new(run_cache_enabled()),
             copies: Map::default(),
             spare_keys: Vec::new(),
             short_copies: Map::default(),
@@ -1993,6 +2132,7 @@ impl Recorder {
     pub(crate) fn segment(&mut self) {
         self.end();
         self.tracker.segment();
+        self.runs.clear();
         // (Between two segments a recorder keeps no texture alive.)
         self.bound.clear();
         self.program = None;
@@ -3346,15 +3486,24 @@ impl Recorder {
                 if colours == 1 {
                     super::laid::drawn_into(&tex.title);
                 }
-                self.bound.extend(t.with(&tex));
+                if self.fast_target_bind {
+                    t.push_bounds(tex, &mut self.bound);
+                } else {
+                    self.bound.extend(t.with(&tex));
+                }
             }
             let depth = match views[8] {
                 0 => None,
                 v => {
                     // SAFETY: as above.
                     let (tex, t) = unsafe { self.targets.get(&r.textures, v, true) }?;
-                    self.bound.extend(t.with(&tex));
-                    Some(t.at)
+                    let at = t.at;
+                    if self.fast_target_bind {
+                        t.push_bounds(tex, &mut self.bound);
+                    } else {
+                        self.bound.extend(t.with(&tex));
+                    }
+                    Some(at)
                 }
             };
             let cmd = commands(&self.open, list).ok_or("no list for render targets")?;
@@ -3379,15 +3528,17 @@ impl Recorder {
             let cmd = commands(&self.open, list)?;
             let viewport: [u32; 6] = ctx!(self, at::VIEWPORT);
             let viewport_dirty = self.fixed.viewport != Some(viewport);
+            let mut vp_xywh = None;
             if viewport_dirty {
                 self.fixed.viewport = Some(viewport);
-                let [x, y, w, h, from, to] = viewport.map(f32::from_bits);
+                let [x, y, w, h, from, to] = viewport_f32(viewport);
+                vp_xywh = Some([x, y, w, h]);
                 state_call!(cmd, RSSetViewports(&[D3D12_VIEWPORT { TopLeftX: x, TopLeftY: y, Width: w, Height: h, MinDepth: from, MaxDepth: to }]));
             }
             let pass = ctx!(self, at::SCISSOR);
             if !self.opt2 || viewport_dirty || self.fixed.pass_scissor != Some(pass) {
                 self.fixed.pass_scissor = Some(pass);
-                let [x, y, w, h, ..] = viewport.map(f32::from_bits);
+                let [x, y, w, h] = vp_xywh.unwrap_or_else(|| quad_f32([viewport[0], viewport[1], viewport[2], viewport[3]]));
                 let scissor = engine::scissor(pass, [x, y, w, h]);
                 if self.fixed.scissor != Some(scissor) {
                     self.fixed.scissor = Some(scissor);
@@ -3398,7 +3549,8 @@ impl Recorder {
             let blend: [u32; 4] = ctx!(self, at::BLEND_FACTOR);
             if self.fixed.blend != Some(blend) {
                 self.fixed.blend = Some(blend);
-                state_call!(cmd, OMSetBlendFactor(Some(&blend.map(f32::from_bits))));
+                let factor = quad_f32(blend);
+                state_call!(cmd, OMSetBlendFactor(Some(&factor)));
             }
             let stencil = ctx!(self, at::STENCIL, u32) & 0xff;
             if self.fixed.stencil != Some(stencil) {
@@ -4607,7 +4759,7 @@ impl Recorder {
             let ready_only = r.ready_runs && !live_copies && program != Some(overlap::MEASURES);
             let key = (self.seen.is_none() && (!ready_only || all_ready(run, slots.roots, &self.tables[n])))
                 .then(|| RunKey::new(run, slots.roots, &self.tables[n], r.run_mask, program, live_copies));
-            if let Some(known) = key.as_ref().and_then(|k| self.runs.get(k)).copied() {
+            if let Some(known) = key.as_ref().and_then(|k| self.runs.get(k)) {
                 self.tally.runs_kept += 1;
                 return known;
             }
@@ -5031,4 +5183,141 @@ fn prefetch_views_identifies_only_non_null_transient_records_and_honors_switch()
     assert!(!is_non_persistent_view_record(base + 32 * u64::from(TITLE - 1) + 31, base));
     assert!(is_non_persistent_view_record(base + 32 * u64::from(TITLE), base));
     assert!(is_non_persistent_view_record(base.wrapping_sub(32), base));
+}
+
+/// Direct `[u32; 6]` -> `[f32; 6]` bit conversion without `core::array::map` overhead.
+/// Bit-exact with `v.map(f32::from_bits)` for every bit pattern including `NaN` payloads and `-0.0`.
+#[inline(always)]
+fn viewport_f32(v: [u32; 6]) -> [f32; 6] {
+    [
+        f32::from_bits(v[0]),
+        f32::from_bits(v[1]),
+        f32::from_bits(v[2]),
+        f32::from_bits(v[3]),
+        f32::from_bits(v[4]),
+        f32::from_bits(v[5]),
+    ]
+}
+
+/// Direct `[u32; 4]` -> `[f32; 4]` bit conversion without `core::array::map` overhead.
+#[inline(always)]
+fn quad_f32(v: [u32; 4]) -> [f32; 4] {
+    [f32::from_bits(v[0]), f32::from_bits(v[1]), f32::from_bits(v[2]), f32::from_bits(v[3])]
+}
+
+#[test]
+fn viewport_and_quad_f32_are_bit_exact() {
+    let special = [0u32, 0x8000_0000, 0x3f80_0000, 0x7f80_0000, 0xff80_0000, 0x7fc0_1234, 0xffc0_5678, 1];
+    for start in 0..special.len() {
+        let vp = std::array::from_fn(|k| special[(start + k) % special.len()]);
+        assert_eq!(viewport_f32(vp).map(f32::to_bits), vp.map(f32::from_bits).map(f32::to_bits));
+        let q = [vp[0], vp[1], vp[2], vp[3]];
+        assert_eq!(quad_f32(q).map(f32::to_bits), q.map(f32::from_bits).map(f32::to_bits));
+    }
+}
+
+#[test]
+fn run_cache_two_way_128_set_hit_evict_epoch_clear_and_wrap() {
+    let mut cache = RunCache::default();
+    // Exercise eviction in both victim words: one set in 0..64 and one set in 64..128.
+    for target_range in [0..64usize, 64..128usize] {
+        let mut target_set = None;
+        let mut keys = Vec::new();
+        for id in 1usize..10_000 {
+            let key = RunKey { run: id * 64, stamps: [id as u64, 20, 30, 40], slots: [0, 1, 2, 3], program: 0, live_copies: false };
+            let idx = RunCache::set_index(&key);
+            if target_range.contains(&idx) {
+                let want = *target_set.get_or_insert(idx);
+                if idx == want {
+                    keys.push(key);
+                    if keys.len() == 3 {
+                        break;
+                    }
+                }
+            }
+        }
+        assert_eq!(keys.len(), 3, "failed to find 3 colliding keys in {target_range:?}");
+        let [k0, k1, k2] = [keys[0], keys[1], keys[2]];
+
+        cache.insert(k0, 100, 1);
+        cache.insert(k1, 200, 2);
+        assert_eq!(cache.get(&k0), Some((100, 1)));
+        assert_eq!(cache.get(&k1), Some((200, 2)));
+
+        // Updating an existing key preserves the sibling way.
+        cache.insert(k0, 101, 3);
+        assert_eq!(cache.get(&k0), Some((101, 3)));
+        assert_eq!(cache.get(&k1), Some((200, 2)));
+
+        // Inserting a 3rd colliding key evicts way 0 and toggles the set's victim bit to way 1.
+        cache.insert(k2, 300, 4);
+        assert_eq!(cache.get(&k2), Some((300, 4)));
+        assert_eq!(cache.get(&k1), Some((200, 2)));
+        assert_eq!(cache.get(&k0), None);
+
+        // O(1) epoch bump invalidates all entries.
+        let prev_epoch = cache.epoch;
+        cache.clear();
+        assert_eq!(cache.epoch, prev_epoch + 1);
+        assert_eq!(cache.get(&k1), None);
+        assert_eq!(cache.get(&k2), None);
+    }
+
+    // Epoch wraparound from u32::MAX resets cleanly to epoch = 1 with wiped entries and victim bits.
+    let k0 = RunKey { run: 0x1000, stamps: [1, 2, 3, 4], slots: [0, 1, 2, 3], program: 0, live_copies: false };
+    let k1 = RunKey { run: 0x2000, stamps: [5, 6, 7, 8], slots: [4, 5, 6, 7], program: 9, live_copies: true };
+    cache.insert(k0, 400, 5);
+    cache.epoch = u32::MAX;
+    cache.insert(k1, 500, 6);
+    assert_eq!(cache.get(&k1), Some((500, 6)));
+    cache.clear();
+    assert_eq!(cache.epoch, 1);
+    assert_eq!(cache.victim, [0, 0]);
+    assert_eq!(cache.get(&k0), None);
+    assert_eq!(cache.get(&k1), None);
+}
+
+#[test]
+fn runs_cache_vs_map_differential_parity() {
+    let run_a = test_run(&[2, 5, 2]);
+    let run_b = test_run(&[0, 1]);
+    let mut roots = Roots { tables: [(1, 3), (2, 2), (3, 5), (0, 2)], ..Default::default() };
+    let mut tables = [10, 11, 12, 0].map(|stamp| Table { stamp, ..Default::default() });
+
+    let mut on = Runs::new(true);
+    let mut off = Runs::new(false);
+
+    let k1 = RunKey::new(&run_a, &roots, &tables, true, None, false);
+    let k2 = RunKey::new(&run_a, &roots, &tables, true, Some(7), false);
+    let k3 = RunKey::new(&run_a, &roots, &tables, true, Some(7), true);
+    let k4 = RunKey::new(&run_b, &roots, &tables, false, None, false);
+    roots.tables.swap(1, 2);
+    let k5 = RunKey::new(&run_a, &roots, &tables, true, None, false);
+    tables[1].stamp += 1;
+    let k6 = RunKey::new(&run_a, &roots, &tables, true, None, false);
+
+    let entries = [(k1, (10, 0x1)), (k2, (20, 0x2)), (k3, (30, 0x3)), (k4, (40, 0x4)), (k5, (50, 0x5))];
+    for &(k, v) in &entries {
+        on.insert(k, v);
+        off.insert(k, v);
+    }
+    for &(k, _) in &entries {
+        assert_eq!(on.get(&k), off.get(&k));
+    }
+    assert_eq!(on.get(&k6), off.get(&k6));
+    assert_eq!(on.get(&k6), None);
+
+    // Overwrite existing key.
+    on.insert(k2, (22, 0x22));
+    off.insert(k2, (22, 0x22));
+    assert_eq!(on.get(&k2), off.get(&k2));
+    assert_eq!(on.get(&k2), Some((22, 0x22)));
+
+    // Clear invalidates identically on both paths.
+    on.clear();
+    off.clear();
+    for &(k, _) in &entries {
+        assert_eq!(on.get(&k), None);
+        assert_eq!(off.get(&k), None);
+    }
 }

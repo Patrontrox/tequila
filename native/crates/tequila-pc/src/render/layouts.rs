@@ -17,6 +17,10 @@
 //! from doing side by side what has nothing to do with each other. What does count too is that a texture's barrier says
 //! exactly what is done in the layout it is written in ([`Layout::uses`]): "anything by anybody" on both sides took 2.6 us instead of a half
 //! (measured in `barriers_cost.rs`), and there are some hundred in a frame.
+//!
+//! The 4-slot MRU `tex_cache` in `Tracker::states` is adapted from `larp-nerr` commit `153911b`
+//! (GPL-3.0-or-later), and `Copy` `BoundKey` target tracking complements `water-baseline` commit
+//! `11b47cd` (GPL-3.0-or-later).
 use std::sync::Arc;
 
 use windows::Win32::Graphics::Direct3D12::*;
@@ -193,6 +197,173 @@ pub(super) fn barrier_v2() -> bool {
     *ON.get_or_init(|| super::dlss_inputs::says("LARP_PC_BARRIER_V2"))
 }
 
+/// `LARP_PC_BARRIER_TEX_CACHE=0`: disable the 4-slot MRU state lookup cache in [`Tracker::states`].
+pub(super) fn barrier_tex_cache() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| super::dlss_inputs::says("LARP_PC_BARRIER_TEX_CACHE"))
+}
+
+#[derive(Clone, Copy)]
+struct FastTargetBind(bool);
+
+impl Default for FastTargetBind {
+    fn default() -> Self {
+        Self(super::targets::fast_target_bind())
+    }
+}
+
+/// Number of MRU slots in [`States::tex_cache`].
+const TEX_CACHE_SLOTS: usize = 4;
+/// Sentinel entry index for an unoccupied [`States::tex_cache`] slot.
+const TEX_CACHE_EMPTY: u32 = u32::MAX;
+
+/// Dense texture state storage with a 4-slot MRU `tex_cache` fronting the texture-ID index
+/// (adapted from `larp-nerr` commit `153911b`, GPL-3.0-or-later).
+struct States {
+    entries: Vec<State>,
+    index: Map<u32, u32>,
+    tex_cache: [(u32, u32); TEX_CACHE_SLOTS],
+    cache_on: bool,
+}
+
+impl Default for States {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            index: Map::default(),
+            tex_cache: [(0, TEX_CACHE_EMPTY); TEX_CACHE_SLOTS],
+            cache_on: barrier_tex_cache(),
+        }
+    }
+}
+
+impl States {
+    #[inline]
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    #[inline]
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    #[inline]
+    fn invalidate_cache(&mut self) {
+        self.tex_cache = [(0, TEX_CACHE_EMPTY); TEX_CACHE_SLOTS];
+    }
+
+    #[inline]
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.index.clear();
+        self.invalidate_cache();
+    }
+
+    #[inline]
+    fn promote_new(&mut self, id: u32, idx: u32) {
+        self.tex_cache.copy_within(0..TEX_CACHE_SLOTS - 1, 1);
+        self.tex_cache[0] = (id, idx);
+    }
+
+    #[cfg(test)]
+    #[inline]
+    fn get(&self, id: &u32) -> Option<&State> {
+        let id = *id;
+        if self.cache_on {
+            for &(cached_id, idx) in &self.tex_cache {
+                if idx != TEX_CACHE_EMPTY && cached_id == id {
+                    return self.entries.get(idx as usize);
+                }
+            }
+        }
+        let &idx = self.index.get(&id)?;
+        self.entries.get(idx as usize)
+    }
+
+    #[inline]
+    fn get_mut(&mut self, id: &u32) -> Option<&mut State> {
+        let id = *id;
+        if self.cache_on {
+            for slot in 0..TEX_CACHE_SLOTS {
+                let (cached_id, idx) = self.tex_cache[slot];
+                if idx != TEX_CACHE_EMPTY && cached_id == id {
+                    if slot != 0 {
+                        self.tex_cache.copy_within(0..slot, 1);
+                        self.tex_cache[0] = (cached_id, idx);
+                    }
+                    return self.entries.get_mut(idx as usize);
+                }
+            }
+        }
+        let idx = *self.index.get(&id)?;
+        if self.cache_on {
+            self.promote_new(id, idx);
+        }
+        self.entries.get_mut(idx as usize)
+    }
+
+    #[inline]
+    fn get_or_insert(&mut self, tex: &Arc<Tex>, in_place: InPlace) -> &mut State {
+        let id = tex.id;
+        if self.cache_on {
+            for slot in 0..TEX_CACHE_SLOTS {
+                let (cached_id, idx) = self.tex_cache[slot];
+                if idx != TEX_CACHE_EMPTY && cached_id == id {
+                    if slot != 0 {
+                        self.tex_cache.copy_within(0..slot, 1);
+                        self.tex_cache[0] = (cached_id, idx);
+                    }
+                    return &mut self.entries[idx as usize];
+                }
+            }
+        }
+        let idx = if let Some(&idx) = self.index.get(&id) {
+            idx
+        } else {
+            debug_assert!(self.entries.len() < TEX_CACHE_EMPTY as usize);
+            let idx = self.entries.len() as u32;
+            self.entries.push(State::new(tex, in_place));
+            self.index.insert(id, idx);
+            idx
+        };
+        if self.cache_on {
+            self.promote_new(id, idx);
+        }
+        &mut self.entries[idx as usize]
+    }
+
+    #[cfg(test)]
+    fn remove(&mut self, id: &u32) -> Option<State> {
+        let idx = self.index.remove(id)? as usize;
+        let removed = self.entries.swap_remove(idx);
+        if let Some(moved) = self.entries.get(idx) {
+            self.index.insert(moved.tex.id, idx as u32);
+        }
+        self.invalidate_cache();
+        Some(removed)
+    }
+
+    #[inline]
+    fn values(&self) -> std::slice::Iter<'_, State> {
+        self.entries.iter()
+    }
+
+    #[inline]
+    fn values_mut(&mut self) -> std::slice::IterMut<'_, State> {
+        self.entries.iter_mut()
+    }
+}
+
+#[cfg(test)]
+impl std::ops::Index<&u32> for States {
+    type Output = State;
+
+    fn index(&self, id: &u32) -> &State {
+        self.get(id).expect("missing texture state")
+    }
+}
+
 /// The most subresources whose layouts are kept without an allocation: as many as fit where the pointer to more would be. That is a whole chain
 /// of levels.
 const FEW: usize = 22;
@@ -283,6 +454,22 @@ pub(crate) struct Bound {
     pub(crate) tex: Arc<Tex>,
     pub(crate) range: Range,
     pub(crate) layout: Layout,
+}
+
+/// `Copy` target binding key kept by [`Tracker`] when `LARP_PC_FAST_TARGET_BIND` is enabled,
+/// avoiding `Arc<Tex>` clone/drop churn (`Tracker::states` keeps each bound texture alive for the segment).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct BoundKey {
+    id: u32,
+    range: Range,
+    layout: Layout,
+}
+
+impl BoundKey {
+    #[inline]
+    fn of(b: &Bound) -> Self {
+        Self { id: b.tex.id, range: b.range, layout: b.layout }
+    }
 }
 
 impl Bound {
@@ -451,7 +638,7 @@ impl Pending {
 
     /// At list end, undo only unissued changes, newest batch first. No command has used these
     /// intermediate layouts. A twin may have a copy between barriers, so keep that sequence intact.
-    fn unwind(&mut self, states: &mut Map<u32, State>) -> bool {
+    fn unwind(&mut self, states: &mut States) -> bool {
         if self.changes.iter().any(|c| c.twins[0] != 0) {
             return false;
         }
@@ -761,10 +948,12 @@ pub(crate) struct Tracker {
     /// Incremented by clears and copies, which can interrupt a draw sequence.
     pub(super) transfers: u64,
     defer_uavs: bool,
-    states: Map<u32, State>,
+    states: States,
     /// One of the states with [`Tex::in_place`] may have `wrote` set. While it is not so, [`Self::written`] has nothing to look for.
     in_place_wrote: bool,
-    bound: Vec<Bound>,
+    fast_target_bind: FastTargetBind,
+    bound: Vec<BoundKey>,
+    bound_legacy: Vec<Bound>,
     /// The bound targets are in their layouts.
     settled: bool,
     pending: Pending,
@@ -864,7 +1053,16 @@ impl Tracker {
 
     fn entry(&mut self, tex: &Arc<Tex>) -> &mut State {
         let in_place = self.in_place;
-        self.states.entry(tex.id).or_insert_with(|| State::new(tex, in_place))
+        self.states.get_or_insert(tex, in_place)
+    }
+
+    #[inline]
+    fn is_bound(&self, id: u32) -> bool {
+        if self.fast_target_bind.0 {
+            self.bound.iter().any(|b| b.id == id)
+        } else {
+            self.bound_legacy.iter().any(|b| b.tex.id == id)
+        }
     }
 
     /// The engine says how a part of a texture is used from here on: shaders write it, or not. `now`: the change is due (a list of ours is
@@ -889,7 +1087,7 @@ impl Tracker {
             state
         } else {
             let in_place = self.in_place;
-            let state = self.states.entry(tex.id).or_insert_with(|| State::new(tex, in_place));
+            let state = self.states.get_or_insert(tex, in_place);
             debug_assert!(state.twins.as_ref().zip(twins.as_ref()).is_none_or(|(a, b)| Arc::ptr_eq(a, b)), "they went while somebody held them");
             if state.twins.is_none() {
                 state.twins = twins;
@@ -914,7 +1112,7 @@ impl Tracker {
         } else if now {
             Self::turn(&mut self.pending, &mut self.waits, &mut self.in_place_wrote, state, range, |_, _| to);
         }
-        if self.bound.iter().any(|b| b.tex.id == tex.id) {
+        if self.is_bound(tex.id) {
             self.settled = false;
         }
     }
@@ -955,8 +1153,17 @@ impl Tracker {
 
     #[cold]
     fn catch_up(&mut self) {
+        let fast_target_bind = self.fast_target_bind.0;
         for id in self.behind.drain(..) {
-            let Some(state) = self.states.get_mut(&id).filter(|_| !self.bound.iter().any(|b| b.tex.id == id)) else { continue };
+            let is_bound = if fast_target_bind {
+                self.bound.iter().any(|b| b.id == id)
+            } else {
+                self.bound_legacy.iter().any(|b| b.tex.id == id)
+            };
+            if is_bound {
+                continue;
+            }
+            let Some(state) = self.states.get_mut(&id) else { continue };
             for i in 0..state.now.len() {
                 if state.want[i] == Layout::Written && state.now[i] != Layout::Written {
                     Self::turn(&mut self.pending, &mut self.waits, &mut self.in_place_wrote, state, Range::one(i as u32, 1, 1), |_, _| Layout::Written);
@@ -1003,28 +1210,50 @@ impl Tracker {
 
     /// The next draw's targets. (Told again for every draw: nothing to do as long as they are the same and nothing moved them.)
     pub(crate) fn bind(&mut self, targets: &[Bound]) {
-        let same = self.bound.len() == targets.len()
-            && self.bound.iter().zip(targets).all(|(a, b)| a.tex.id == b.tex.id && a.range == b.range && a.layout == b.layout);
-        if same && self.settled {
-            return;
-        }
-        if !same {
-            // What is no target any more goes back; what stays one keeps its layout.
-            let mut before = std::mem::take(&mut self.bound);
-            for b in before.iter().filter(|b| !targets.iter().any(|t| t.tex.id == b.tex.id && t.range == b.range)) {
-                self.back(b);
+        if self.fast_target_bind.0 {
+            let same = self.bound.len() == targets.len()
+                && self.bound.iter().zip(targets).all(|(a, b)| a.id == b.tex.id && a.range == b.range && a.layout == b.layout);
+            if same && self.settled {
+                return;
             }
-            if self.in_place.0 {
-                before.clear();
-            } else {
-                before = Vec::new();
+            if !same {
+                // What is no target any more goes back; what stays one keeps its layout.
+                let mut before = std::mem::take(&mut self.bound);
+                for b in before.iter().filter(|b| !targets.iter().any(|t| t.tex.id == b.id && t.range == b.range)) {
+                    self.back_key(*b);
+                }
+                if self.in_place.0 {
+                    before.clear();
+                } else {
+                    before = Vec::new();
+                }
+                before.extend(targets.iter().map(BoundKey::of));
+                self.bound = before;
             }
-            before.extend_from_slice(targets);
-            self.bound = before;
+        } else {
+            let same = self.bound_legacy.len() == targets.len()
+                && self.bound_legacy.iter().zip(targets).all(|(a, b)| a.tex.id == b.tex.id && a.range == b.range && a.layout == b.layout);
+            if same && self.settled {
+                return;
+            }
+            if !same {
+                // What is no target any more goes back; what stays one keeps its layout.
+                let mut before = std::mem::take(&mut self.bound_legacy);
+                for b in before.iter().filter(|b| !targets.iter().any(|t| t.tex.id == b.tex.id && t.range == b.range)) {
+                    self.back(b);
+                }
+                if self.in_place.0 {
+                    before.clear();
+                } else {
+                    before = Vec::new();
+                }
+                before.extend_from_slice(targets);
+                self.bound_legacy = before;
+            }
         }
         let in_place = self.in_place;
         for b in targets {
-            let state = self.states.entry(b.tex.id).or_insert_with(|| State::new(&b.tex, in_place));
+            let state = self.states.get_or_insert(&b.tex, in_place);
             Self::turn(&mut self.pending, &mut self.waits, &mut self.in_place_wrote, state, b.range, |_, _| b.layout);
         }
         self.settled = true;
@@ -1034,13 +1263,20 @@ impl Tracker {
     #[cfg(test)]
     pub(crate) fn unbind(&mut self) {
         for b in std::mem::take(&mut self.bound) {
+            self.back_key(b);
+        }
+        for b in std::mem::take(&mut self.bound_legacy) {
             self.back(&b);
         }
         self.settled = false;
     }
 
     fn back(&mut self, b: &Bound) {
-        if let Some(state) = self.states.get_mut(&b.tex.id) {
+        self.back_key(BoundKey::of(b));
+    }
+
+    fn back_key(&mut self, b: BoundKey) {
+        if let Some(state) = self.states.get_mut(&b.id) {
             Self::turn(&mut self.pending, &mut self.waits, &mut self.in_place_wrote, state, b.range, |s, i| s.want[i]);
         }
     }
@@ -1058,7 +1294,8 @@ impl Tracker {
         if !tex.near {
             return self.visit(tex, whole);
         }
-        let state = self.states.entry(tex.id).or_insert_with(|| State::new(tex, self.in_place));
+        let in_place = self.in_place;
+        let state = self.states.get_or_insert(tex, in_place);
         Self::turn(&mut self.pending, &mut self.waits, &mut self.in_place_wrote, state, whole, |_, _| Layout::Open);
     }
 
@@ -1071,7 +1308,7 @@ impl Tracker {
                 self.pending.restores_since(start);
             }
         }
-        if self.bound.iter().any(|b| b.tex.id == tex.id) {
+        if self.is_bound(tex.id) {
             self.settled = false;
         }
     }
@@ -1170,12 +1407,13 @@ impl Tracker {
 
     /// What the list being recorded wrote or tested against so far, since this was last asked.
     pub(crate) fn touched(&mut self, mut written: impl FnMut(u32, bool)) {
-        for (id, state) in &mut self.states {
+        for state in self.states.values_mut() {
+            let id = state.tex.id;
             if std::mem::take(&mut state.drawn) {
-                written(*id, true);
+                written(id, true);
             }
             if std::mem::take(&mut state.tested) {
-                written(*id, false);
+                written(id, false);
             }
         }
     }
@@ -1225,6 +1463,7 @@ impl Tracker {
         self.sleeping.clear();
         let written = self.written();
         self.bound.clear();
+        self.bound_legacy.clear();
         self.settled = false;
         // Keep outstanding engine edges intact. Per-texture barriers already
         // cover the actual RT, UAV and depth layouts (including read-only depth).
@@ -1255,6 +1494,7 @@ impl Tracker {
         self.sleeping.clear();
         self.pending.clear();
         self.waits.clear();
+        self.states.invalidate_cache();
     }
 
     /// The textures that left home in this segment.
@@ -3340,5 +3580,130 @@ mod tests {
         assert!(before.3 > 0 && now.3 == 0, "global barrier heap capacity: {} vs {}", before.3, now.3);
         let said = gpu.complaints();
         assert!(said.is_empty(), "{}", said.join(" | "));
+    }
+
+    #[test]
+    fn fast_target_bind_bound_key_on_vs_off_parity_and_refcount() {
+        let Some(gpu) = checked_gpu() else { return };
+        let textures = Textures::new(&gpu.device).unwrap();
+        let a = texture(&textures, 2, 1, 28, TARGET | UNORDERED);
+        let b = texture(&textures, 2, 1, 28, TARGET | UNORDERED);
+        let depth = texture(&textures, 1, 1, 118, DEPTH);
+        let r_a0 = Range::one(0, 2, 1);
+        let r_a1 = Range::one(1, 2, 1);
+        let r_b = Range::whole(&b);
+        let r_d0 = Range { planes: [0, 1], ..Range::whole(&depth) };
+        let r_d1 = Range { planes: [1, 1], ..Range::whole(&depth) };
+
+        let run = |fast: bool| {
+            let mut t = Tracker { fast_target_bind: FastTargetBind(fast), ..Tracker::recording(false) };
+            let mut snapshots = Vec::new();
+            t.enter(true);
+            t.state(&a, Range::whole(&a), true, true);
+            let first = [
+                Bound { tex: a.clone(), range: r_a0, layout: Layout::Target },
+                Bound { tex: depth.clone(), range: r_d0, layout: Layout::Depth },
+                Bound { tex: depth.clone(), range: r_d1, layout: Layout::DepthRead },
+            ];
+            let a_refs_before = Arc::strong_count(&a);
+            let d_refs_before = Arc::strong_count(&depth);
+            t.bind(&first);
+            let a_refs_bound = Arc::strong_count(&a);
+            let d_refs_bound = Arc::strong_count(&depth);
+            // `a` was already in `states`; fast path adds 0 refs, legacy path adds 1 ref in `bound_legacy`.
+            assert_eq!(a_refs_bound - a_refs_before, usize::from(!fast));
+            // `depth` was inserted into `states` (+1); fast path adds 0 bound refs, legacy adds 2 (two planes).
+            assert_eq!(d_refs_bound - d_refs_before, 1 + 2 * usize::from(!fast));
+            snapshots.push((t.pending.changes.clone(), t.targets_settled(), t.layout(&a, 0), t.layout(&a, 1), t.layout(&depth, 0), t.layout(&depth, 1)));
+
+            // Repeat identical bind is a settled no-op on both paths.
+            t.bind(&first);
+            snapshots.push((t.pending.changes.clone(), t.targets_settled(), t.layout(&a, 0), t.layout(&a, 1), t.layout(&depth, 0), t.layout(&depth, 1)));
+
+            // State change on a bound target clears `settled`.
+            t.state(&a, r_a1, false, true);
+            assert!(!t.targets_settled());
+            // Rebind swapping `a` -> `b` while keeping depth plane 0 returns `a` to `want` and depth plane 1 to `want`.
+            let second = [
+                Bound { tex: b.clone(), range: r_b, layout: Layout::Target },
+                Bound { tex: depth.clone(), range: r_d0, layout: Layout::DepthRead },
+            ];
+            t.bind(&second);
+            snapshots.push((t.pending.changes.clone(), t.targets_settled(), t.layout(&a, 0), t.layout(&a, 1), t.layout(&depth, 0), t.layout(&depth, 1)));
+
+            // Visit/after_visit on bound texture `b` clears `settled`.
+            t.visit(&b, r_b);
+            t.after_visit(&b, r_b);
+            assert!(!t.targets_settled());
+            t.unbind();
+            snapshots.push((t.pending.changes.clone(), t.targets_settled(), t.layout(&a, 0), t.layout(&a, 1), t.layout(&depth, 0), t.layout(&depth, 1)));
+            t.leave();
+            let mut touched = Vec::new();
+            t.touched(|id, drawn| touched.push((id, drawn)));
+            (snapshots, t.pending.changes, touched)
+        };
+
+        let (on, off) = (run(true), run(false));
+        assert_eq!(on, off);
+        assert_eq!(gpu.complaints(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn barrier_tex_cache_mru_on_vs_off_parity_and_invalidation() {
+        let Some(gpu) = checked_gpu() else { return };
+        let textures = Textures::new(&gpu.device).unwrap();
+        let all: Vec<Arc<Tex>> = (0..6).map(|_| texture(&textures, 2, 1, 28, TARGET | UNORDERED)).collect();
+
+        let run = |cache_on: bool| {
+            let mut t = Tracker::recording(false);
+            t.states.cache_on = cache_on;
+            t.enter(true);
+            for (k, tex) in all.iter().enumerate() {
+                t.state(tex, Range::one((k % 2) as u32, 2, 1), true, true);
+            }
+            if cache_on {
+                // Most recent 4 textures occupy MRU slots [0..4] in reverse access order.
+                assert_eq!(t.states.tex_cache.map(|(id, _)| id), [all[5].id, all[4].id, all[3].id, all[2].id]);
+            } else {
+                assert!(t.states.tex_cache.iter().all(|&(_, idx)| idx == TEX_CACHE_EMPTY));
+            }
+            // Touch an evicted texture (all[0]) and a cached texture (all[3]) repeatedly.
+            t.visit(&all[0], Range::whole(&all[0]));
+            t.after_visit(&all[0], Range::whole(&all[0]));
+            t.state(&all[3], Range::whole(&all[3]), false, true);
+            if cache_on {
+                assert_eq!(t.states.tex_cache[0].0, all[3].id);
+                assert_eq!(t.states.tex_cache[1].0, all[0].id);
+            }
+            let changes = t.pending.changes.clone();
+            let layouts: Vec<_> = all.iter().map(|tex| (t.layout(tex, 0), t.layout(tex, 1))).collect();
+            let mut touched = Vec::new();
+            t.touched(|id, drawn| touched.push((id, drawn)));
+            t.leave();
+            let leave_changes = t.pending.changes.clone();
+            t.forget();
+            // forget() invalidates tex_cache without losing states.
+            assert!(t.states.tex_cache.iter().all(|&(_, idx)| idx == TEX_CACHE_EMPTY));
+            assert_eq!(t.states.len(), all.len());
+            // Re-populate cache then verify remove() and segment()/clear() invalidate it.
+            let _ = t.states.get_mut(&all[1].id);
+            if cache_on {
+                assert_eq!(t.states.tex_cache[0].0, all[1].id);
+            }
+            assert!(t.states.remove(&all[1].id).is_some());
+            assert!(t.states.tex_cache.iter().all(|&(_, idx)| idx == TEX_CACHE_EMPTY));
+            // Remaining entries still resolve accurately after swap_remove.
+            for (i, tex) in all.iter().enumerate() {
+                assert_eq!(t.states.get(&tex.id).is_some(), i != 1);
+            }
+            t.segment();
+            assert!(t.states.is_empty());
+            assert!(t.states.tex_cache.iter().all(|&(_, idx)| idx == TEX_CACHE_EMPTY));
+            (changes, layouts, touched, leave_changes)
+        };
+
+        let (on, off) = (run(true), run(false));
+        assert_eq!(on, off);
+        assert_eq!(gpu.complaints(), Vec::<String>::new());
     }
 }
