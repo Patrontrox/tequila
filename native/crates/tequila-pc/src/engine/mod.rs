@@ -97,6 +97,7 @@ mod ray_scene;
 mod record32;
 mod record_guard;
 mod record_room;
+mod release_lists;
 mod repairguard;
 mod requests;
 mod rt_gather;
@@ -321,6 +322,9 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     // (Two ends of the game Darner's players met, kept from happening.)
     record_guard::install(crate::title::BUILD, base);
     record_room::install(crate::title::BUILD, base);
+    // (Room for what a picture gives back, on unless `LARP_RELEASE_LISTS=0`.)
+    // SAFETY: by contract.
+    unsafe { release_lists::install(base) };
     // (Off with `LARP_TITLE_CAP_EH=0`: as many records from the layout on, and the lists of map objects' instances kept as they are for their fires.)
     title_cap_eh::install(crate::title::BUILD, base);
     map_instances_eh::install(crate::title::BUILD, base);
