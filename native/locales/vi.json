@@ -2065,6 +2065,8 @@
         "setting.traced_glow.label": "Ánh sáng biển hiệu trong path tracing",
         "setting.vertex_shapes.about": "Chỉ NVIDIA. Vẽ hình khối của trò chơi theo cách các card này có thể làm nhanh hơn. Hình ảnh như nhau. Nếu trò chơi khởi động khi tắt, muốn bật phải khởi động lại.",
         "setting.vertex_shapes.label": "Hình khối bằng chương trình đỉnh",
+        "setting.traced_glass.about": "Khi bật path tracing trong phản chiếu, những gì cửa sổ, tủ kính và kính xe phản chiếu cũng nhận ánh sáng như vậy. Tắt: kính giữ phản chiếu của trò chơi.",
+        "setting.traced_glass.label": "Path tracing trong kính",
         "setting.traced_light.about": "usual: ánh sáng game lưu sẵn. real: bề mặt và đèn thật. max: các khung hình trước cũng góp phần, thêm tối đa 0,5 GB.",
         "setting.traced_light.label": "Ánh sáng của Path Tracing Full",
         "setting.traced_water.about": "Khi bật path tracing trong phản chiếu, những gì biển, hồ bơi và kênh phản chiếu cũng nhận ánh sáng như vậy. Tắt: nước giữ phản chiếu của trò chơi.",

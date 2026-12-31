@@ -2066,6 +2066,8 @@
         "setting.traced_glow.label": "Light of signs in path tracing",
         "setting.vertex_shapes.about": "NVIDIA only. Draws the game's mesh programs in the way its cards may do faster. The picture is the same. If the game starts with it off, turning it on needs a restart.",
         "setting.vertex_shapes.label": "Shapes as vertex programs",
+        "setting.traced_glass.about": "With path tracing in reflections, what windows, shop fronts and the glass of cars mirror gets its light the same way. Off: glass keeps the game's own reflections.",
+        "setting.traced_glass.label": "Path tracing in glass",
         "setting.traced_light.about": "usual: rays end at the game's stored light. real: they read the real surface and its lamps. max: earlier frames help too, with up to 0.5 GB more.",
         "setting.traced_light.label": "Light in Path Tracing Full",
         "setting.traced_water.about": "With path tracing in reflections, what seas, pools and canals mirror gets its light the same way. Off: water keeps the game's own reflections.",

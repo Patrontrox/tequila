@@ -2065,6 +2065,8 @@
         "setting.traced_glow.label": "Světlo reklam v path tracingu",
         "setting.vertex_shapes.about": "Jen NVIDIA. Kreslí tvary hry způsobem, který tyto karty mohou zvládat rychleji. Obraz je stejný. Pokud hra začne s vypnutým, zapnutí vyžaduje restart.",
         "setting.vertex_shapes.label": "Tvary jako vertexové programy",
+        "setting.traced_glass.about": "S path tracingem v odrazech dostane stejně světlo i to, co zrcadlí okna, výlohy a skla aut. Vypnuto: sklo má odrazy ze hry.",
+        "setting.traced_glass.label": "Path tracing ve skle",
         "setting.traced_light.about": "usual: světlo uložené hrou. real: skutečné povrchy a lampy. max: pomáhají i dřívější snímky, až o 0,5 GB víc.",
         "setting.traced_light.label": "Světlo v Path Tracing Full",
         "setting.traced_water.about": "S path tracingem v odrazech dostane stejně světlo i to, co zrcadlí moře, bazény a kanály. Vypnuto: voda má odrazy ze hry.",

@@ -2069,6 +2069,8 @@
         "setting.traced_glow.label": "Lumière des enseignes en path tracing",
         "setting.vertex_shapes.about": "NVIDIA seulement. Dessine les formes du jeu comme ces cartes peuvent le faire plus vite. L'image est la même. Si le jeu démarre sans, l'activer demande un redémarrage.",
         "setting.vertex_shapes.label": "Formes en programmes de sommets",
+        "setting.traced_glass.about": "Avec le path tracing dans les reflets, ce que reflètent fenêtres, vitrines et vitres de voiture est éclairé de même. Désactivé : le verre garde les reflets du jeu.",
+        "setting.traced_glass.label": "Path tracing dans le verre",
         "setting.traced_light.about": "usual : lumière stockée par le jeu. real : vraies surfaces et lampes. max : les images précédentes aident aussi, jusqu'à 0,5 Go de plus.",
         "setting.traced_light.label": "Lumière du Path Tracing Full",
         "setting.traced_water.about": "Avec le path tracing dans les reflets, ce que reflètent la mer, les piscines et les canaux est éclairé de même. Désactivé : l'eau garde les reflets du jeu.",

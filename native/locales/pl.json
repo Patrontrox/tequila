@@ -2065,6 +2065,8 @@
         "setting.traced_glow.label": "Światło szyldów w path tracingu",
         "setting.vertex_shapes.about": "Tylko NVIDIA. Rysuje kształty gry tak, jak te karty mogą robić to szybciej. Obraz jest ten sam. Jeśli gra ruszy bez tego, włączenie wymaga restartu.",
         "setting.vertex_shapes.label": "Kształty jako programy wierzchołków",
+        "setting.traced_glass.about": "Z path tracingiem w odbiciach także to, co odbijają okna, witryny i szyby aut, dostaje tak światło. Wyłączone: szkło ma odbicia z gry.",
+        "setting.traced_glass.label": "Path tracing w szkle",
         "setting.traced_light.about": "usual: światło zapisane przez grę. real: prawdziwe powierzchnie i lampy. max: pomagają też wcześniejsze klatki, do 0,5 GB więcej.",
         "setting.traced_light.label": "Światło w Path Tracing Full",
         "setting.traced_water.about": "Z path tracingiem w odbiciach także to, co odbija morze, baseny i kanały, dostaje tak światło. Wyłączone: woda ma odbicia z gry.",

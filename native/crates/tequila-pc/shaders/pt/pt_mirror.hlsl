@@ -13,14 +13,17 @@
 #define RAYS_SLOT     pt_probe_mode
 #define DISTANCE_SLOT pt_scene_pad0
 #define MIRROR_FLAGS  pt_scene_pad1
-// For water: the depth of what the picture shows, as in_depth is then that of the water.
+// For water: the depth of what the picture shows, as in_depth is then that of the water. For glass: the layer of the panes.
 #define SHOWN_SLOT    pt_scene_pad2
+#define PANES_SLOT    pt_scene_pad2
 
 static const uint  KEEPS_SEEN = 1u;
 static const uint  HALF_RAYS  = 2u;
 // The surfaces are those of water, kept by the pass for Ray Reconstruction (shaders/guides.hlsl): how rough in six bits, and above them whose they are.
 static const uint  WATER      = 4u;
 static const uint  WATER_TURN_SHIFT = 8u;
+// The surfaces are panes of glass, in two words each: how it faces in three bytes with how rough above them in five bits, and its depth.
+static const uint  GLASS      = 8u;
 static const uint  EXPOSURE_SHADED_FROM_SAMPLE = 0u;
 static const uint  EXPOSURE_SHOWN_FROM_SHADED  = 4u;
 static const uint  STAT_MIRROR_GLOWS = STAT_REAL_NO_EXPOSURE;
@@ -86,7 +89,7 @@ bool OnScreen(Surface hit) {
     int2 at = int2(floor(float2(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y) * float2(size) + jitter));
     if (any(at < 0) || any(at >= int2(size))) return false;
     float depth = DepthAt(at);
-    [branch] if (SHOWN_SLOT != 0u) {
+    [branch] if ((MIRROR_FLAGS & WATER) != 0u) {
         Texture2D<float> shown = ResourceDescriptorHeap[SHOWN_SLOT];
         depth = abs(shown.Load(int3(at, 0)));
     }
@@ -120,6 +123,16 @@ void main(uint3 id : SV_DispatchThreadID) {
             there = (bits >> 6u) == ((MIRROR_FLAGS >> WATER_TURN_SHIFT) & 3u) && (bits & 63u) != 0u && any(surface.xyz > 0.0) && depth <= 1.0;
             surface.w = float(bits & 63u) / 63.0;
         }
+        bool pane = (MIRROR_FLAGS & GLASS) != 0u;
+        [branch] if (pane) {
+            Texture2D<uint2> panes = ResourceDescriptorHeap[PANES_SLOT];
+            uint2 of = panes.Load(int3(px, 0));
+            float before = asfloat(of.y);
+            // (Only a pane in front of what the picture shows. Greater is nearer.)
+            there = (of.x & 0xFFFFFFu) != 0u && before > 0.0 && before <= 1.0 && before >= depth * 0.999;
+            surface = float4(float3(of.x & 0xFFu, (of.x >> 8u) & 0xFFu, (of.x >> 16u) & 0xFFu) / 255.0, float((of.x >> 24u) & 31u) / 31.0);
+            if (there) depth = before;
+        }
         bool scaled, cached;
         float shaded_from_sample = ReadExposureWord(EXPOSURE_SHADED_FROM_SAMPLE, scaled);
         bool traced = there && word != 0xFFFFFFFFu && (word & 0x20000000u) == 0u;
@@ -128,7 +141,9 @@ void main(uint3 id : SV_DispatchThreadID) {
         float3 V = normalize(-P);
         float3 Ns = DecodeTitleNormal(surface.xyz);
         [branch] if (traced && scaled && !IsSky(depth) && !LeftOfDivider(px) && surface.w >= 0.0 && surface.w <= 1.0 && dot(Ns, V) > 0.0) {
-            float3 Ng = GeometricNormal(px, z, P, Ns);
+            // (The depth around it is not that of the pane.)
+            float3 Ng = Ns;
+            [branch] if (!pane) Ng = GeometricNormal(px, z, P, Ns);
             uint state = SeedPixel(px, frame_index ^ 0x51ED270Bu);
             uint seed_x = NextUint(state);
             float3 dir;

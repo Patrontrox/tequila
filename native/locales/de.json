@@ -2069,6 +2069,8 @@
         "setting.traced_glow.label": "Licht von Schildern im Path Tracing",
         "setting.vertex_shapes.about": "Nur NVIDIA. Zeichnet die Formen des Spiels so, wie diese Karten es schneller können. Das Bild bleibt gleich. Startet das Spiel ohne, braucht das Einschalten einen Neustart.",
         "setting.vertex_shapes.label": "Formen als Vertex-Programme",
+        "setting.traced_glass.about": "Mit Path Tracing in Spiegelungen bekommt auch, was Fenster, Schaufenster und Autoscheiben spiegeln, so sein Licht. Aus: Glas behält die Spiegelungen des Spiels.",
+        "setting.traced_glass.label": "Path Tracing in Glas",
         "setting.traced_light.about": "usual: gespeichertes Licht des Spiels. real: echte Flächen und Lampen. max: auch frühere Bilder helfen, bis 0,5 GB mehr Speicher.",
         "setting.traced_light.label": "Licht bei Path Tracing Full",
         "setting.traced_water.about": "Mit Path Tracing in Spiegelungen bekommt auch, was Meer, Pools und Kanäle spiegeln, so sein Licht. Aus: Wasser behält die Spiegelungen des Spiels.",
