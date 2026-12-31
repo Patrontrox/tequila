@@ -1083,6 +1083,16 @@ impl Rays {
         self.inspect(|taken| taken.get(&(address - self.structures.va)).map(|t| (t.len, t.built)))
     }
 
+    /// [`Self::at`] for what rays are traced through: one of geometry counts as not built. (An address goes from one structure to the next, and a view of
+    /// the first may still name it. What a card does with geometry in the place of instances nobody says. After Mandy, `cc0e5787c`, and
+    /// vodka-continued, `07e64c6a`.)
+    pub(super) fn traceable(&self, address: u64) -> Option<(u64, Option<Built>)> {
+        if !self.holds(address) {
+            return None;
+        }
+        self.inspect(|taken| taken.get(&(address - self.structures.va)).map(|t| (t.len, t.built.filter(|_| !t.geometry))))
+    }
+
     /// For diagnostics: what lies at an address where no structure's memory begins.
     pub(super) fn whereabouts(&self, address: u64) -> String {
         if !self.holds(address) {
@@ -1434,9 +1444,11 @@ fn recording_workers_share_the_same_built_structure_and_compaction_room() {
     let changed = Built { sum: 43, ..built };
     assert_eq!(r.updated(a, changed, 512, false), beside);
     assert_eq!(r.at(a), Some((4096, Some(changed))));
+    assert_eq!(r.traceable(a), Some((4096, None)), "one of geometry is not for rays by itself");
     assert_ne!(r.updated(a, changed, 8192, false), beside);
     // A TLAS needs a private instance table, but must never publish it as geometry.
     let instances = r.updated(a, changed, 8192, true);
+    assert_eq!(r.traceable(a), Some((4096, Some(changed))));
     let offset = ((a - r.structures.va) / ALIGN * 4) as usize;
     // SAFETY: the test owns this mapping and all recording workers have joined.
     let entry = || unsafe { ((r.places.cpu + offset) as *const u32).read() };

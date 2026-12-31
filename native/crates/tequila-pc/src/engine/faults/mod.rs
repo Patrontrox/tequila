@@ -12,6 +12,7 @@ use super::patch_pair::SavedPatch;
 mod async_jobs;
 mod attachments;
 mod ccd_pairs;
+mod going_things;
 mod hair_and_cloth;
 mod leg_ik;
 #[cfg(test)]
@@ -98,13 +99,15 @@ unsafe fn put_in(base: usize, fix: &Fix) -> Result<bool, String> {
 }
 
 /// All of them, in the order they go in.
-const FIXES: [fn(usize) -> Fix; 6] = [
+const FIXES: [fn(usize) -> Fix; 8] = [
     async_jobs::fix,
     world_clear::fix,
     ccd_pairs::fix,
     attachments::fix,
     leg_ik::fix,
     hair_and_cloth::fix,
+    going_things::listeners,
+    going_things::deadly_hit,
 ];
 
 /// # Safety

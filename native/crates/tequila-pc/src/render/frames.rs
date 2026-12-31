@@ -158,7 +158,7 @@ mod caps {
         (!in_front()).then_some(asked)
     }
 
-    fn in_front() -> bool {
+    pub(super) fn in_front() -> bool {
         use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
         let mut of = 0;
         // SAFETY: plain questions.
@@ -379,7 +379,8 @@ pub(super) fn usual() -> Duration {
 pub(super) fn shown() {
     static RATE: Mutex<Option<Rate>> = Mutex::new(None);
     let (now, drawn) = (Instant::now(), DRAWN.load(Relaxed));
-    let (past, slow, felt) = {
+    let what = What::now(world_drawn(), in_world_now(), crate::panels::open(), caps::in_front());
+    let (past, slow, felt, parts) = {
         let mut rate = RATE.lock().unwrap_or_else(PoisonError::into_inner);
         let rate = rate.get_or_insert_with(|| {
             loading("first present");
@@ -395,9 +396,11 @@ pub(super) fn shown() {
             crate::engine::jobs::frame(took);
         }
         let felt = rate.slow.frame(so_far(), took, usual).filter(|_| world_drawn());
+        rate.parts.one(now, took, what);
         let past = rate.one(now, drawn);
+        let parts = past.as_ref().and_then(|_| std::mem::take(&mut rate.parts.all).said());
         let slow = if past.is_some() { rate.slow.told() } else { Vec::new() };
-        (past, slow, felt)
+        (past, slow, felt, parts)
     };
     if let Some(line) = felt {
         let memory = super::card::memory().map_or(String::new(), |memory| format!("; {}", super::card::memory_line(memory)));
@@ -409,6 +412,9 @@ pub(super) fn shown() {
         tracing::info!("{past}{all}{}", memory.map_or(String::new(), |memory| format!("; {}", super::card::memory_line(memory))));
         if let Some(steps) = STEPS.lock().unwrap_or_else(PoisonError::into_inner).said().filter(|_| !all.is_empty()) {
             tracing::info!("with the generated ones {steps}");
+        }
+        if let Some(parts) = parts {
+            tracing::info!("of these {parts}");
         }
         slow.iter().for_each(|long| tracing::info!("{long}"));
         times_out(past.frames as usize);
@@ -502,6 +508,80 @@ pub fn last_minute() -> Vec<f32> {
     SHOWN.last_minute()
 }
 
+/// What a frame was one of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum What {
+    /// The world, with nothing over it.
+    Play,
+    /// One of our menus, or the title's: the map, the pause.
+    Menu,
+    /// Another program's window is in front.
+    Behind,
+    /// The world was not there yet.
+    Loading,
+    /// From one of these to another, and the moment after it.
+    Change,
+}
+
+impl What {
+    const ALL: [(What, &str); 5] =
+        [(What::Play, "in play"), (What::Menu, "in menus"), (What::Behind, "behind another window"), (What::Loading, "loading"), (What::Change, "at changes between them")];
+
+    fn now(world_was: bool, world: bool, menu: bool, front: bool) -> What {
+        match (front, world_was, menu || !world) {
+            (false, ..) => What::Behind,
+            (_, false, _) => What::Loading,
+            (.., true) => What::Menu,
+            _ => What::Play,
+        }
+    }
+}
+
+/// The same frames as [`Rate`] counts, each under what it was one of. The whole says what it always did, and a long frame is in one of the parts: a stop in
+/// play stays one in play, and one as a menu opens is not taken for it.
+#[derive(Default)]
+struct Parts {
+    last: Option<What>,
+    changed: Option<Instant>,
+    all: Shares,
+}
+
+/// Of each of [`What::ALL`]: frames, their time and the longest.
+#[derive(Default)]
+struct Shares([(u32, Duration, Duration); 5]);
+
+impl Parts {
+    /// So long after a change frames still count as part of it.
+    const SETTLES: Duration = Duration::from_millis(500);
+
+    fn one(&mut self, now: Instant, took: Duration, what: What) {
+        if self.last.replace(what).is_some_and(|last| last != what) {
+            self.changed = Some(now);
+        }
+        // (A frame that began within that time, so that a stop later on is what it is.)
+        let begun = now.checked_sub(took).unwrap_or(now);
+        let settles = self.changed.is_some_and(|at| begun < at + Self::SETTLES);
+        let (frames, time, longest) = &mut self.all.0[if settles { What::Change } else { what } as usize];
+        *frames += 1;
+        *time += took;
+        *longest = (*longest).max(took);
+    }
+}
+
+impl Shares {
+    /// Nothing where all were in play.
+    fn said(self) -> Option<String> {
+        let there = What::ALL.iter().zip(self.0).filter(|(_, (frames, ..))| *frames > 0);
+        let said: Vec<_> = there
+            .map(|((what, name), (frames, time, longest))| {
+                let (time, longest) = (time.as_secs_f64(), longest.as_secs_f64() * 1000.0);
+                (*what, format!("{name} {frames} in {time:.1} s ({:.1} fps, the longest {longest:.1} ms)", f64::from(frames) / time.max(1e-6)))
+            })
+            .collect();
+        said.iter().any(|(what, _)| *what != What::Play).then(|| said.into_iter().map(|(_, line)| line).collect::<Vec<_>>().join("; "))
+    }
+}
+
 /// How fast frames come.
 struct Rate {
     since: Instant,
@@ -514,6 +594,7 @@ struct Rate {
     usual: Duration,
     long: u32,
     slow: Slow,
+    parts: Parts,
 }
 
 /// Some seconds of frames.
@@ -535,7 +616,7 @@ impl std::fmt::Display for Past {
 
 impl Rate {
     fn from(now: Instant, usual: Duration, drawn: u64) -> Rate {
-        Rate { since: now, last: now, drawn, frames: 0, longest: Duration::ZERO, usual, long: 0, slow: Slow::default() }
+        Rate { since: now, last: now, drawn, frames: 0, longest: Duration::ZERO, usual, long: 0, slow: Slow::default(), parts: Parts::default() }
     }
 
     /// Another frame, with so many draws since the start; what the last seconds were like, if it is time to say so.
@@ -551,7 +632,7 @@ impl Rate {
             return None;
         }
         let past = Past { frames: self.frames, gone, longest: self.longest, long: self.long, draws: drawn.saturating_sub(self.drawn) };
-        *self = Rate { slow: std::mem::take(&mut self.slow), ..Rate::from(now, gone / past.frames, drawn) };
+        *self = Rate { slow: std::mem::take(&mut self.slow), parts: std::mem::take(&mut self.parts), ..Rate::from(now, gone / past.frames, drawn) };
         Some(past)
     }
 }
@@ -580,6 +661,38 @@ mod tests {
         let said: Vec<_> = [5140, 5200, 5310].into_iter().chain((7..=100).map(|i| 5010 + i * 50)).filter_map(|ms| one(&mut rate, at(ms))).collect();
         assert_eq!(said, [("19.6 fps, 51.1 ms a frame, the longest 110.0 ms, 1 long".to_owned(), 98, 490)]);
         assert_eq!(one(&mut rate, at(17000)), Some(("0.1 fps, 6990.0 ms a frame, the longest 6990.0 ms, 1 long".to_owned(), 1, 5)));
+    }
+
+    #[test]
+    fn a_stop_in_play_is_told_from_one_as_a_menu_opens() {
+        assert_eq!(What::now(true, true, false, true), What::Play);
+        assert_eq!([What::now(true, false, false, true), What::now(true, true, true, true)], [What::Menu; 2], "the title's own, and ours");
+        assert_eq!([What::now(true, true, true, false), What::now(false, false, false, false)], [What::Behind; 2]);
+        assert_eq!(What::now(false, false, false, true), What::Loading);
+        assert!(What::ALL.iter().enumerate().all(|(i, (what, _))| *what as usize == i));
+
+        let (mut parts, mut now) = (Parts::default(), Instant::now() + Duration::from_secs(10));
+        let mut frames = |parts: &mut Parts, what, all: &[u64]| {
+            for &ms in all {
+                now += Duration::from_millis(ms);
+                parts.one(now, Duration::from_millis(ms), what);
+            }
+        };
+        // Play alone has no line of its own: the rate says it all.
+        frames(&mut parts, What::Play, &[20; 50]);
+        assert_eq!(std::mem::take(&mut parts.all).said(), None);
+        // A stop of 300 ms in play stays one in play. The one as the menu opens does not count there, nor what comes right after either.
+        frames(&mut parts, What::Play, &[20, 300, 20, 20]);
+        frames(&mut parts, What::Menu, &[400, 100, 100, 100, 100, 100, 10, 10]);
+        let said = std::mem::take(&mut parts.all).said().unwrap();
+        assert_eq!(
+            said,
+            "in play 4 in 0.4 s (11.1 fps, the longest 300.0 ms); in menus 2 in 0.0 s (100.0 fps, the longest 10.0 ms); at changes between them 6 in 0.9 s (6.7 fps, the longest 400.0 ms)"
+        );
+        // It is known over the end of a count what was before, and a stop once play has settled is one in play.
+        frames(&mut parts, What::Play, &[20; 30]);
+        frames(&mut parts, What::Play, &[900]);
+        assert!(std::mem::take(&mut parts.all).said().unwrap().starts_with("in play 5 in 1.0 s (5.1 fps, the longest 900.0 ms); at changes"));
     }
 
     #[test]
