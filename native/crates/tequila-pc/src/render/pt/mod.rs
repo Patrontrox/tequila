@@ -9,6 +9,7 @@ pub(crate) mod evidence;
 mod frontdoor;
 mod gpu;
 pub mod lights;
+pub(crate) mod mirror;
 pub mod live_shaders;
 pub mod plants;
 pub mod probe_step1;
@@ -43,6 +44,7 @@ pub(crate) enum Lane {
     Sun = 0,
     Indirect = 1,
     Guide = 2,
+    Mirror = 3,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -348,6 +350,7 @@ fn record(command: usize, request: LightFallback, input: Option<&Light>) -> Resu
                         hit,
                         exposure,
                         live,
+                        None,
                     );
                     extra(Is::Read, Is::Home);
                 })
@@ -362,7 +365,12 @@ fn record(command: usize, request: LightFallback, input: Option<&Light>) -> Resu
                 }
             }
             if input.is_some() && is_active() {
-                lit(viewport, index, depth.id, scene)
+                lit(viewport, index, depth.id, scene);
+                if let Some(eye) = eye.filter(|_| mirrors_enabled()) {
+                    let (sun, frame) = ([sun, color], super::frames::now());
+                    let (depth, index) = (depth.id, index as u32);
+                    mirror::lit(mirror::Lit { lens, eye, sun, index, hit, exposure, scene, viewport, depth, size, frame });
+                }
             }
             Ok(())
         })()
@@ -463,5 +471,6 @@ pub unsafe fn record_guide_pass(list: &ID3D12GraphicsCommandList7, input: GuideP
         None,
         None,
         Default::default(),
+        None,
     )
 }

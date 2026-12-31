@@ -2062,6 +2062,8 @@
         "setting.mirror_screen.label": "Yansımalarda ekran",
         "setting.traced_light.about": "usual: oyunun kayıtlı ışığı. real: gerçek yüzeyler ve lambalar. max: önceki kareler de yardım eder, 0,5 GB'a kadar fazla bellek.",
         "setting.traced_light.label": "Path Tracing Full ışığı",
+        "setting.traced_mirrors.about": "Yansıyanlar ışığını güneşten ve çevredeki tüm lambalardan alır. FPS düşürür. Yalnızca Path Tracing Full ve Max Ray Tracing ile.",
+        "setting.traced_mirrors.label": "Yansımalarda path tracing",
         "setting.traced_view.about": "split: solda oyunun kendi ışığı, sağda path tracing. sweep: çizgi hareket eder. Farkı tek görüntüde gösterir.",
         "setting.traced_view.label": "Path tracing'i karşılaştır",
         "setting.rr_water.about": "Ray Reconstruction'a su yüzeyinin yerini söyler, yansımalar netleşir. Yalnızca Ray Reconstruction ile.",

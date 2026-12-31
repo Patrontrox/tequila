@@ -789,6 +789,7 @@ fn tell_ours(what: Ours, value: Option<f64>) {
         Ours::DolbyVision => crate::render::hdr::dolby::set(crate::render::hdr::dolby::Mode::of(value)),
         Ours::HdrPeak => crate::render::hdr::set_peak(value.unwrap_or(0.0) as f32),
         Ours::CameraNotice | Ours::ScreenshotFolder | Ours::AspectRatio | Ours::Supersampling | Ours::AudioCores => {}
+        Ours::TracedMirrors => crate::render::pt::changing(|| trials::tell(what, value)),
         Ours::TracedLight => crate::render::pt::change_light(|| trials::tell(what, value)),
         Ours::SteadyLight | Ours::SteadyLeaves | Ours::TickPacing | Ours::TexturePacing | Ours::MemoryGuard | Ours::RrWater | Ours::TracedView | Ours::ReflexWithin | Ours::GlassGuard | Ours::LeafShadows | Ours::MirrorScreen
         | Ours::FacadePrograms | Ours::EngineFunctions | Ours::FineHair | Ours::DetailedLog => trials::tell(what, value)

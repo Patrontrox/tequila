@@ -17,6 +17,8 @@ use std::{
 };
 use windows::Win32::Graphics::{Direct3D12::*, Dxgi::Common::*};
 #[cfg(test)]
+mod mirror_tests;
+#[cfg(test)]
 mod steady_tests;
 const PASSES: usize = 4;
 pub(super) const SHADERS: [(&str, &[u8]); PASSES] = [
@@ -55,7 +57,9 @@ pub(super) const PROBE_STEP1_SHADER: (&str, &[u8]) = (
     include_bytes!("../../../shaders/pt/pt_probe_step1.dxil"),
 );
 
-pub(super) const LIVE_SHADERS: [(&str, &[u8]); 10] = [
+pub(super) const MIRROR_SHADER: (&str, &[u8]) = ("reflections", include_bytes!("../../../shaders/pt/pt_mirror.dxil"));
+
+pub(super) const LIVE_SHADERS: [(&str, &[u8]); 11] = [
     ("pt_sun_shadow", SHADERS[0].1),
     ("pt_contact_ao", SHADERS[1].1),
     ("pt_guide_fill", SHADERS[2].1),
@@ -66,6 +70,7 @@ pub(super) const LIVE_SHADERS: [(&str, &[u8]); 10] = [
     ("pt_hit_probe", HIT_PROBE_SHADER.1),
     ("pt_gi_real_bounce", REAL_BOUNCE_SHADER.1),
     ("pt_probe_step1", PROBE_STEP1_SHADER.1),
+    ("pt_mirror", MIRROR_SHADER.1),
 ];
 
 impl Lane {
@@ -74,6 +79,7 @@ impl Lane {
             Self::Sun => DXGI_FORMAT_R8_UNORM,
             Self::Indirect => DXGI_FORMAT_R16G16B16A16_FLOAT,
             Self::Guide => DXGI_FORMAT_R16_FLOAT,
+            Self::Mirror => DXGI_FORMAT_R11G11B10_FLOAT,
         }
     }
 }
@@ -224,7 +230,7 @@ pub(super) fn write_uav(
     unsafe { device.CreateUnorderedAccessView(resource, None, Some(&desc), at) };
 }
 
-use super::{Refusal, SceneHandle, sun};
+use super::{Refusal, SceneHandle, mirror::Mirror, sun};
 use crate::render::{files::Shows, space::Space};
 type List = ID3D12GraphicsCommandList7;
 pub(super) fn fits(texture: &ID3D12Resource, size: [u32; 2]) -> bool {
@@ -434,6 +440,8 @@ fn writes_in_place(out: &ID3D12Resource, format: DXGI_FORMAT) -> bool {
         DXGI_FORMAT_R8_UNORM => DXGI_FORMAT_R8_TYPELESS,
         DXGI_FORMAT_R16G16B16A16_FLOAT => DXGI_FORMAT_R16G16B16A16_TYPELESS,
         DXGI_FORMAT_R16_FLOAT => DXGI_FORMAT_R16_TYPELESS,
+        // (There is no other form of it.)
+        DXGI_FORMAT_R11G11B10_FLOAT => format,
         _ => return false,
     };
     desc.Flags.contains(D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)
@@ -487,6 +495,8 @@ struct Pool {
     material: u32,
     halves: [Option<Half>; 2],
     history: [reuse::History; 2],
+    /// Of reflections, which keep nothing of the frames before: apart, so that the bounce keeps what it has.
+    mirrors: [reuse::History; 2],
     split: [Option<Split>; 2],
 }
 static POOL: Mutex<Option<Pool>> = Mutex::new(None);
@@ -522,6 +532,7 @@ pub(super) fn forget_history() {
     if let Some(pool) = POOL.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         pool.cancel(None);
         pool.history = Default::default();
+        pool.mirrors = Default::default();
         pool.halves = Default::default();
         pool.slots = Default::default();
     }
@@ -846,6 +857,7 @@ fn prepare(
     mut live: sun::Inputs,
     split: bool,
     real: bool,
+    mirror: Option<&Mirror<'_>>,
 ) -> Result<Prepared, String> {
     use scene::{PT_SLOT_KIND_RAW_BUFFER as RAW, PT_SLOT_KIND_TEX2D as TEX, PT_SLOT_KIND_TYPED_UINT as UINT};
     let device = &r.device;
@@ -862,13 +874,14 @@ fn prepare(
     let shader = match frame.lane {
         Lane::Sun => 0,
         Lane::Guide => 2,
+        Lane::Mirror => 10,
         Lane::Indirect if frame.standalone.is_some() => 4,
         Lane::Indirect if probe => 7,
         Lane::Indirect if real => 8,
         Lane::Indirect if frame.params.bounces() => 3,
         Lane::Indirect => 1,
     };
-    if matches!(shader, 0 | 3 | 7 | 8) {
+    if matches!(shader, 0 | 3 | 7 | 8 | 10) {
         let hit = scene::select_hit_scene(hit).filter(|h| h.tlas_roots == s.roots && h.is_valid_for_probe());
         let records = hit.and_then(|h| address(r, h.hit_records_title_va, h.hit_records_bytes));
         let exp = exposure(r, exp);
@@ -1041,8 +1054,12 @@ fn prepare(
                 if super::pt_bounce_full_estimator_enabled() {
                     flags |= scene::PT_SCENE_FLAG_FULL_ESTIMATOR;
                 }
-                if ic {
+                // (What reflections take the scales of light from has them of the title's stored light too, if it is this very buffer.)
+                if ic && mirror.is_none_or(|m| exp.is_some_and(|e| e.1 == m.scales)) {
                     flags |= scene::PT_SCENE_FLAG_IC_BOUND;
+                } else if ic {
+                    static OTHER: std::sync::Once = std::sync::Once::new();
+                    OTHER.call_once(|| tracing::warn!("path tracing in reflections: the scales of light are another buffer; without the title's stored light"));
                 }
                 if exp.is_some() {
                     flags |= scene::PT_SCENE_FLAG_EXPOSURE_BOUND;
@@ -1056,13 +1073,25 @@ fn prepare(
                 } else {
                     0
                 };
+                let mut said = [0; 3];
+                if let Some(m) = mirror {
+                    let [rays, distance] = [first + 19, first + 20];
+                    write_srv(device, m.rays, DXGI_FORMAT_R32_UINT, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, v.place(rays));
+                    if let Some(to) = m.distance {
+                        write_uav(device, to, DXGI_FORMAT_R16G16_FLOAT, v.place(distance));
+                        said[1] = distance;
+                    }
+                    said[0] = rays;
+                    said[2] = u32::from(m.keeps_seen) | u32::from(m.half) << 1;
+                }
                 let cb = scene::PtSceneMetaCbv {
                     hit_record_count: u32::from(h.hit_record_count),
                     slot_meta_count: slot_count,
                     material_buf_slot: material,
                     near_radius: s.near_radius,
                     far_overlap_scale: 0.92195445,
-                    probe_mode: if probe { super::hit_probe_mode() } else { 0 },
+                    probe_mode: if probe { super::hit_probe_mode() } else { said[0] },
+                    pad: [said[1], said[2], 0],
                     scene_flags: flags,
                     ic_consts_slot: live.bounce[0],
                     ic_table_slot: live.bounce[1],
@@ -1072,12 +1101,13 @@ fn prepare(
                     supported_bins: scene::supported_bins_standard(),
                     ..Default::default()
                 };
-                let mode = if probe { reuse::Mode::OFF } else { reuse::Mode::asked() };
+                let mode = if probe || mirror.is_some() { reuse::Mode::OFF } else { reuse::Mode::asked() };
                 bindless[0] = records.ok_or("PT hit records not resident")?;
                 let extra = extra.map(|m| (material, m));
                 bindless[1] = slot.tell_slots(device, &mut pool.reach, meta, |n| !v.there(n as u32, 0), extra)?;
-                bindless[3] = exp.map_or(constants, |e| e.1);
-                work = pool.history[viewport].prepare(device, frame, cb, slot, mode, split)?;
+                bindless[3] = mirror.map_or(exp.map_or(constants, |e| e.1), |m| m.scales);
+                let history = if mirror.is_some() { &mut pool.mirrors } else { &mut pool.history };
+                work = history[viewport].prepare(device, frame, cb, slot, mode, split)?;
                 bindless[2] = slot.lights.as_ref().map_or(constants, |m| m.va);
             }
         }
@@ -1119,7 +1149,7 @@ impl Prepared {
                     for (root, va) in (8..).zip(self.sun) {
                         list.SetComputeRootShaderResourceView(root, va);
                     }
-                } else if matches!(self.shader, 3 | 7 | 8) {
+                } else if matches!(self.shader, 3 | 7 | 8 | 10) {
                     for (root, va) in (8..).zip(scene.positions) {
                         list.SetComputeRootUnorderedAccessView(root, va);
                     }
@@ -1165,6 +1195,7 @@ pub(super) fn record(
     hit: Option<scene::PinnedHitScene>,
     exp: Option<scene::LiveExposure>,
     live: sun::Inputs,
+    mirror: Option<&Mirror<'_>>,
 ) -> Result<(), Refusal> {
     if viewport >= 2 || !fits(out, frame.size) || reads.iter().any(|(t, _)| !fits(t, frame.size)) {
         return Err(Refusal::Layout);
@@ -1215,7 +1246,7 @@ pub(super) fn record(
         } else {
             let mut with = |real| {
                 prepare(
-                    pool, r, &frame, &mut slot, first, scene, s, view, hit, exp, live, false, real,
+                    pool, r, &frame, &mut slot, first, scene, s, view, hit, exp, live, false, real, mirror,
                 )
             };
             let real = super::real_bounce_enabled();
@@ -1247,6 +1278,16 @@ pub(super) fn record(
         let visits = |from, to| reads.map(|(t, _)| (t, from, to));
         let [a, b, c] = visits(Is::Home, Is::Read);
         turn_all(list, slot.opt, &[a, b, c, (&target, Is::Home, Is::Written)]);
+        let opt = slot.opt;
+        let more = |ahead: bool| {
+            let turned = |t, to| if ahead { (t, Is::Home, to) } else { (t, to, Is::Home) };
+            let rays = mirror.map(|m| turned(m.rays, Is::Read));
+            let all: Vec<_> = rays.into_iter().chain(mirror.and_then(|m| m.distance).map(|d| turned(d, Is::Written))).collect();
+            if !all.is_empty() {
+                turn_all(list, opt, &all);
+            }
+        };
+        more(true);
         let result = if let Some(previous) = previous {
             let n = slot.programs.len();
             previous.stages(
@@ -1275,6 +1316,7 @@ pub(super) fn record(
         };
         let [a, b, c] = visits(Is::Read, Is::Home);
         turn_all(list, slot.opt, &[a, b, c, (&target, Is::Written, Is::Home)]);
+        more(false);
         if result.is_ok() {
             slot.finish(list, &target, out);
             evidence::did(slot.did);
@@ -1284,6 +1326,15 @@ pub(super) fn record(
         result
     })();
     result.map_err(|why| {
+        if mirror.is_some() {
+            // (In every picture, as long as something is missing.)
+            static TIMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let times = TIMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            if times.is_power_of_two() {
+                tracing::warn!(why, times, "path tracing in reflections: not in this picture, the game's own samples stay");
+            }
+            return Refusal::Dispatch;
+        }
         pool.history[view] = Default::default();
         tracing::warn!(why,lane=?frame.lane,"Native PT could not record pass");
         Refusal::Dispatch
@@ -1362,6 +1413,7 @@ pub(super) fn probe(
         live,
         true,
         super::real_bounce_enabled(),
+        None,
     )
     .map_err(|why| {
         pool.history[view] = Default::default();
@@ -1735,7 +1787,7 @@ mod tests {
                 let format = lane.format();
                 let pixel: &[u8] = match lane {
                     Lane::Sun => &[255],
-                    Lane::Guide => &[0, 60],
+                    Lane::Guide | Lane::Mirror => &[0, 60],
                     Lane::Indirect if probe.is_some() => &dark,
                     Lane::Indirect => &white,
                 };

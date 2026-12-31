@@ -22,14 +22,18 @@ pub(super) enum Did {
     Stored,
     /// There was none of that either: contact shadows only.
     Contact,
+    /// Reflections ([`super::mirror`]).
+    Mirror,
 }
-const KINDS: usize = 6;
+const KINDS: usize = 7;
 const WORDS: usize = 16;
 /// A menu, a loading screen or a pause has no passes for so long.
 const SOME: u64 = 300;
 
 static FRAMES: AtomicU64 = AtomicU64::new(0);
 static DID: [AtomicU64; KINDS] = [const { AtomicU64::new(0) }; KINDS];
+/// Pictures whose reflections stayed the engine's, though ours were asked for.
+static NO_MIRROR: AtomicU64 = AtomicU64::new(0);
 static COUNTS: Mutex<[[u64; WORDS]; KINDS]> = Mutex::new([[0; WORDS]; KINDS]);
 static REFUSED: Mutex<[u64; frontdoor::REFUSAL_COUNT]> = Mutex::new([0; frontdoor::REFUSAL_COUNT]);
 
@@ -41,11 +45,16 @@ pub(super) fn did(what: Did) {
     DID[what as usize].fetch_add(1, Relaxed);
 }
 
+pub(super) fn no_mirror() {
+    NO_MIRROR.fetch_add(1, Relaxed);
+}
+
 /// Which it is, by the program and whether the title's light was there for it.
 pub(super) fn of(lane: Lane, shader: usize, lit: bool) -> Did {
     match (lane, shader) {
         (Lane::Sun, _) => Did::Sun,
         (Lane::Guide, _) => Did::Guide,
+        (Lane::Mirror, _) => Did::Mirror,
         (_, 8) => Did::Real,
         (_, 3) if lit => Did::Stored,
         (_, 1 | 3) => Did::Contact,
@@ -107,6 +116,7 @@ struct Seen {
     frames: u64,
     did: [u64; KINDS],
     refused: Vec<(frontdoor::Refusal, u64)>,
+    no_mirror: u64,
     counts: [[u64; WORDS]; KINDS],
 }
 
@@ -128,6 +138,9 @@ impl Seen {
             n(Did::Contact),
             n(Did::Guide)
         );
+        if n(Did::Mirror) + self.no_mirror != 0 {
+            line += &format!(", {} for reflections ({} stayed the game's)", n(Did::Mirror), self.no_mirror);
+        }
         if !self.refused.is_empty() {
             let all: Vec<_> = self.refused.iter().map(|(why, n)| format!("{why:?} {n}")).collect();
             line += &format!("; the game's own pass stayed: {}", all.join(", "));
@@ -154,6 +167,22 @@ impl Seen {
                 share(real[2] + real[10], real[6]),
                 share(real[4], real[6]),
                 share(real[5], real[6])
+            );
+        }
+        // (pt_mirror.hlsl, which counts every ray.)
+        let mirrored = of(Did::Mirror);
+        if mirrored[6] != 0 {
+            let of_rays = |at: usize| share(mirrored[at], mirrored[6]);
+            line += &format!(
+                "; of the rays of reflections {}% met something, {}% the sky, {}% something that cannot be read; {}% have our light ({}% in the sun, {}% by a lamp), {}% met what the picture shows and {}% what glows, which stay the game's",
+                of_rays(0),
+                of_rays(1),
+                of_rays(2),
+                of_rays(8),
+                of_rays(4),
+                of_rays(5),
+                of_rays(3),
+                of_rays(9)
             );
         }
         line
@@ -187,7 +216,7 @@ pub(crate) fn say() {
     let now = frontdoor::refused();
     let before = std::mem::replace(&mut *REFUSED.lock().unwrap_or_else(|e| e.into_inner()), now.map(|(_, n)| n));
     let refused = now.into_iter().zip(before).map(|((why, n), before)| (why, n - before)).filter(|(_, n)| *n != 0).collect();
-    let seen = Seen { mode, frames, did, refused, counts };
+    let seen = Seen { mode, frames, did, refused, no_mirror: NO_MIRROR.swap(0, Relaxed), counts };
     tracing::info!("{}", seen.line());
     if let Some(warning) = seen.warning() {
         tracing::warn!("{warning}");
@@ -201,7 +230,7 @@ mod tests {
     fn seen(mode: u8, frames: u64, did: [(Did, u64); 3]) -> Seen {
         let mut all = [0; KINDS];
         did.into_iter().for_each(|(what, n)| all[what as usize] = n);
-        Seen { mode, frames, did: all, refused: Vec::new(), counts: [[0; WORDS]; KINDS] }
+        Seen { mode, frames, did: all, refused: Vec::new(), no_mirror: 0, counts: [[0; WORDS]; KINDS] }
     }
 
     #[test]
@@ -224,8 +253,12 @@ mod tests {
         s.counts[Did::Real as usize][..7].copy_from_slice(&[600, 300, 50, 0, 200, 400, 1000]);
         s.counts[Did::Stored as usize][..3].copy_from_slice(&[25, 75, 100]);
         s.counts[Did::Stored as usize][13..15].copy_from_slice(&[200, 150]);
+        assert!(!s.line().contains("reflections"), "nobody asked");
+        s.did[Did::Mirror as usize] = 590;
+        s.no_mirror = 10;
+        s.counts[Did::Mirror as usize][..10].copy_from_slice(&[700, 250, 50, 300, 100, 200, 1000, 0, 350, 20]);
         let line = s.line();
-        for part in ["path tracing full: in 600 frames 600 passes", "500 from the real", "100 from the light", "TlasUnready 7", "60% met one, 30% the sky, 5% something", "20% of them were in the sun, 40% by a lamp", "25% met something near", "at 75% of the game's"] {
+        for part in ["590 for reflections (10 stayed", "70% met something, 25% the sky", "35% have our light (10% in the sun, 20% by a lamp), 30% met what the picture shows and 2% what glows", "path tracing full: in 600 frames 600 passes", "500 from the real", "100 from the light", "TlasUnready 7", "60% met one, 30% the sky, 5% something", "20% of them were in the sun, 40% by a lamp", "25% met something near", "at 75% of the game's"] {
             assert!(line.contains(part), "{part}: {line}");
         }
     }
@@ -245,7 +278,7 @@ mod tests {
             is(near, n, at);
         }
         let real = include_str!("../../../shaders/pt/pt_gi_shared.hlsli");
-        for (n, at) in [("STAT_REAL_HIT", 0), ("STAT_REAL_MISS", 1), ("STAT_REAL_UNKNOWN", 2), ("STAT_REAL_SUN_LIT", 4), ("STAT_REAL_RIS_LIT", 5), ("STAT_REAL_TOTAL", 6), ("STAT_REAL_INVALID", 10)] {
+        for (n, at) in [("STAT_REAL_HIT", 0), ("STAT_REAL_MISS", 1), ("STAT_REAL_UNKNOWN", 2), ("STAT_REAL_SUN_LIT", 4), ("STAT_REAL_RIS_LIT", 5), ("STAT_REAL_FALLBACK", 3), ("STAT_REAL_TOTAL", 6), ("STAT_REAL_REPLACED", 8), ("STAT_REAL_NO_EXPOSURE", 9), ("STAT_REAL_INVALID", 10)] {
             is(real, n, at);
         }
     }

@@ -2065,6 +2065,8 @@
         "setting.mirror_screen.label": "Das Bild in Spiegelungen",
         "setting.traced_light.about": "usual: gespeichertes Licht des Spiels. real: echte Flächen und Lampen. max: auch frühere Bilder helfen, bis 0,5 GB mehr Speicher.",
         "setting.traced_light.label": "Licht bei Path Tracing Full",
+        "setting.traced_mirrors.about": "Gespiegeltes bekommt sein Licht von der Sonne und allen Lampen ringsum. Kostet Bildrate. Nur mit Path Tracing Full und Max Ray Tracing.",
+        "setting.traced_mirrors.label": "Path Tracing in Spiegelungen",
         "setting.traced_view.about": "split: links das Licht des Spiels, rechts das von Path Tracing. sweep: die Linie wandert. So zeigt ein Bild, was sich ändert.",
         "setting.traced_view.label": "Path Tracing vergleichen",
         "setting.rr_water.about": "Sagt Ray Reconstruction, wo die Wasseroberfläche ist, für klarere Spiegelungen. Nur mit Ray Reconstruction.",

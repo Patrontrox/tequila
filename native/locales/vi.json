@@ -2061,6 +2061,8 @@
         "setting.mirror_screen.label": "Màn hình trong phản chiếu",
         "setting.traced_light.about": "usual: ánh sáng game lưu sẵn. real: bề mặt và đèn thật. max: các khung hình trước cũng góp phần, thêm tối đa 0,5 GB.",
         "setting.traced_light.label": "Ánh sáng của Path Tracing Full",
+        "setting.traced_mirrors.about": "Vật được phản chiếu nhận ánh sáng từ mặt trời và mọi đèn xung quanh. Giảm FPS. Chỉ với Path Tracing Full và Max Ray Tracing.",
+        "setting.traced_mirrors.label": "Path tracing trong phản chiếu",
         "setting.traced_view.about": "split: bên trái là ánh sáng của trò chơi, bên phải là path tracing. sweep: đường phân chia di chuyển. Để thấy khác biệt trong cùng một hình.",
         "setting.traced_view.label": "So sánh path tracing",
         "setting.rr_water.about": "Cho Ray Reconstruction biết mặt nước ở đâu để phản chiếu rõ hơn. Chỉ khi bật Ray Reconstruction.",

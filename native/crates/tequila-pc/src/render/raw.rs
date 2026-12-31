@@ -439,6 +439,8 @@ struct Frames {
     words: Option<Kept<1>>,
     /// How far rays went, and whose they are.
     traces: Vec<Kept<2>>,
+    /// The samples with the light of our own rays ([`super::pt::mirror`]).
+    mirrored: Option<Kept<1>>,
     /// Those that lists on their way may still use.
     left: Vec<(Instant, ID3D12Resource)>,
 }
@@ -446,7 +448,7 @@ struct Frames {
 // SAFETY: D3D12's objects are free-threaded.
 unsafe impl Send for Frames {}
 
-static FRAMES: Mutex<Frames> = Mutex::new(Frames { pending: None, words: None, traces: Vec::new(), left: Vec::new() });
+static FRAMES: Mutex<Frames> = Mutex::new(Frames { pending: None, words: None, traces: Vec::new(), mirrored: None, left: Vec::new() });
 
 /// The last resize may also have been the last use of this path.
 pub(crate) fn prune() {
@@ -481,6 +483,27 @@ impl Frames {
         Ok(words.textures[0].clone())
     }
 
+    /// Where the samples of our own rays go.
+    fn place_mirrored(&mut self, device: &ID3D12Device, size: [u32; 2], frame: u64) -> Result<ID3D12Resource, String> {
+        if self.mirrored.as_ref().is_none_or(|m| m.size != size) {
+            let made = Kept { textures: [texture(device, size, DXGI_FORMAT_R11G11B10_FLOAT)?], size, depth: 0, frame };
+            self.leave_mirrored();
+            self.mirrored = Some(made);
+        }
+        self.mirrored.as_ref().map(|m| m.textures[0].clone()).ok_or_else(|| "no place for samples".into())
+    }
+
+    fn leave_mirrored(&mut self) {
+        if let Some(old) = self.mirrored.take() {
+            self.leave(old.textures);
+        }
+    }
+
+    /// How far the rays of this picture went, if that is there already in this frame, for each pixel.
+    fn distances(&self, depth: u32, size: [u32; 2], frame: u64) -> Option<ID3D12Resource> {
+        self.traces.iter().find(|t| (t.depth, t.size, t.frame) == (depth, size, frame)).map(|t| t.textures[0].clone())
+    }
+
     /// Where the rays of the picture with this depth go.
     fn place_trace(&mut self, device: &ID3D12Device, size: [u32; 2], depth: u32, frame: u64) -> Result<[ID3D12Resource; 2], String> {
         if let Some(there) = self.traces.iter_mut().find(|t| t.depth == depth && t.size == size) {
@@ -503,7 +526,7 @@ impl Frames {
 #[test]
 fn the_last_resize_releases_expired_words_and_traces_without_another_resize() {
     let Some(gpu) = super::testgpu::Gpu::get() else { return };
-    let mut frames = Frames { pending: None, words: None, traces: Vec::new(), left: Vec::new() };
+    let mut frames = Frames { pending: None, words: None, traces: Vec::new(), mirrored: None, left: Vec::new() };
     for size in [[8, 8], [4, 4]] {
         frames.place_words(&gpu.device, size, 1).unwrap();
         frames.place_trace(&gpu.device, size, 1, 1).unwrap();
@@ -1021,9 +1044,13 @@ impl Recorder {
             }
             let counted = self.groups_at(counted);
             let target = match &exposure { Exposure::Target(t) => Some(t.tex.clone()), _ => None };
-            let read: Vec<_> = [samples.tex.clone(), surfaces.tex.clone()].into_iter().chain(target).chain(theirs).collect();
+            let mut read: Vec<_> = [samples.tex.clone(), surfaces.tex.clone()].into_iter().chain(target).chain(theirs).collect();
+            let ours = self.mirrors_of(pipe, size, &read);
+            if let Some((ready, ..)) = &ours {
+                read.extend(ready.reads.iter().filter(|t| !read.iter().any(|u| u.id == t.id)).cloned().collect::<Vec<_>>());
+            }
             let written = outputs.each_ref().map(|t| t.tex.clone());
-            let what = Energy {
+            let mut what = Energy {
                 reads: [samples.seen(), (&rays, WORDS), surfaces.seen()],
                 exposure: exposure.seen(),
                 writes: [outputs[0].seen(), outputs[1].seen()],
@@ -1038,7 +1065,23 @@ impl Recorder {
             };
             let mut done = Err("no list to be had".to_owned());
             let buffers = [(scales, 8), (frame, u64::from(FRAME_BYTES)), (counted.unwrap_or(0), 12)];
-            self.aside_reading(&read, &written, &buffers[..2 + usize::from(counted.is_some())], |list| done = energy(&r.device, list, &what));
+            self.aside_reading(&read, &written, &buffers[..2 + usize::from(counted.is_some())], |list| {
+                if let Some((ready, out, distance)) = &ours {
+                    let mirror = super::pt::mirror::Mirror {
+                        surfaces: surfaces.seen(),
+                        samples: samples.seen(),
+                        rays: &rays,
+                        half: grid != size,
+                        distance: distance.as_ref(),
+                        scales,
+                        keeps_seen: super::raw_screen::shows(),
+                    };
+                    if super::pt::mirror::record(&r, list, ready, &mirror, out) {
+                        what.reads[0] = (out, DXGI_FORMAT_R11G11B10_FLOAT);
+                    }
+                }
+                done = energy(&r.device, list, &what);
+            });
             done.inspect(|()| {
                 if BACKOFF.reset(rr::recover().then_some(now)) {
                     tracing::info!("Max Ray Tracing: active again");
@@ -1046,6 +1089,26 @@ impl Recorder {
                 }
             })
         }
+    }
+
+    /// For path tracing in reflections, if it is on and all it needs is there: that, where the samples go, and where how far the rays went.
+    ///
+    /// # Safety
+    /// As [`Self::raw_solid`].
+    unsafe fn mirrors_of(&mut self, pipe: Pipe, size: [u32; 2], others: &[Arc<Tex>]) -> Option<(super::pt::mirror::Ready, ID3D12Resource, Option<ID3D12Resource>)> {
+        if !super::pt::mirrors_enabled() {
+            held(&FRAMES).leave_mirrored();
+            return None;
+        }
+        let r = self.shared();
+        let now = r.space.frames();
+        // SAFETY: the caller's.
+        let depth = unsafe { self.shown(pipe, DEPTH, "depth") }.ok()?.tex;
+        let id = depth.id;
+        let ready = super::pt::mirror::ready(&r, depth, size, others)?;
+        let mut frames = held(&FRAMES);
+        let out = frames.place_mirrored(&r.device, size, now).ok()?;
+        Some((ready, out, frames.distances(id, size, now)))
     }
 
     unsafe fn raw_layer(&mut self, pipe: Pipe, counted: Option<u64>) -> Result<(), String> {
