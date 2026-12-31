@@ -76,6 +76,24 @@ const WRITTEN: u32 = 3;
 /// The pixel program of the distant windows' lights (`PS_DistantWindowEmissivesDeferred`), whose draws the card counts.
 const WINDOWS: u64 = 0xa09d_cf11_2c93_45a7;
 
+/// Programs that paint ground tiles / composite skins and pack them into block-compressed textures, plus the two cloth-on-skin passes.
+const PAINTS_A_TILE: u64 = 0x7684_dd77_8f02_c82f;
+const MAKES_BLOCKS: [u64; 8] = [
+    0x829c_b781_768e_05c0,
+    0x542c_f11d_9113_c8ad,
+    0x4e29_6b18_85c3_7b29,
+    0x9598_8cc1_e16f_1d89,
+    0xa2fb_d6dd_5d79_1513,
+    0xba2e_a928_faff_d2b0,
+    0x6c41_60ea_b4a5_73bb,
+    0xdc33_a831_d92a_ddd1,
+];
+
+/// Tile/skin creation steps reuse the same scratch textures without explicit engine barriers between paint, pack, and copy.
+fn waits_for_blocks([compute, _, pixel]: [Option<u64>; 3], dispatch: bool) -> bool {
+    if dispatch { compute.is_some_and(|hash| MAKES_BLOCKS.contains(&hash)) } else { pixel == Some(PAINTS_A_TILE) }
+}
+
 // VK #4360. Only the indirect window mask reads both the culler's arguments and its visible windows.
 fn window_fence(pixel: Option<u64>, enabled: impl FnOnce() -> bool) -> bool {
     pixel == Some(WINDOWS) && enabled()
@@ -2245,6 +2263,9 @@ impl Recorder {
             if matches!(work, Work::Indirect { .. }) && window_fence(self.hashes()[2], window_fence_enabled) {
                 self.wait(Wait::WINDOWS);
             }
+            if waits_for_blocks(self.hashes(), false) {
+                self.tracker.memory();
+            }
             let Some(cmd) = commands(&self.open, list) else { return };
             self.tracker.emit_said(cmd);
             let counted = if listing::on() {
@@ -2502,6 +2523,9 @@ impl Recorder {
             if sums_exposure(self.hashes()[0]) {
                 self.wait(Wait::SUMS);
             }
+            if waits_for_blocks(self.hashes(), true) {
+                self.tracker.memory();
+            }
             let Some(cmd) = commands(&self.open, list) else { return };
             self.tracker.emit_said(cmd);
             let role = self.role();
@@ -2580,7 +2604,7 @@ impl Recorder {
                 // It can decode a buffer record even without creating a UAV view.
                 if role == Role::Measures && r.buffers.has_shadows()
                     && let Some(record) = self.record_at(pipe, 1, 3)
-                    && let Some((address, bytes)) = r.views.bytes_shown(record)
+                    && let Some((address, bytes)) = r.views.own_bytes_shown(record)
                 {
                     r.buffers.invalidate(address, bytes);
                 }

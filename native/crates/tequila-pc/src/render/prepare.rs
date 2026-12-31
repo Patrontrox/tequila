@@ -1041,7 +1041,7 @@ fn compiler_caches(
     // independent probe may compile before that point, even on rollback.
     let windows_cache = driver::probe_cache(device);
     let (compiled, _, drawn, _) = kept(device, graphics, Some(folder), windows_cache);
-    let compiled = compiled.ok_or("PC renderer: pipelines cannot be kept")?;
+    let compiled = compiled.filter(compiled::Compiled::keeps).ok_or("PC renderer: pipelines cannot be kept")?;
     // Track the file actually used by this device, including on older drivers
     // without independent devices and with either explicit cache policy.
     Ok((compiled, finished(device, Some(folder), true), drawn))

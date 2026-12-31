@@ -66,6 +66,7 @@ mod joinwake;
 mod kind_lookup;
 mod model_check;
 mod model_detail;
+pub(crate) mod list_room;
 mod lock_retry;
 mod map_instances_eh;
 mod masked_stores;
@@ -97,6 +98,7 @@ mod ray_scene;
 mod record32;
 mod record_guard;
 mod record_room;
+mod release_lists;
 mod repairguard;
 mod requests;
 mod rt_gather;
@@ -155,6 +157,7 @@ mod water_order;
 mod water_step;
 mod weather;
 mod weathers;
+mod wheelguard;
 mod wide_clear;
 pub mod wide;
 pub mod wide_interface;
@@ -276,6 +279,7 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
             job_wake::install(base);
         }
         object_room::install(base)?;
+        list_room::install(base)?;
         job_room::install(base)?;
         distance_start = draw_distance::install(base, hooks)?;
         view_watch::install(base);
@@ -320,6 +324,9 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     // (Two ends of the game Darner's players met, kept from happening.)
     record_guard::install(crate::title::BUILD, base);
     record_room::install(crate::title::BUILD, base);
+    // (Room for what a picture gives back, on unless `LARP_RELEASE_LISTS=0`.)
+    // SAFETY: by contract.
+    unsafe { release_lists::install(base) };
     // (Off with `LARP_TITLE_CAP_EH=0`: as many records from the layout on, and the lists of map objects' instances kept as they are for their fires.)
     title_cap_eh::install(crate::title::BUILD, base);
     map_instances_eh::install(crate::title::BUILD, base);
@@ -353,6 +360,8 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
             view_guard::install(crate::title::BUILD, base);
         }
     }
+    // SAFETY: the same.
+    unsafe { wheelguard::install(crate::title::BUILD, base) };
     // (Foam and ripples of small waters, on unless `LARP_WATER_DISTURBER_ORDER=0`. It compares the lock `spins` replaces in `finish`.)
     // SAFETY: by contract.
     unsafe { water_order::install(crate::title::BUILD, base) };

@@ -2621,7 +2621,7 @@ impl Views {
     /// As [`Self::record`].
     pub(crate) unsafe fn own_bytes_shown(&self, record: u64) -> Option<(u64, u64)> {
         // SAFETY: the caller's.
-        unsafe { self.bytes_and_shift(record) }.map(|(address, bytes, shift)| (address + shift, bytes - shift))
+        unsafe { self.bytes_and_shift(record) }.map(|(address, bytes, shift)| (address + shift, bytes.saturating_sub(shift)))
     }
 
     unsafe fn bytes_and_shift(&self, record: u64) -> Option<(u64, u64, u64)> {
