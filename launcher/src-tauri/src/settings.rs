@@ -400,7 +400,7 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 
 /// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
 /// runs, so those that can change in play do.
-fn native_tests() -> [FileSetting; 17] {
+fn native_tests() -> [FileSetting; 18] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -410,6 +410,7 @@ fn native_tests() -> [FileSetting; 17] {
     const TEXTURES: &[Choice] = &[c("usual", 0.0), c("patient", 1.0), c("strict", 2.0)];
     const MIRROR: &[Choice] = &[c("off", 0.0), c("light", 1.0), c("first", 2.0)];
     const COMPARED: &[Choice] = &[c("off", 0.0), c("split", 1.0), c("sweep", 2.0)];
+    const BOUNCES: &[Choice] = &[c("1", 1.0), c("2", 2.0), c("3", 3.0)];
     const TRACED: &[Choice] = &[c("usual", 0.0), c("real", 1.0), c("max", 2.0)];
     [
         native(
@@ -474,6 +475,13 @@ fn native_tests() -> [FileSetting; 17] {
             "Signs, screens and lit windows that are in the picture light what is around them, by path tracing's own rays. Costs little. Only with Light in Path Tracing Full on Real or Max, and Ray Reconstruction. Changes at once, also while you play.",
             SWITCH,
             "on",
+        ),
+        native(
+            "traced_bounces",
+            "Light bounces in path tracing",
+            "How often light may be thrown back before the game's stored light takes over. More is truer indoors and under roofs, and costs frame rate. With Max, what earlier frames found has them already, so it helps less there. Only with Light in Path Tracing Full on Real or Max. Changes at once, also while you play.",
+            BOUNCES,
+            "1",
         ),
         native(
             "traced_mirrors",

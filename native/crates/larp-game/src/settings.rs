@@ -240,6 +240,7 @@ pub enum Ours {
     TracedView,
     /// What glows in the picture lights what is around it, in path tracing (`pt_glow.hlsli`).
     TracedGlow,
+    TracedBounces,
     /// Reflections of Max Ray Tracing with the light of path tracing (`render::pt::mirror`).
     TracedMirrors,
     /// What the screen shows, in the reflections of Max Ray Tracing: 0 left out, 1 its light, 2 looked at first too (`render::raw_screen`).
@@ -423,6 +424,7 @@ impl Ours {
             Ours::SteadyLeaves | Ours::LeafShadows | Ours::EngineFunctions | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog => "off",
             Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::TracedGlow => "on",
             Ours::TickPacing => "try",
+            Ours::TracedBounces => "1",
             Ours::TexturePacing | Ours::TracedLight => "usual",
             Ours::TracedView | Ours::TracedMirrors => "off",
             Ours::MirrorScreen => "light",
@@ -2483,6 +2485,15 @@ pub const SETTINGS: &[Setting] = &[
         "Signs, screens and lit windows in the picture light what is around them. Only with Light in Path Tracing Full on real or max, and Ray Reconstruction.",
         Ours::TracedGlow,
         SWITCH,
+        When::Now,
+        None,
+    ),
+    ours(
+        "traced_bounces",
+        "Light bounces in path tracing",
+        "How often light may be thrown back before the game's stored light takes over: 1, 2 or 3 times. More is truer indoors and costs frame rate. Only with light on real or max.",
+        Ours::TracedBounces,
+        &[c("1", 1.0), c("2", 2.0), c("3", 3.0)],
         When::Now,
         None,
     ),

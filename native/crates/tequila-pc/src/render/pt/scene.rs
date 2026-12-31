@@ -36,6 +36,8 @@ pub const PT_SCENE_FLAG_FULL_ESTIMATOR: u32 = 16;
 pub const PT_SCENE_FLAG_IC_BOUND: u32 = 32;
 pub const PT_SCENE_FLAG_SKY_FALLBACK: u32 = 64;
 pub const PT_SCENE_FLAG_SUN_AIR_BOUND: u32 = 128;
+/// Behind the flags, in two bits: how many rays more follow the light round corners (`pt_further.hlsli`).
+pub const PT_SCENE_FURTHER_SHIFT: u32 = 16;
 
 /// Opt-in flag (`LARP_PT_HIT_PROBE=1`). Default OFF (zero overhead when off).
 pub fn hit_probe_enabled() -> bool {

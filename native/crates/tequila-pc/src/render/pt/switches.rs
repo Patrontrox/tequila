@@ -100,6 +100,11 @@ pub(crate) fn glow_enabled() -> bool {
     light() != 0 && crate::settings::trials::on(larp_game::settings::Ours::TracedGlow, || true)
 }
 
+/// How many rays more follow the light behind the first surface a ray met, which had the title's stored light alone there (`pt_further.hlsli`).
+pub(super) fn further_rays() -> u32 {
+    if light() == 0 { 0 } else { u32::from(crate::settings::trials::said(larp_game::settings::Ours::TracedBounces).unwrap_or(1)).clamp(1, 3) - 1 }
+}
+
 /// Whether a pass needs the hit scene to trace a real diffuse bounce.
 pub fn real_bounce_enabled() -> bool {
     REAL_BOUNCE.is_on() || light() != 0 || gi_only_enabled()

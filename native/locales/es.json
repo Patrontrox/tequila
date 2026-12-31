@@ -2072,6 +2072,8 @@
     "setting.glass_guard.label": "Cristales rotos en RTX 50",
     "setting.mirror_screen.about": "Con Max Ray Tracing. light: lo que se ve en pantalla se refleja con su luz real, como un neón en el suelo. first: los rayos miran ahí primero. off: solo rayos.",
     "setting.mirror_screen.label": "La pantalla en los reflejos",
+    "setting.traced_bounces.about": "Cuántas veces puede rebotar la luz antes de usar la que guarda el juego: 1, 2 o 3. Más es más real en interiores y baja los FPS. Solo con la luz en real o max.",
+    "setting.traced_bounces.label": "Rebotes de luz en el Path Tracing",
     "setting.traced_glow.about": "Carteles, pantallas y ventanas encendidas de la imagen iluminan lo que tienen cerca. Solo con la luz del Path Tracing Full en real o max y Ray Reconstruction.",
     "setting.traced_glow.label": "Luz de los carteles en el Path Tracing",
     "setting.traced_light.about": "usual: los rayos toman la luz guardada del juego. real: miran la superficie y sus lámparas. max: ayudan los fotogramas anteriores, hasta 0,5 GB más.",

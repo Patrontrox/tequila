@@ -19,6 +19,8 @@ use windows::Win32::Graphics::{Direct3D12::*, Dxgi::Common::*};
 #[cfg(test)]
 mod glow_tests;
 #[cfg(test)]
+mod further_tests;
+#[cfg(test)]
 mod mirror_tests;
 #[cfg(test)]
 mod steady_tests;
@@ -74,6 +76,25 @@ pub(super) const LIVE_SHADERS: [(&str, &[u8]); 11] = [
     ("pt_probe_step1", PROBE_STEP1_SHADER.1),
     ("pt_mirror", MIRROR_SHADER.1),
 ];
+
+/// The programs that follow the light round more corners (`pt_further.hlsli`), by the name of the one each stands in for. They are apart because the others
+/// would be twice as large with it, for nothing.
+const FURTHER: [(&str, programs::Code); 4] = [
+    ("pt_gi_real_bounce", ("pt_gi_real_bounce_further", include_bytes!("../../../shaders/pt/pt_gi_real_bounce_further.dxil"))),
+    ("pt_reuse_initial_r", ("pt_reuse_initial_r_further", include_bytes!("../../../shaders/pt/pt_reuse_initial_r_further.dxil"))),
+    ("pt_reuse_initial_c", ("pt_reuse_initial_c_further", include_bytes!("../../../shaders/pt/pt_reuse_initial_c_further.dxil"))),
+    ("pt_reuse_initial_rc", ("pt_reuse_initial_rc_further", include_bytes!("../../../shaders/pt/pt_reuse_initial_rc_further.dxil"))),
+];
+
+/// `code`, or what stands in for it where light goes `further`.
+pub(super) fn or_further(code: programs::Code, further: bool) -> programs::Code {
+    FURTHER.iter().find(|f| further && f.0 == code.0).map_or(code, |f| f.1)
+}
+
+/// All programs a picture may want.
+pub(super) fn all_shaders() -> impl Iterator<Item = programs::Code> {
+    LIVE_SHADERS.into_iter().chain(reuse::live_shaders()).chain(FURTHER.map(|f| f.1))
+}
 
 impl Lane {
     pub(super) fn format(self) -> DXGI_FORMAT {
@@ -530,12 +551,12 @@ impl Pool {
     }
     /// Whether all that this picture's pass runs is there, before anything is laid out for it.
     fn ready(&mut self, device: &ID3D12Device, shader: usize) -> Result<(), String> {
-        let mode = reuse::Mode::asked();
+        let (mode, further) = (reuse::Mode::asked(), super::further_rays() != 0);
         if shader != 8 || mode == reuse::Mode::OFF {
-            return self.program(device, LIVE_SHADERS[shader]).map(drop);
+            return self.program(device, or_further(LIVE_SHADERS[shader], further)).map(drop);
         }
         let mut all = reuse::live_shaders().filter(|c| reuse::programs_of(mode).any(|name| name == c.0));
-        all.try_for_each(|code| self.program(device, code).map(drop))
+        all.try_for_each(|code| self.program(device, or_further(code, further)).map(drop))
     }
     fn take(&mut self, device: &ID3D12Device, lane: Lane, size: [u32; 2]) -> Result<Slot, String> {
         if let Some(i) = self
@@ -906,6 +927,7 @@ fn prepare(
     let mut bindless = [constants; 4];
     let mut bounce = [Handle::default(); 10];
     let mut work = None;
+    let further = super::further_rays();
     let indirect = frame.lane == Lane::Indirect && frame.standalone.is_none() && frame.eye.is_some();
     let probe = indirect && super::hit_probe_enabled();
     let real = indirect && frame.params.bounces() && real;
@@ -1082,6 +1104,7 @@ fn prepare(
                 let mut flags = (scene.flags >> 5) & 3;
                 if super::pt_bounce_full_estimator_enabled() {
                     flags |= scene::PT_SCENE_FLAG_FULL_ESTIMATOR;
+                    flags |= further << scene::PT_SCENE_FURTHER_SHIFT;
                 }
                 // (What reflections take the scales of light from has them of the title's stored light too, if it is this very buffer.)
                 if ic && mirror.is_none_or(|m| exp.is_some_and(|e| e.1 == m.scales)) {
@@ -1146,11 +1169,11 @@ fn prepare(
         let mut all = Vec::with_capacity(work.programs.len());
         for &(kernel, _) in &work.programs {
             let code = reuse::live_shaders().nth(kernel).ok_or("PT kernel")?;
-            all.push(pool.program(device, code)?);
+            all.push(pool.program(device, or_further(code, further != 0))?);
         }
         slot.programs.extend(all);
     } else {
-        slot.programs.push(pool.program(device, LIVE_SHADERS[shader])?);
+        slot.programs.push(pool.program(device, or_further(LIVE_SHADERS[shader], further != 0))?);
     }
     Ok(Prepared {
         words,
@@ -1723,7 +1746,7 @@ mod tests {
             assert!(!debug, "{reason}");
             return;
         }
-        for (name, code) in LIVE_SHADERS.into_iter().chain(reuse::live_shaders()) {
+        for (name, code) in all_shaders() {
             make_pass(device, code).unwrap_or_else(|why| panic!("{name}: {why}"));
         }
         use reservoir::OfflineKernel::*;

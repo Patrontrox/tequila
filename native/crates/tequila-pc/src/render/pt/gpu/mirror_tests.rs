@@ -27,17 +27,18 @@ fn build(gpu: &Gpu, inputs: D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS
     out
 }
 
-/// One great triangle.
-pub(super) fn wall(gpu: &Gpu, corners: [[f32; 3]; 3]) -> [ID3D12Resource; 2] {
+/// Great triangles, seven at most.
+pub(super) fn walls(gpu: &Gpu, corners: &[[[f32; 3]; 3]]) -> [ID3D12Resource; 2] {
     let data = Mapped::new(&gpu.device, 256).unwrap();
-    unsafe { (data.cpu as *mut [[f32; 3]; 3]).write(corners) };
+    assert!(size_of_val(corners) <= 256);
+    unsafe { std::ptr::copy_nonoverlapping(corners.as_ptr(), data.cpu as *mut [[f32; 3]; 3], corners.len()) };
     let geometry = D3D12_RAYTRACING_GEOMETRY_DESC {
         Type: D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES,
         Flags: D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE,
         Anonymous: D3D12_RAYTRACING_GEOMETRY_DESC_0 {
             Triangles: D3D12_RAYTRACING_GEOMETRY_TRIANGLES_DESC {
                 VertexFormat: DXGI_FORMAT_R32G32B32_FLOAT,
-                VertexCount: 3,
+                VertexCount: 3 * corners.len() as u32,
                 VertexBuffer: D3D12_GPU_VIRTUAL_ADDRESS_AND_STRIDE { StartAddress: data.va, StrideInBytes: 12 },
                 ..Default::default()
             },
@@ -149,7 +150,7 @@ fn a_mirror_shows_a_wall_by_the_light_around_it() {
     raw(device, &material, 256, cpu(MATERIAL));
     write_srv(device, &picture, DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, cpu(PICTURE));
 
-    let [tlas, _blas] = wall(&gpu, [[-60., -40., -1.], [60., -40., -1.], [0., 80., -1.]]); // (A metre behind the eye.)
+    let [tlas, _blas] = walls(&gpu, &[[[-60., -40., -1.], [60., -40., -1.], [0., 80., -1.]]]); // (A metre behind the eye.)
     let pool = uav(device, 4096).unwrap();
     let scene = Scene { roots: [unsafe { tlas.GetGPUVirtualAddress() }; 2], positions: [unsafe { pool.GetGPUVirtualAddress() }; 3], flags: 0 };
     let depth = make(DXGI_FORMAT_R32_FLOAT, SIZE, &0.5f32.to_le_bytes());

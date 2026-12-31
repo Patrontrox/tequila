@@ -1,5 +1,5 @@
 //! What glows in the picture lights a wall beside it, on a card: a sign at a right angle to that wall, both seen by the eye.
-use super::mirror_tests::{raw, wall};
+use super::mirror_tests::{raw, walls};
 use super::*;
 use crate::render::pt::{config::Params, reuse::Seen, scene::PtSceneMetaCbv, scene::PtSlotMeta};
 use crate::render::testgpu::Gpu;
@@ -81,7 +81,7 @@ fn a_sign_in_the_picture_lights_the_wall_beside_it() {
     raw(device, &material, 256, cpu(MATERIAL));
     write_srv(device, &paint, DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, cpu(PICTURE));
 
-    let [tlas, _blas] = wall(&gpu, [[1., -200., -200.], [1., -200., 400.], [1., 400., 0.]]);
+    let [tlas, _blas] = walls(&gpu, &[[[1., -200., -200.], [1., -200., 400.], [1., 400., 0.]]]);
     let pool = uav(device, 4096).unwrap();
     let scene = Scene { roots: [unsafe { tlas.GetGPUVirtualAddress() }; 2], positions: [unsafe { pool.GetGPUVirtualAddress() }; 3], flags: 0 };
     let depth = make(DXGI_FORMAT_R32_FLOAT, SIZE, &|x| (1.0 / far(x) - 0.01).to_le_bytes().to_vec());

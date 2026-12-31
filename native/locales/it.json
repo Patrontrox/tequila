@@ -2060,6 +2060,8 @@
         "setting.glass_guard.label": "Vetri rotti su RTX 50",
         "setting.mirror_screen.about": "Con Max Ray Tracing. light: ciò che è sullo schermo si riflette con la sua luce vera, come un neon sul pavimento. first: i raggi guardano prima lì. off: solo raggi.",
         "setting.mirror_screen.label": "Lo schermo nei riflessi",
+        "setting.traced_bounces.about": "Quante volte la luce rimbalza prima di usare quella salvata dal gioco: 1, 2 o 3. Di più è più vero negli interni e costa fotogrammi. Solo con real o max.",
+        "setting.traced_bounces.label": "Rimbalzi di luce nel path tracing",
         "setting.traced_glow.about": "Insegne, schermi e finestre accese nell'immagine illuminano ciò che hanno intorno. Solo con la luce di Path Tracing Full su real o max e Ray Reconstruction.",
         "setting.traced_glow.label": "Luce delle insegne nel path tracing",
         "setting.traced_light.about": "usual: luce salvata dal gioco. real: superfici e lampade vere. max: aiutano anche i fotogrammi precedenti, fino a 0,5 GB in più.",

@@ -1788,6 +1788,7 @@
 {"name": "LARP_WEATHER_LOCK_LIMIT", "in": "native+classic", "about": "What a script leaves behind (a lock, an override, a blend that no longer moves) ends after some free roam, whatever type it holds, unless a script sets it again at once. LARP_WEATHER_LOCK_LIMIT=0 keeps those outside the seasons' schedules for ever, as up to 0.5.2.", "value": "0"},
 {"name": "LARP_WEATHER_SMOOTH", "in": "native+classic", "about": "Where one of these fixes gives the weather back to the schedule and the schedule has another weather by then, the sky fades there over FADE_SEC and does not change from one frame to the next. LARP_WEATHER_SMOOTH=0 turns that off.", "value": "0"},
 {"name": "LARP_WHAT_LIMITS_FPS", "in": "native"},
+{"name": "LARP_WHEEL_GUARD", "in": "native", "about": "It does not help where the entry is emptied later still, inside +0x26e850. Off with LARP_WHEEL_GUARD=0.", "value": "0"},
 {"name": "LARP_WHEEL_HOLD", "in": "native"},
 {"name": "LARP_WHEEL_SCROLL_INVERT", "in": "native"},
 {"name": "LARP_WHEEL_SENS", "in": "native"},

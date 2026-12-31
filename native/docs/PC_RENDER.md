@@ -2011,6 +2011,7 @@ with neon and wet ground, a room lit through a window, and a shaded side street 
 | C | on | full | usual | off | sun shadows and contact; light should look nearly as in B |
 | D | on | full | real | off | the real bounce, and signs (`traced_glow` on and off) |
 | E | on | full | max | off | whether earlier frames calm it, and what stays behind when something moves |
+| D3 | on | full | real | off | as D, with `traced_bounces` 1, 2 and 3: rooms and roofed streets |
 | F | on | full | max | on | reflections |
 
 For each: a capture, the card's time of a frame (median and 99th percentile of a minute), the card's memory, and what flickers, smears or stays behind. With
@@ -2038,6 +2039,18 @@ memory, unless Max Ray Tracing keeps it anyway. The detailed log says how many r
 
 Checked on a software card alone: a sign beside a wall lights it, twice as bright gives twice the light, and paint, no picture, or a camera that did not see it
 give none. Nobody has seen it in the game.
+
+### Light that comes round another corner
+
+`traced_bounces` (page Tests, 1) counts with `traced_light` on `real` or `max`. With 1 a ray reads the surface it meets, and what lights that one from afar is the
+title's stored light, as before. With 2 or 3 one or two rays more go on from there, each lit by the sun, a lamp and what is stored behind the last
+(`pt_further.hlsli`). They stand where the stored light was, so nothing counts twice. `max` has all bounces in what earlier frames found; there they
+count where that has nothing yet. What glows (`traced_glow`) lights the first surface alone.
+
+They cost up to three rays each. The programs for it are others (`pt_*_further.dxil`): those of 1 are the same to the byte.
+
+Checked on a software card alone: beside one wall under an even sky a ray more brings just the light that wall throws back, and a second changes nothing; between
+two walls each brings some, less every time, and never more than the sky has. Nobody has seen it in the game, and the cost is not measured.
 
 ### Path tracing in reflections
 
