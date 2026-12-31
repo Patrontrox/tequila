@@ -807,7 +807,7 @@ pub fn screenshot_folder() -> &'static str {
 }
 
 /// What the player chose for an option, if he did.
-fn value_of(key: &str) -> Option<f64> {
+pub(crate) fn value_of(key: &str) -> Option<f64> {
     state().as_ref()?.opts.iter().find(|o| o.def.key == key)?.value()
 }
 
