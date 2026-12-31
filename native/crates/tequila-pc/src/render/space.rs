@@ -478,6 +478,88 @@ impl ShortRanges {
     }
 }
 
+/// The holes between the process's addresses that hold one of the two heaps of the frames' data and not both are taken while those are made
+/// ([`Space::adjacent_or_shared`]). With `LARP_PC_SURE_ROW=0`, one start in six or so runs out of tries, and the card reads all of the frames' data
+/// out of ordinary memory for the whole run: some 2 ms a frame.
+/// Ported from polka f4d6258 (GPL-3.0-or-later).
+fn sure_row() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| super::dlss_inputs::says("LARP_PC_SURE_ROW"))
+}
+
+#[inline]
+fn should_use_sure_row(wine: bool, on: bool) -> bool {
+    !wine && on
+}
+
+/// Addresses kept from everybody for as long as this lives.
+/// Ported from polka f4d6258 (GPL-3.0-or-later).
+struct Taken(Vec<usize>);
+
+impl Taken {
+    /// Leaves one place where `whole` goes next, and what is smaller than `part` a place in front of it. Windows gives everybody the first hole that is
+    /// large enough, and other threads and the driver map some megabytes all the time: they came to lie between our two heaps at most tries.
+    /// Ported from polka f4d6258 (GPL-3.0-or-later).
+    fn around(whole: u64, part: u64) -> Taken {
+        /// The holes for the others, of half a `part` each, and as many pieces that keep them apart.
+        const HOLES: usize = 8;
+        if whole == 0 || part == 0 {
+            return Taken(Vec::new());
+        }
+        // SAFETY: plain reservations, given back here or in `drop`.
+        let reserve = |bytes: u64| unsafe { VirtualAlloc(None, bytes as usize, MEM_RESERVE, PAGE_NOACCESS) } as usize;
+        let comb_bytes = (part / 2) & !(GRANULE - 1);
+        let mut comb = Taken(Vec::with_capacity(if comb_bytes != 0 { 2 * HOLES } else { 0 }));
+        if comb_bytes != 0 {
+            for _ in 0..2 * HOLES {
+                let at = reserve(comb_bytes);
+                if at != 0 {
+                    comb.0.push(at);
+                }
+            }
+        }
+        let room = Taken(vec![reserve(whole)]);
+        let mut taken = Taken(Vec::new());
+        // What would hold one of the two, in front of the room for both.
+        while room.0[0] != 0 && taken.0.len() < 4096 {
+            let at = reserve(part);
+            if at == 0 {
+                break;
+            }
+            if at > room.0[0] {
+                drop(Taken(vec![at]));
+                break;
+            }
+            taken.0.push(at);
+        }
+        let (mut holes, mut apart) = (Taken(Vec::new()), true);
+        for at in comb.0.drain(..) {
+            if apart { taken.0.push(at) } else { holes.0.push(at) }
+            apart = !apart;
+        }
+        drop((holes, room));
+        taken
+    }
+
+    fn release_all(&mut self) -> usize {
+        let mut freed = 0;
+        for at in self.0.drain(..).filter(|at| *at != 0) {
+            // SAFETY: reservations of ours, whole.
+            match unsafe { VirtualFree(at as *mut _, 0, MEM_RELEASE) } {
+                Ok(()) => freed += 1,
+                Err(e) => tracing::warn!("PC renderer: a hole between addresses could not be given back: {e}"),
+            }
+        }
+        freed
+    }
+}
+
+impl Drop for Taken {
+    fn drop(&mut self) {
+        let _ = self.release_all();
+    }
+}
+
 /// Second addresses, below [`SHORT`].
 struct Second {
     /// Our stretch of addresses: its beginning and its granules.
@@ -2756,10 +2838,15 @@ impl Space {
         // Keep rejected mappings until the search ends to fill holes. Account for each
         // half separately so even a failure halfway through a pair releases everything.
         let mut unused = Vec::new();
+        let use_sure_row = should_use_sure_row(wine, sure_row());
         let found = (|| {
             // Rejected pairs stay resident during the search. On small cards try at most
             // four pairs and stop on the first local refusal, even if CVV supplied L0.
             for attempt in 0..arena_attempts(card + own, tuned) {
+                // Ported from polka f4d6258 (GPL-3.0-or-later): reserve smaller VA holes while
+                // both arena halves are mapped; RAII Drop releases them on every exit/error path.
+                // Skip under Wine, which maps downwards and reverses creation order on odd retries.
+                let _taken = use_sure_row.then(|| Taken::around(card + own, card.min(own)));
                 // Wine can map downwards. Reverse creation on odd retries, but always publish the card first.
                 // Push each allocation immediately so a failed second half is accounted for too.
                 let reverse = wine && attempt % 2 == 1;
@@ -5419,5 +5506,33 @@ mod tests {
             assert_eq!(pool.pop_fullest(), Some((0, expected)));
         }
         assert!(pool.is_empty());
+    }
+
+    #[test]
+    fn taken_around_releases_all_reservations_on_drop() {
+        assert!(Taken::around(0, 0).0.is_empty());
+        assert!(Taken::around(4 * GRANULE, 0).0.is_empty());
+        let mut taken = Taken::around(4 * GRANULE, 2 * GRANULE);
+        let expected = taken.0.iter().filter(|at| **at != 0).count();
+        for &at in taken.0.iter().filter(|at| **at != 0) {
+            let mut mbi = MEMORY_BASIC_INFORMATION::default();
+            // SAFETY: querying our own live reservation.
+            let queried = unsafe { VirtualQuery(Some(at as *const _), &mut mbi, std::mem::size_of::<MEMORY_BASIC_INFORMATION>()) };
+            assert_ne!(queried, 0);
+            assert_eq!(mbi.State, MEM_RESERVE);
+            assert_eq!(mbi.AllocationBase as usize, at);
+        }
+        assert_eq!(taken.release_all(), expected);
+        assert!(taken.0.is_empty());
+        // Verify Drop path runs cleanly as well.
+        drop(Taken::around(4 * GRANULE, 2 * GRANULE));
+    }
+
+    #[test]
+    fn sure_row_is_skipped_under_wine() {
+        assert!(!should_use_sure_row(true, true));
+        assert!(!should_use_sure_row(true, false));
+        assert!(should_use_sure_row(false, true));
+        assert!(!should_use_sure_row(false, false));
     }
 }
