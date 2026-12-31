@@ -817,3 +817,63 @@ fn a_fix_goes_in_whole_or_not_at_all() {
         assert_eq!((bytes(0x1000), bytes(0x2000)), ([0x90; 8], [0x90; 8]));
     }
 }
+
+// ---- Something that is just going ----
+
+/// The engine's bytes at the fix's places, and the fix put over them as in the game.
+fn in_place(fix: &Fix) -> Rig {
+    let rig = Rig::new();
+    fix.edits.iter().for_each(|e| rig.put(e.rva, e.old));
+    // SAFETY: room of the test's own, laid out just now.
+    assert!(unsafe { put_in(rig.base, fix) }.unwrap());
+    rig
+}
+
+#[test]
+fn a_listener_leaves_a_list_that_is_going_without_its_tables() {
+    let fix = going_things::listeners(0);
+    for ((at, own), end) in [going_things::FIRST_LIST, going_things::SECOND_LIST].into_iter().zip(going_things::ENDS) {
+        let rig = in_place(&fix);
+        // The engine's `je` behind the place: with tables, without any; and the function's end.
+        let (tables, none, end) = (at + 9, at + 14, at + 5 + usize::from(end));
+        rig.put(at + 7, &[0x74, 5]);
+        [tables, none, end].into_iter().for_each(|to| rig.stop(to));
+        let mut list = [0u32; 0x20];
+        for (count, named, to) in [(2, true, tables), (0, true, none), (2, false, end), (0, false, end)] {
+            list[usize::from(own[3]) / 4] = count;
+            let listener = [0, if named { address(&list) } else { 0 }];
+            let mut regs = rig.regs();
+            (regs.r[RCX], regs.r[RDX]) = (address(&list), address(&listener));
+            let (left, after) = rig.run_at(at, regs);
+            assert_eq!(left, to, "+{at:#x}: {count} tables, in the list: {named}");
+            if named {
+                assert_eq!(after.r[R8], u64::from(count));
+            }
+            assert_same(&after, &regs, &[R8]);
+        }
+    }
+}
+
+#[test]
+fn a_deadly_hit_on_something_without_the_part_ends_there() {
+    let rig = in_place(&going_things::deadly_hit(0));
+    for (at, rest, out) in [(going_things::HIT_AT, 0x2B8_3214, 0x2B8_3635), (going_things::LATER_AT, 0x3BB_31DB, 0x3BB_3504)] {
+        // The engine's own jump leads to the same rest.
+        [rest, out].into_iter().for_each(|to| rig.stop(to));
+        for part in [0u64, 0x1234_5678_9ABC] {
+            let mut regs = rig.regs();
+            regs.r[RAX] = part;
+            let (left, after) = rig.run_at(at, regs);
+            assert_eq!(left, if part == 0 { out } else { rest }, "+{at:#x}: {part:#x}");
+            if at == going_things::HIT_AT {
+                assert_eq!(after.r[RBX], part);
+            }
+            assert_same(&after, &regs, &[RBX]);
+        }
+    }
+    for edit in going_things::deadly_hit(0).edits {
+        let end = edit.rva + edit.old.len();
+        let to = end.wrapping_add_signed(i32::from_le_bytes(*edit.old.last_chunk().unwrap()) as isize);
+        assert!([0x2B8_3214, 0x3BB_31DB].contains(&to), "{to:#x}");
+    }
+}
