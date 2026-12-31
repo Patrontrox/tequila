@@ -174,6 +174,13 @@ fn two_events() -> Option<[OwnedHandle; 2]> {
     Some([event()?, event()?])
 }
 
+/// The render thread's sleep between two looks where it does not come to the title's own ([`RENDER_LOOKS`]), because `engine/loads.rs` answers in the place
+/// of the function that has it: the main thread's sleep ends with it here too. False if nobody has slept.
+pub(crate) fn between_pictures(us: u32) -> bool {
+    let all = settings();
+    all.short && all.hand_over.as_ref().map_or_else(|| nap(us), |events| until_the_other(events, 1, us))
+}
+
 /// Sleeps so long, or until the other side comes to its own sleep.
 fn until_the_other(events: &[OwnedHandle; 2], side: usize, us: u32) -> bool {
     // SAFETY: events of ours.

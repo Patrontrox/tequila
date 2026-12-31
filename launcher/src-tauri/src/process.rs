@@ -683,6 +683,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_NO_TEARING",
     "LARP_VSYNC",
     "LARP_ASYNC_COMPUTE",
+    "LARP_AVX512",
     "LARP_WEATHER_FIX",
     "LARP_STEADY_INDIRECT_LIGHT",
     "LARP_RT_FAR_OBJECTS",
@@ -1391,7 +1392,8 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if native::chosen(config) {
         child
             .env("LARP_STEADY_INDIRECT_LIGHT", if launch.steady_light { "1" } else { "0" })
-            .env("LARP_RT_FAR_OBJECTS", if launch.rt_far_objects { "1" } else { "0" });
+            .env("LARP_RT_FAR_OBJECTS", if launch.rt_far_objects { "1" } else { "0" })
+            .env("LARP_AVX512", if launch.avx512 { "1" } else { "0" });
         if launch.fsr_fg_motion {
             child.env("LARP_FSR_FG_MOTION", "1");
         }
@@ -3760,6 +3762,39 @@ mod tests {
                 let cmd = prepare_command(&config, &root, kind).unwrap();
                 assert_eq!(env_val(&cmd, "LARP_KILLS_GO_ON").as_deref(), expected, "native {kind:?} enabled={enabled}");
                 assert_eq!(env_val(&cmd, "LARP_NO_LIVE_QUADS"), None, "native {kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn avx512_is_told_to_native_alone_and_whatever_the_cpu_profile() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        let game = temp.path().join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        fs::create_dir_all(root.join("shader-replace")).unwrap();
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("tequila.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert!(!config.launch.avx512, "off unless asked for");
+        for (engine, native) in [(config::ENGINE_NATIVE, true), (config::ENGINE_CLASSIC, false)] {
+            config.launch.engine = engine.into();
+            for profile in ["auto", "custom", "x3d", "hybrid", "safe"] {
+                config.launch.cpu_profile = profile.into();
+                for (on, told) in [(false, "0"), (true, "1")] {
+                    config.launch.avx512 = on;
+                    let child = prepare_command(&config, &root, Kind::Play).unwrap();
+                    let set = child.get_envs().find(|(key, _)| *key == "LARP_AVX512").and_then(|(_, value)| value);
+                    assert_eq!(set, native.then(|| std::ffi::OsStr::new(told)), "{engine} {profile} {on}");
+                }
             }
         }
     }

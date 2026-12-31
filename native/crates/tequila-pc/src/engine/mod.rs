@@ -8,6 +8,7 @@ use std::sync::atomic::AtomicUsize;
 use larp_game::hooks::{Function, Hooks};
 
 mod addon_records;
+mod avx512;
 mod at_speed;
 mod audio_cmd_ring;
 mod beside;
@@ -158,6 +159,19 @@ mod title_view;
 #[allow(dead_code, reason = "what only the classic version asks for")]
 mod tupdate;
 mod water_order;
+pub(crate) mod bones;
+mod context_clear;
+mod countdown_carry;
+pub(crate) mod cutscene_question;
+mod first_speed;
+mod loads;
+mod many_doors;
+mod model_waits;
+mod reset_pass;
+mod script_end;
+mod script_rate;
+mod shared_shader;
+mod water_glass;
 mod water_step;
 mod weather;
 mod weathers;
@@ -202,6 +216,22 @@ unsafe fn change(base: usize, rva: usize, old: &[u8], new: &[u8], what: &str) ->
     unsafe { larp_loader::patch(base + rva, old, new) }.map_err(|e| format!("the engine: {what} at +{rva:#x}: {e}"))
 }
 
+/// The same for a mistake of the engine's that the game can be played with: `switch` set to 0 leaves it, and where the bytes are others (a mod was there
+/// before us, perhaps) they stay, with a word in the log.
+///
+/// # Safety
+/// As [`change`].
+unsafe fn mend(base: usize, switch: &str, rva: usize, old: &[u8], new: &[u8], what: &str) {
+    if !enabled(switch) {
+        tracing::info!("the engine: {what}: left as it is ({switch})");
+        return;
+    }
+    // SAFETY: by contract.
+    if let Err(why) = unsafe { change(base, rva, old, new, what) } {
+        tracing::warn!("{why}; it stays as it is");
+    }
+}
+
 /// The calling thread's block of the program's thread-local data (nought: it has none).
 pub(crate) fn thread_block() -> usize {
     let array: usize;
@@ -226,6 +256,8 @@ pub unsafe fn finish(base: usize, info: &larp_pe::ImageInfo) {
     hotspots::install_priority_scan(base, info);
     spins::install(base);
     hotspots::install(base, info);
+    // (After every other change of the code it takes the place of, which it compares whole. Only with `LARP_AVX512=1`, the launcher's switch.)
+    avx512::install(base, info);
     // (The thread this runs on is the one the program begins on.)
     placement::first();
     // (Only with `LARP_UPDATE_PROFILE`. It changes nothing of the program's.)
@@ -275,6 +307,8 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         joinwake::install(crate::title::BUILD, base);
         let look_before_wait = job_wake::requested(base);
         jobs::install(base)?;
+        // (On unless `LARP_MODEL_WAITS=0`.)
+        model_waits::install(base);
         // (An optional fix: where something else changed this place first, the code is left as it is.)
         if let Err(error) = requests::install(base) {
             tracing::warn!(%error, "the engine: skipping the emptied-request guard");
@@ -381,6 +415,23 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     unsafe { water_step::install(base) };
     // (More of the kind, from Suspect Native and Darner: each compares its places first, and is left out where one of them differs.)
     event_pool::install(base);
+    // (From PR 99 of Ememas07/tequila by KevinParnell, who has them from Mandy, Suspect Native, Bedrock and Darner: ends of the game, and what a high frame
+    // rate or a change of the settings makes visible. Each compares its places first and has its own switch.)
+    // SAFETY: by contract.
+    unsafe {
+        many_doors::install(base);
+        script_end::install(base);
+        shared_shader::install(base);
+        cutscene_question::install(base);
+        context_clear::install(base);
+        countdown_carry::install(base);
+    }
+    reset_pass::install(base);
+    bones::install(base);
+    water_glass::install(base);
+    script_rate::install(base);
+    loads::install(base);
+    first_speed::install(base);
     vehicle_lod_distances::install(base);
     interior_bounds::install(base);
     entity_components::install(base);

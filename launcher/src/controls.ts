@@ -98,6 +98,7 @@ export const nativeNotes: Record<string, string> = {
 
 /** Options only the native engine reads: greyed out while the classic one is chosen. */
 export const nativeOnlyFields: string[] = [
+  'avx512',
   'steadyLight',
   'fineHair',
   'rtFarObjects',
@@ -571,6 +572,12 @@ export const launchFields: LaunchFieldMeta[] = [
     key: 'asyncCompute',
     label: 'Async Compute Queue',
     description: 'Use a dedicated compute queue when the game submits async work. Choose Auto or 5 recording workers to allow it.',
+    control: 'toggle',
+  },
+  {
+    key: 'avx512',
+    label: 'AVX-512',
+    description: 'Runs hand-written AVX-512 code for culling and lookups in Native (Ryzen 7000/9000 and others). Works with every CPU Profile. Off by default; applies at the next launch.',
     control: 'toggle',
   },
   {
@@ -1155,6 +1162,7 @@ export const testFields: string[] = [...testPictureFields, ...testSpeedFields]
 export const advancedEngineFields: string[] = [
   'cpuProfile',
   'asyncCompute',
+  'avx512',
   'lazyPipelines',
   'subrenderWorkers',
   'prepareMode',

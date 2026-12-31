@@ -156,6 +156,9 @@ pub struct LaunchOptions {
     pub allow_tearing: bool,
     pub vsync: bool,
     pub async_compute: bool,
+    /// Native's hand-written AVX-512 code (`LARP_AVX512`). Opt-in, whatever the CPU profile; the game asks the processor and Windows first.
+    #[serde(default)]
+    pub avx512: bool,
     /// Light from other surfaces keeps more of the frames before, in the native version (`LARP_STEADY_INDIRECT_LIGHT`). Off by default from 0.8.1.
     pub steady_light: bool,
     /// Set once Steady Indirect Light was checked against the 0.8.1 opt-in default.
@@ -354,6 +357,7 @@ impl Default for LaunchOptions {
             allow_tearing: true,
             vsync: false,
             async_compute: true,
+            avx512: false,
             steady_light: false,
             steady_light_reviewed: true,
             rt_far_objects: false,

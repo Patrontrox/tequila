@@ -217,7 +217,7 @@ fn native_upscaling() -> [FileSetting; 4] {
 }
 
 /// Ray tracing & fallback lighting rows that only the native version keeps.
-fn native_ray_tracing() -> [FileSetting; 12] {
+fn native_ray_tracing() -> [FileSetting; 13] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }

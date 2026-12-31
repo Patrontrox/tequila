@@ -647,6 +647,9 @@ function getFieldDimState(key: string): DimState {
   if ((key === 'asyncCompute' || key === 'subrenderWorkers') && config.launch.cpuProfile !== 'custom') {
     return { disabled: true, offHint: 'Set by the CPU Profile. Choose Custom to change it.' }
   }
+  if (key === 'avx512' && hardware && !hardware.cpu.avx512) {
+    return { disabled: true, offHint: 'This CPU or Windows has no AVX-512.' }
+  }
   if (key === 'dlssInt8FgEngine') {
     const int8 = getFieldDimState('dlssInt8')
     if (int8.disabled) return int8
