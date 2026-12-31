@@ -1,0 +1,44 @@
+# Two agents on one fork
+
+Who works on what in `Patrontrox/tequila`, so that nobody writes over the other. Whoever starts or ends something changes this file on their own branch.
+
+## State on 2026-12-31
+
+- Base: `experimental` at `2485d89bdacfc4c9549569f3aca75925f00f7c34`. Nobody pushes to it now; changes come as pull requests inside this fork.
+- `main` is `dc9231d5`. The branches `pr/*` hold single changes meant for upstream; `claude/bcpack-avx512` and `wip-mesh-as-vertices` (`cead76a1`) are old, the second is contained in `wip-corners`.
+- GitHub Actions is disabled for the repository. No Windows build, nor a test on Windows, exists of anything after `b08012cc` (v1.0.1-test.20). The classic renderer (`larp-gpu`) is only compiled there, so there it is unchecked.
+
+| branch | who | what |
+| --- | --- | --- |
+| `wip-corners` | Claude | Shiraz's drawing of mesh programs as vertex programs on NVIDIA cards, then its shorter freezes for missing shaders (`957a49d2`) |
+| (own branch) | Codex | review of `experimental`: CPU and GPU bottlenecks, memory, DLSS and ray tracing |
+
+## Files `wip-corners` touches
+
+- `crates/larp-shader/src/emit/{bitcode.rs,mod.rs,shader.rs,shapes_tests.rs}`, `emit/bitcode/mesh_vertex.rs`, `src/lib.rs`
+- `crates/larp-pack/src/{lib.rs,main.rs}`, `apps/larp/src/native/{making.rs,programs.rs}`
+- `native/crates/tequila-pc/src/render/`: `corners.rs`, `corners_tests.rs` (new), `clock.rs`, `hooks.rs`, `joined.rs`, `mod.rs`, `pack.rs`, `pipelines.rs`, `plan.rs`, `prepare.rs`, `programs.rs`, `recorder.rs`, `rootsig.rs`, `start.rs`, `submit.rs`, `transfer.rs`, `work.rs`, later `textures.rs`; `shaders/corners_arguments.*`
+- the switch: `crates/larp-game/src/settings.rs`, `native/crates/tequila-pc/src/settings/`, `panels/tequila/menu.rs`, `native/locales`, `launcher/src-tauri/src/settings.rs`, `launcher/src/controls.ts`, `launcher/src/locales/tequila/es.ts`
+
+Overlap is likeliest in `recorder.rs`, `submit.rs`, `programs.rs`, `prepare.rs` and `textures.rs`: findings there are best left as notes or a small pull request, not as a rewrite. Any change below `crates/larp-shader/src` makes every player's shaders again once, so those are worth collecting.
+
+## Tests that fail without a change of ours
+
+Cross-built for `x86_64-pc-windows-gnu` and run under Wine 9 without a graphics card, `tequila-pc` at the base above. A failure that is not here is new.
+
+- `render::` (1744 pass, 14 fail): `budget_news::tests::{an_event_is_news_once, listeners_come_and_go_by_themselves}`, `buffers::tests::bytes_with_a_page_missing_are_not_read`, `busy::tests::a_spinning_thread_is_told_from_a_sleeping_one`, `cvv::adapter::tests::only_a_windows_without_such_heaps_is_asked_for_them`, `driver::tests::windows_file_is_the_same_until_somebody_deletes_it`, `filling::tests::it_knows_its_own`, `guard::tests::only_a_read_next_to_nothing_in_the_compiler_is_caught`, `hitch_chain::tests::{a_ring_goes_on_to_the_next_thread_when_its_own_is_gone, real_waits_are_followed_from_thread_to_thread}`, `pipelines::tests::a_pc_with_more_memory_keeps_more_of_them`, `renewed::tiles::a_tile_of_two_objects_is_not_taken_for_one_whatever_the_size_of_a_wave`, `rr::tests::what_the_engine_let_go_is_in_no_picture`, `screen::tests::reno4_game_ui_white_is_independent_of_the_scene`
+- `engine::` (987 pass, 4 fail): `rt_gather::lanes::tests::every_form_makes_the_plain_forms_bits`, `tick_4dcd::tests::the_filter_is_the_one_written_down_plainly`, `update_profile::tests::{a_wait_goes_to_the_job_that_is_waited_for, an_address_counts_for_the_function_it_is_in}`
+- the rest (587 pass, 13 fail): in `system::` `bars`, `comfort`, `icon`, `opens`, `program` (6), `reads`, `saves` (2)
+- `panels::` (110 pass, 2 fail): `load::tests::this_program_has_memory_and_takes_time`, `waiting::tests::the_window_hears_what_is_pressed_and_goes_when_it_is_told_to`
+- `larp-shader`: 99 and 804 pass, none fails. `larp-pack`: 27 pass, none fails. Launcher, JavaScript: 61 pass, none fails. Launcher, Rust on Linux: 8 fail, for they need Windows.
+
+Many tests of the renderer return at once without a Direct3D 12 card: they count as passed and say nothing.
+
+## What to measure
+
+No gain in frame rate or latency has been measured for anything on `wip-corners`, nor for the last commits of `experimental`. To claim one takes the same place, save, weather, resolution, DLSS mode and settings, frame generation off, the shaders made beforehand, and at least three runs each way:
+
+- average, 1% and 0.1% low of the frame time, and the longest frame; how many frames took over 33 and over 100 ms
+- the card's time a frame and its load; the processor's time a frame; graphics memory in use and what Windows moved out of it
+- of missing shaders: how many were waited for and for how long (`waited` in the log's lines of the renderer), on a first and on a second run
+- of this branch: the log's line on vertex programs for mesh programs (draws, lists divided, numbers a frame, why a draw kept its mesh program), and what its own comparison in play says of the two ways
