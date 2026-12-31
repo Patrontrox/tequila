@@ -605,6 +605,8 @@ Each compares the code it was written for first and is left out where it differs
 
 `engine/faults/missing_items.rs` changes nothing in the title's code: a vehicle that has not the part with its items, asked for as its dirt is made, reads
 zeros through the exception handler where it would have been a crash. It says so in the log, with how often. `LARP_MISSING_ITEMS_GUARD=0`: it is one.
+`engine/faults/gone_things.rs` does the same at 18 more places, each with the answer the title itself has for "there is none", and a stop of the title's own is
+stepped over where the title goes on by itself. The log says what happened. `LARP_GONE_THINGS_GUARD=0`: they end the game.
 
 ## Threads
 
