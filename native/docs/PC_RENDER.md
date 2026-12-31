@@ -1013,6 +1013,8 @@ functions of both kinds of contexts), `shaders/rays.hlsl`.
   memory behind every block that was full once. The hook on its allocator answers with a place among all other structures instead, which fill such
   gaps, and what is freed there rests for six frames like the rest of them. The engine's own function deals a piece out only if there is no
   stretch of ours or no room. The counters' line ends with how many MiB lie among the others that way.
+* **The console builder's work space** (`ray_scratch.rs`). The engine keeps a buffer of 64 MiB for that builder's notes. Ours takes its own, so nobody uses it: it keeps
+  its address and gets no memory of the card's. `LARP_PC_RAY_SCRATCH=0` gives it some again.
 * **Structures of the game's files** are in the console's format. What we build comes from the geometry the file's record names, at the time the
   engine asks for the copy.
 * **Packed geometry.** Triangles packed by the console's tool and positions of 8 bytes are unpacked on the card before the build

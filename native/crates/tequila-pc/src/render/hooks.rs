@@ -976,7 +976,7 @@ extern "system" fn created(object: usize, init: *const Init) -> u64 {
     let result = original!(O_CREATE, fn(usize, *const Init) -> u64, object, init);
     if result & 0xff != 0 {
         // SAFETY: the buffer the engine has just made.
-        listening("a buffer's creation", |s| unsafe { s.r.buffers.created(object) });
+        listening("a buffer's creation", |s| unsafe { if !ray_scratch::left_bare(s, object) { s.r.buffers.created(object) } });
     }
     result
 }
@@ -1246,6 +1246,8 @@ macro_rules! table {
 
 #[path = "hooks_rays.rs"]
 pub(super) mod rays;
+#[path = "ray_scratch.rs"]
+mod ray_scratch;
 
 // ---------------------------------------------------------------------------
 // The table.
