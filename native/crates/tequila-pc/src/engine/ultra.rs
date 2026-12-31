@@ -31,7 +31,7 @@
 
 use std::ffi::c_void;
 use std::sync::{Mutex, OnceLock};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::{Acquire, Relaxed}};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicUsize, Ordering::{Acquire, Relaxed, Release}};
 use std::time::{Duration, Instant};
 
 // Retail build ray-tracing quality table (stride 0x100): High (Q2) and Ultra (Q3) rows.
@@ -409,9 +409,55 @@ unsafe fn sync_upscale(base: usize) {
     }
     if UPSCALE_OK.load(Relaxed) {
         unsafe {
-            write(base, SR_UPSCALE, u8::from(half_grid_traced(base)));
+            let half = half_grid_traced(base);
+            write(base, SR_UPSCALE, u8::from(half));
+            hold_water(base, half);
         }
     }
+}
+
+// The water's reflections have a byte of their own for the same question, right behind the others'. The title never changes it, so water went
+// through the program for the half grid, also where its reflections were traced on the whole one: at Ultra, and wherever a player asks for full
+// reflections. Here the one test of it reads a byte of ours. The title's is only read, for whoever else looks at it.
+// The fault and the place are from Snap (`gi3_fullres_sr_patches.rs`), the byte of our own from larpcity (`reflection_water.rs`, 1d92c4aed),
+// both GPL-3.0-or-later.
+const WATER_UPSCALE: usize = 0x06B4_DF59;
+/// `cmp byte [rip + ..], 0 ; mov eax, 15`: the number of the program for the whole grid, taken if equal.
+const WATER_TEST: usize = 0x004D_75E5;
+const WATER_TEST_CODE: [u8; 12] = [0x80, 0x3D, 0x6D, 0x69, 0x67, 0x06, 0x00, 0xB8, 0x0F, 0x00, 0x00, 0x00];
+/// The address of our byte; 0 while the test reads the title's.
+static WATER_OURS: AtomicUsize = AtomicUsize::new(0);
+
+/// Has the water's test find that its reflections were traced on the whole grid, or what the title says.
+///
+/// # Safety
+/// As [`read`].
+unsafe fn hold_water(base: usize, half: bool) {
+    let ours = WATER_OURS.load(Acquire);
+    if ours != 0 {
+        // SAFETY: a byte of ours, which stays, and the title's.
+        unsafe { (*(ours as *const AtomicU8)).store(if half { read(base, WATER_UPSCALE) } else { 0 }, Relaxed) };
+    }
+}
+
+/// Has the water's test read a byte of ours, which holds the title's value until [`hold_water`] says otherwise.
+///
+/// # Safety
+/// The program of this build is mapped at `base` and nothing of it runs yet.
+unsafe fn own_water_test(base: usize) -> Result<(), String> {
+    const DISTANCE: usize = 2;
+    const COMPARISON: usize = 7;
+    let test = base + WATER_TEST;
+    let ours = larp_loader::near_data(test, 1).map_err(|e| e.to_string())?;
+    let mut code = WATER_TEST_CODE;
+    code[DISTANCE..DISTANCE + 4].copy_from_slice(&(ours.wrapping_sub(test + COMPARISON) as i32).to_le_bytes());
+    // SAFETY: by contract; a byte of ours that nobody else has yet, and the bytes of the code are compared before they change.
+    unsafe {
+        (*(ours as *const AtomicU8)).store(read(base, WATER_UPSCALE), Relaxed);
+        larp_loader::patch(test, &WATER_TEST_CODE, &code).map_err(|e| e.to_string())?;
+    }
+    WATER_OURS.store(ours, Release);
+    Ok(())
 }
 
 /// Opt-in override (`LARP_RT_PROBE_ATLAS_32=1`) for raising the radiance cache
@@ -601,6 +647,14 @@ pub(super) fn install(base: usize) {
     UPSCALE_OK.store(upscale == 1, Relaxed);
     if upscale != 1 {
         tracing::warn!(upscale, "RT Ultra: SR_UPSCALE is not retail 1; leaving upscale switch alone");
+    }
+    // (`LARP_RT_WATER_FULL_REFLECTIONS=0`: the water goes through the title's program for the half grid, whatever was traced.)
+    if upscale == 1 && super::enabled("LARP_RT_WATER_FULL_REFLECTIONS") {
+        // SAFETY: the title's own code of this build, before it runs.
+        match unsafe { own_water_test(base) } {
+            Ok(()) => tracing::info!("RT Ultra: the water's reflections are at full size where the others are"),
+            Err(e) => tracing::warn!("RT Ultra: the water's reflections stay at half size: {e}"),
+        }
     }
     // SAFETY: the title's own code of this build, before it runs; both check the bytes at the entry.
     let reset = unsafe {
@@ -877,6 +931,43 @@ mod tests {
         (0..3).for_each(|row| data[row * GI_ROW + HALF_GRID..][..12].fill(0));
         assert_eq!([0, 1, 2, 3].map(|tier| traced(&mut data, tier)), [false; 4]);
         assert!(traced(&mut data, 4) && traced(&mut data, -1));
+    }
+
+    /// The water's test, run as the title runs it: the program for the whole grid (15) while the others' reflections are whole, else the other.
+    #[test]
+    fn the_water_goes_through_the_program_of_the_grid_it_was_traced_on() {
+        use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc, VirtualFree, MEM_RELEASE};
+        let size = WATER_UPSCALE + 0x1000;
+        // SAFETY: memory of this test's alone, of which two pages are used.
+        let base = unsafe { VirtualAlloc(std::ptr::null(), size, MEM_RESERVE, PAGE_EXECUTE_READWRITE) } as usize;
+        assert_ne!(base, 0);
+        for (at, bytes) in [
+            // je over the next ; mov eax, 99 ; ret
+            (WATER_TEST, [&WATER_TEST_CODE[..], &[0x74, 0x05, 0xB8, 99, 0, 0, 0, 0xC3]].concat()),
+            (WATER_UPSCALE, vec![1]),
+        ] {
+            // SAFETY: inside what was reserved.
+            unsafe {
+                assert!(!VirtualAlloc((base + at) as _, bytes.len(), MEM_COMMIT, PAGE_EXECUTE_READWRITE).is_null());
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), (base + at) as *mut u8, bytes.len());
+            }
+        }
+        // SAFETY: the code above, which changes eax and the flags alone.
+        let program = || unsafe { std::mem::transmute::<usize, extern "C" fn() -> u32>(base + WATER_TEST)() };
+        assert_eq!(program(), 99);
+        // SAFETY: the pages above.
+        unsafe {
+            own_water_test(base).unwrap();
+            assert_eq!(program(), 99, "as the title has it until somebody asks");
+            hold_water(base, false);
+            assert_eq!(program(), 15);
+            hold_water(base, true);
+            assert_eq!(program(), 99);
+            assert_eq!(read::<u8>(base, WATER_UPSCALE), 1, "the title's byte is never written");
+            assert!(own_water_test(base).is_err(), "other code there is left alone");
+            WATER_OURS.store(0, Relaxed);
+            VirtualFree(base as _, 0, MEM_RELEASE);
+        }
     }
 
     #[test]
