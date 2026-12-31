@@ -64,7 +64,7 @@ float3 Shade(Mirror m, Surface hit, float3 V, inout uint state, inout uint sun_l
     float NoL = dot(hit.Ns, to_sun);
     [branch] if (m.has_sun && NoL > 0.0 && dot(hit.Ng, to_sun) > 0.0) {
         float seen = 0.0;
-        TraceVisibility(hit.P + hit.Ng * max(0.015, 0.0018 * length(hit.P)), to_sun, NEAR_RAY, SUN_MASK, seen);
+        TraceVisibility(hit.P + hit.Ng * max(0.015, 0.0018 * length(hit.P)), to_sun, NEAR_RAY, SunKinds(), seen);
         if (seen > 0.0) {
             sun_lit += 1u;
             light += EvalBSDF(lit, V, to_sun) * m.live_sun * (NoL * seen);

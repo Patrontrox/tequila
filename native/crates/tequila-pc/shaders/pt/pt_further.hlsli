@@ -55,7 +55,7 @@ float3 PtArrivesFurther(PtFurtherLight light, Surface at, uint rays, inout uint 
         float NoL = dot(next.Ns, to_sun);
         [branch] if (light.has_sun && NoL > 0.0 && dot(next.Ng, to_sun) > 0.0) {
             float seen = 0.0;
-            if (TraceVisibility(next.P + next.Ng * max(0.015, 0.0018 * length(next.P)), to_sun, NEAR_RAY, SUN_MASK, seen) != PT_STATUS_UNKNOWN) {
+            if (TraceVisibility(next.P + next.Ng * max(0.015, 0.0018 * length(next.P)), to_sun, NEAR_RAY, SunKinds(), seen) != PT_STATUS_UNKNOWN) {
                 own += EvalBSDF(next, -dir, to_sun) * light.sun * (NoL * seen);
             }
         }

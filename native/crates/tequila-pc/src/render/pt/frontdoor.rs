@@ -76,6 +76,7 @@ static EPOCH: AtomicU64 = AtomicU64::new(1);
 static VIEW: OnceLock<fn() -> Option<(u32, u64)>> = OnceLock::new();
 static SCENE_RESOLVER: OnceLock<fn() -> Option<SceneHandle>> = OnceLock::new();
 static RESET_HOOK: OnceLock<fn()> = OnceLock::new();
+static SUN_WITHOUT_CUTOUTS: AtomicU64 = AtomicU64::new(0);
 static REFUSED: [AtomicU64; REFUSAL_COUNT] = [const { AtomicU64::new(0) }; REFUSAL_COUNT];
 const NEED_RR: &str = "Needs DLSS with Ray Reconstruction on, and a GeForce RTX card.";
 const NEED_UPSCALER: &str = "Standalone RTAO requires DLSS, FSR or XeSS.";
@@ -474,9 +475,24 @@ pub fn resolve_scene(handles: [u64; 2], roots: [u64; 2], near_radius: f32) -> Op
     })
 }
 
+/// The first time, the tenth, the hundredth and so on: whether something is rare or lasts, without a line for each.
+pub(super) fn worth_a_line(times: u64) -> bool {
+    times != 0 && 10u64.pow(times.ilog10()) == times
+}
+
 pub fn record_refusal(reason: Refusal) {
-    if REFUSED[reason as usize].fetch_add(1, Relaxed) == 0 && reason != Refusal::Soon {
-        tracing::warn!(?reason, "Native PT kept the original pass");
+    let times = REFUSED[reason as usize].fetch_add(1, Relaxed) + 1;
+    if reason != Refusal::Soon && worth_a_line(times) {
+        tracing::warn!(?reason, times, "Native PT kept the original pass");
+    }
+}
+
+/// A frame whose sun rays cannot tell leaves from holes (the hit records or the slots are not there), so that each that meets a cutout takes the
+/// original shadow.
+pub(super) fn record_sun_without_cutouts() {
+    let times = SUN_WITHOUT_CUTOUTS.fetch_add(1, Relaxed) + 1;
+    if worth_a_line(times) {
+        tracing::warn!(times, "Native PT sun: no hit records in this frame, cutouts keep the original shadow");
     }
 }
 /// How often each reason counted so far.
@@ -494,6 +510,10 @@ pub fn report_exit() {
         if n != 0 {
             tracing::info!(index, n, "PT refusals");
         }
+    }
+    let frames = SUN_WITHOUT_CUTOUTS.load(Relaxed);
+    if frames != 0 {
+        tracing::info!(frames, "PT sun frames without cutouts");
     }
     super::plants::report();
     lights::report_lights_exit();
@@ -566,6 +586,12 @@ pub(super) fn skips_sun(params: &config::Params, light: Option<KeyLight>) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn what_lasts_is_said_ten_times_more_rarely_each_time() {
+        let said: Vec<_> = (0..=100_000).filter(|&n| worth_a_line(n)).collect();
+        assert_eq!(said, [1, 10, 100, 1000, 10_000, 100_000]);
+    }
+
     #[test]
     fn off_stays_dormant_and_lite_full_require_rr_and_dxr() {
         let mut q = Request::default();

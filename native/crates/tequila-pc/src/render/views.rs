@@ -6003,7 +6003,7 @@ pub(super) struct PtSlots {
 
 impl PtSlots {
     pub(super) fn needed() -> bool {
-        super::pt::bindless_hit_scene_needed() || super::pt::sun::needed()
+        super::pt::live_inputs_needed()
     }
 
     pub(super) fn snapshot(&mut self, views: &Views) -> Option<&[super::pt::PtSlotMeta]> {
@@ -6014,6 +6014,7 @@ impl PtSlots {
             self.entries = vec![Default::default(); TITLE as usize];
             self.turns = vec![0; TITLE as usize];
         }
+        let short_indices = super::pt::short_indices_enabled();
         // A different recording worker can be updating another record in the
         // same page. Copy through the OS, then recheck each generation under
         // the writer lock. Never form Rust references to the live heap.
@@ -6062,22 +6063,32 @@ impl PtSlots {
                     None if texture && !views.is_stale(slot) && views.texture_shown(slot).is_some_and(|(_, d, _)| d[1] == 4) => PT_SLOT_KIND_TEX2D,
                     Some(d) if va != 0 && len != 0 && d[1] == decode::BUFFER &&
                         ((d[0] == 39 && d[8] & 1 != 0) || (d[0] == 0 && d[7] != 0)) => PT_SLOT_KIND_RAW_BUFFER,
-                    Some(d) if va != 0 && len != 0 && d[1] == decode::BUFFER && d[0] == 42 && d[7] == 0 => PT_SLOT_KIND_TYPED_UINT,
+                    Some(d) if va != 0 && len != 0 && d[1] == decode::BUFFER && pt_index_bytes(d[0], short_indices) != 0 && d[7] == 0 => PT_SLOT_KIND_TYPED_UINT,
                     None if va != 0 && len != 0 => PT_SLOT_KIND_RAW_BUFFER,
                     _ => continue,
                 };
-                self.entries[at] = pt_slot_meta_for(kind, generations[i] as u16, views.shift(slot) * 4, len);
+                let element = desc.map_or(0, |d| pt_index_bytes(d[0], short_indices));
+                self.entries[at] = pt_slot_meta_for(kind, generations[i] as u16, views.shift(slot) * 4, element, len);
             }
         }
         Some(&self.entries)
     }
 }
 
-fn pt_slot_meta_for(kind: u8, generation: u16, shift_bytes: u32, len: u64) -> super::pt::PtSlotMeta {
+/// The bytes of one number in a plain view of indices (0: a view of something else): `R32_UINT`, and `R16_UINT` where `short`.
+fn pt_index_bytes(format: u32, short: bool) -> u32 {
+    match format {
+        42 => 4,
+        57 if short => 2,
+        _ => 0,
+    }
+}
+
+fn pt_slot_meta_for(kind: u8, generation: u16, shift_bytes: u32, element_bytes: u32, len: u64) -> super::pt::PtSlotMeta {
     use super::pt::scene::*;
     let (raw_bias, byte_length) = match kind {
-        // R32_UINT typed buffer views have shift=0; shaders expect element_bytes in raw_bias.
-        PT_SLOT_KIND_TYPED_UINT => (4, len as u32),
+        // Typed buffer views have shift=0; shaders expect element_bytes in raw_bias.
+        PT_SLOT_KIND_TYPED_UINT => (element_bytes, len as u32),
         PT_SLOT_KIND_RAW_BUFFER => (shift_bytes, (len as u32).saturating_sub(shift_bytes)),
         _ => (0, 0),
     };
@@ -6097,19 +6108,24 @@ fn pt_off_has_no_side_table_or_descriptor_work() {
 #[test]
 fn pt_slot_meta_sets_typed_uint_element_stride_and_raw_bias() {
     use super::pt::scene::*;
-    let typed = pt_slot_meta_for(PT_SLOT_KIND_TYPED_UINT, 9, 0, 128);
+    let typed = pt_slot_meta_for(PT_SLOT_KIND_TYPED_UINT, 9, 0, pt_index_bytes(42, true), 128);
     assert_eq!(typed.kind(), PT_SLOT_KIND_TYPED_UINT);
     assert!(typed.is_resident());
     assert_eq!(typed.generation(), 9);
     assert_eq!(typed.raw_bias, 4);
     assert_eq!(typed.byte_length, 128);
 
-    let raw = pt_slot_meta_for(PT_SLOT_KIND_RAW_BUFFER, 5, 8, 128);
+    // Indices of 16 bits: the same bytes hold twice as many.
+    let short = pt_slot_meta_for(PT_SLOT_KIND_TYPED_UINT, 9, 0, pt_index_bytes(57, true), 128);
+    assert_eq!((short.kind(), short.raw_bias, short.byte_length), (PT_SLOT_KIND_TYPED_UINT, 2, 128));
+    assert_eq!([(42, false), (57, false), (41, true), (59, true), (0, true)].map(|(f, s)| pt_index_bytes(f, s)), [4, 0, 0, 0, 0]);
+
+    let raw = pt_slot_meta_for(PT_SLOT_KIND_RAW_BUFFER, 5, 8, 0, 128);
     assert_eq!(raw.kind(), PT_SLOT_KIND_RAW_BUFFER);
     assert_eq!(raw.raw_bias, 8);
     assert_eq!(raw.byte_length, 120);
 
-    let tex = pt_slot_meta_for(PT_SLOT_KIND_TEX2D, 3, 0, 0);
+    let tex = pt_slot_meta_for(PT_SLOT_KIND_TEX2D, 3, 0, 0, 0);
     assert_eq!(tex.kind(), PT_SLOT_KIND_TEX2D);
     assert_eq!(tex.raw_bias, 0);
     assert_eq!(tex.byte_length, 0);

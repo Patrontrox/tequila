@@ -12,6 +12,9 @@ RWTexture2D<float4> gi_out   : register(u0);
 static const uint DIFFUSE_MASK = 0xDAu;
 static const uint SUN_MASK     = 0xE5u;
 
+// What the bounced sun's rays may hit: the hair shells only if they are asked for.
+uint SunKinds() { return Has(BOUNCE_HAIR_SHELLS) ? SUN_MASK : SUN_MASK & ~HAIR_SHELLS; }
+
 static const uint EXPOSURE_STOCK_FROM_SHADED = 4u;
 static const uint EXPOSURE_SHADED_FROM_CACHE = 8u;
 
@@ -240,20 +243,16 @@ float3 ResolveBounceLiveSun(out bool refused) {
     );
     if (refused) return 0.0;
     if ((pt_scene_flags & PT_SCENE_FLAG_SUN_AIR_BOUND) != 0u) {
-        uint bias, len;
-        if (PtValidateSlot(pt_sun_air_slot, PT_SLOT_KIND_TEX2D, PT_DIAG_BINS - 1u, bias, len)) {
-            Texture1D<float4> air_tex = ResourceDescriptorHeap[pt_sun_air_slot];
-            bool air_ok = false;
-            float3 air = PtSampleSunAir(air_tex, pt_linear_clamp, air_ok);
-            if (!air_ok) {
-                refused = true;
-                return 0.0;
-            }
-            live *= air;
-        } else {
+        // (The table of the slots has no kind for a Texture1D: the processor has looked at this one.) The eye's height, which is in the word
+        // that the sun's program counts its records with, serves for the picture: the air changes slowly with it.
+        Texture1D<float4> air_tex = ResourceDescriptorHeap[pt_sun_air_slot];
+        bool air_ok = false;
+        float3 air = PtSampleSunAir(air_tex, pt_linear_clamp, asfloat(sun_hit_record_count), air_ok);
+        if (!air_ok) {
             refused = true;
             return 0.0;
         }
+        live *= air;
     }
     if (!PtFinite3(live)) {
         refused = true;

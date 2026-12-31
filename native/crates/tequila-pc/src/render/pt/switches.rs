@@ -130,9 +130,23 @@ pub fn uncapped_lights_enabled() -> bool {
         && (UNCAPPED_LIGHTS.is_on() || light() != 0 || mirrors_enabled() || gi_only_enabled() || (REAL_BOUNCE.is_on() && reservoir::pt_reservoirs_enabled()))
 }
 
-pub(super) fn pt_sun_enabled() -> bool {
+/// Whether a mode's settings ask for the path traced sun, and for the bounced light.
+pub(super) fn asks(mode: u8, params: impl FnOnce() -> config::Params) -> [bool; 2] {
+    if mode == 0 {
+        return [false; 2];
+    }
+    let p = params();
+    [p.enable_sun, p.bounces()]
+}
+
+/// The same for this frame. Never kept: the settings can change while the game runs.
+fn asked_now() -> [bool; 2] {
     let mode = frontdoor::runtime_mode();
-    mode != 0 && config::current(crate::render::frames::now(), config::Owner::PathTracing(mode)).enable_sun
+    asks(mode, || config::current(crate::render::frames::now(), config::Owner::PathTracing(mode)))
+}
+
+pub(super) fn pt_sun_enabled() -> bool {
+    asked_now()[0]
 }
 
 pub(super) fn pt_sun_plant_shadows_enabled() -> bool {
@@ -148,9 +162,22 @@ pub fn bindless_hit_scene_needed() -> bool {
     frontdoor::owns_indirect() && (scene::hit_probe_enabled() || real_bounce_enabled() || mirrors_enabled())
 }
 
+/// Whether the title's hit records are needed, and whether what its own passes bind is (its irradiance cache, the sun's air, the clouds and the table of
+/// the slots they lie in). The bounced light reads only the second: with the sun's rays off it went without all of it, and records for it alone would
+/// have no reader.
+pub(super) fn gates(bindless: bool, [sun, bounce]: [bool; 2]) -> [bool; 2] {
+    let records = bindless || sun;
+    [records, records || bounce]
+}
+
 /// Whether the title's hit records are pinned each frame.
 pub fn hit_scene_needed() -> bool {
-    bindless_hit_scene_needed() || pt_sun_enabled()
+    gates(bindless_hit_scene_needed(), asked_now())[0]
+}
+
+/// Whether what the title's own passes bind is captured each frame, with the table of the slots.
+pub fn live_inputs_needed() -> bool {
+    gates(bindless_hit_scene_needed(), asked_now())[1]
 }
 
 pub(crate) fn changing<R>(change: impl FnOnce() -> R) -> R {
@@ -237,7 +264,20 @@ pub(super) fn gpu_opt_enabled() -> bool {
     *ON.get_or_init(|| gpu_opt_asked(std::env::var("LARP_PC_PT_GPU_OPT").ok().as_deref()))
 }
 
-/// Goes through the title's slots once a frame instead of for each pass, and leaves out those it never wrote when it tells the card of them. The picture is the same. `LARP_PC_PT_CPU_OPT=0`: as before.
+/// The sun that what a ray hits throws on comes through the title's air at that height, as in the title's own reflections: without it a low sun lit it white
+/// and too strongly. `LARP_PT_SUN_AIR=0`: as before.
+pub(super) fn sun_air_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| gpu_opt_asked(std::env::var("LARP_PT_SUN_AIR").ok().as_deref()))
+}
+
+/// Plain index buffers of 16-bit numbers can be read by rays too, as in LMB. `LARP_PT_SHORT_INDICES=0`: only those of 32 bits.
+pub fn short_indices_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| gpu_opt_asked(std::env::var("LARP_PT_SHORT_INDICES").ok().as_deref()))
+}
+
+/// Goes through the title's slots once a frame instead of for each pass. The picture is the same. `LARP_PC_PT_CPU_OPT=0`: as before.
 pub(crate) fn cpu_opt_enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| gpu_opt_asked(std::env::var("LARP_PC_PT_CPU_OPT").ok().as_deref()))
