@@ -155,6 +155,7 @@ mod water_order;
 mod water_step;
 mod weather;
 mod weathers;
+mod wheelguard;
 mod wide_clear;
 pub mod wide;
 pub mod wide_interface;
@@ -353,6 +354,8 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
             view_guard::install(crate::title::BUILD, base);
         }
     }
+    // SAFETY: the same.
+    unsafe { wheelguard::install(crate::title::BUILD, base) };
     // (Foam and ripples of small waters, on unless `LARP_WATER_DISTURBER_ORDER=0`. It compares the lock `spins` replaces in `finish`.)
     // SAFETY: by contract.
     unsafe { water_order::install(crate::title::BUILD, base) };
