@@ -1722,6 +1722,7 @@
 {"name": "LARP_TLS_ELIDE", "in": "classic", "about": "Staged two-phase transactional path when either LARP_TLS_ELIDE or LARP_TLS_KEEP_INDEX is enabled."},
 {"name": "LARP_TLS_KEEP_INDEX", "in": "classic", "about": "Whole-section .pdata + iced-x86 dataflow pass for LARP_TLS_KEEP_INDEX=1.", "value": "1"},
 {"name": "LARP_TLS_LEGACY_47118ED", "in": "classic", "about": "Whether LARP_TLS_LEGACY_47118ED is enabled (default OFF)"},
+{"name": "LARP_TOWER_WINDOWS", "in": "native+classic", "about": "The slats and curtains of lit windows are read at four places of a pixel, so far towers flicker less. 0: once, as the game has it. Changing it prepares the shaders once more.", "value": "0"},
 {"name": "LARP_TRACE_FOV", "in": "native+classic"},
 {"name": "LARP_TRACY_FINE", "in": "native+classic", "about": "zone! in a path that runs thousands of times a frame: recorded only with LARP_TRACY_FINE=1.", "value": "1"},
 {"name": "LARP_TRACY_WAIT", "in": "native+classic", "about": "With LARP_TRACY_WAIT=<seconds>, waits until a profiler connects or that long has passed: nothing is gathered before a connection, so a short program (the offline translator) or the start of a run is recorded only if the profiler is there first."},

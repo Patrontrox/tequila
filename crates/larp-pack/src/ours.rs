@@ -483,7 +483,7 @@ mod tests {
 
     #[test]
     fn ours_stay_out_with_the_rule_they_have_in_them() {
-        let (water, none) = (emit::without_rules(true), Vec::new());
+        let (water, none) = (emit::without_rules(true, false), Vec::new());
         for hash in [0x6871_d6e4_b3ac_9a10, 0x6f22_5b64_1c5b_0708] {
             assert!(OURS.iter().any(|o| o.hash == hash));
             assert!(stays_out(hash, &water) && !stays_out(hash, &none), "{hash:016x}");

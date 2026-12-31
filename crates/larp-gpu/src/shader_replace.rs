@@ -841,7 +841,7 @@ pub fn open() -> Result<(), String> {
         }
         let off = larp_shader::emit::switched_off();
         if !off.is_empty() {
-            tracing::info!(programs = off.len(), "LARP_WATER_CELLS=0: these programs run as the title has them");
+            tracing::info!(programs = off.len(), "LARP_WATER_CELLS=0 or LARP_TOWER_WINDOWS=0: these programs run as the title has them");
             skipped.extend(off);
             skipped.sort_unstable();
             skipped.dedup();
@@ -2683,7 +2683,7 @@ mod tests {
     #[test]
     fn the_water_switch_names_the_sources() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shaders/replace");
-        let off = larp_shader::emit::without_rules(true);
+        let off = larp_shader::emit::without_rules(true, false);
         let mut found = 0;
         for path in std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "hlsl")) {
             if std::fs::read_to_string(&path).is_ok_and(|text| text.contains("#include \"water_transmission.hlsli\"")) {

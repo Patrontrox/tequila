@@ -1299,6 +1299,7 @@ impl Shader {
             let rules = super::by_hash::current_lowering();
             for (of, wanted, rule) in [
                 ("water cells", rules.water_cells, super::bitcode::Module::water_rule as fn(&mut super::bitcode::Module) -> Result<(), &'static str>),
+                ("tower windows", rules.steady_windows, super::bitcode::Module::window_rule),
             ] {
                 if wanted && let Err(why) = rule(&mut self.m) {
                     eprintln!("RULE {:016x}: {of} left as they were: {why}", super::by_hash::current_hash());

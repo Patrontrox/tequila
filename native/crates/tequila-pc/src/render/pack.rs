@@ -14,6 +14,7 @@
 //! `LARP_PC_ROAD_NORMALS=0` returns just the concrete road pixel and quad programs to the pack.
 //! `LARP_PC_HAIR_SEARCH=0` or `off` restores the pack's linear hair index search.
 //! `LARP_PC_LAYERED_GBUFFER=0` returns just the facade and the two layered surfaces of [`LAYERED`] to the pack.
+//! `LARP_TOWER_WINDOWS=0` returns the two surfaces with lit windows of [`WINDOWS`] to it.
 //! `LARP_PC_MESH_TWINS=0`: an embedded mesh program runs for its own hash alone, not for the others with the same code ([`Pack::twin`]).
 //! `LARP_PC_MESH_2EE0=1` opts back into the embedded `2ee026ab4e20bbd5` mesh override (off by default).
 //!
@@ -460,6 +461,10 @@ fn allow_distant_shadow(hash: u64) -> bool {
 /// G-buffer programs that leave out what the title multiplies by zero: a painted surface, a facade with rooms, a blended surface.
 const LAYERED: [u64; 3] = [0x3ec6_2eca_bb36_f1d2, 0xee41_ebc3_eb3f_bbdc, 0xf95c_2dcd_205a_0f5f];
 
+/// Surfaces with lit windows, whose curve is asked at four places of the pixel (`tower_window.hlsli`). `LARP_TOWER_WINDOWS=0` returns them to the pack,
+/// which has them without that then.
+const WINDOWS: [u64; 2] = [0x7bde_fdfd_e461_f6e3, 0xee41_ebc3_eb3f_bbdc];
+
 struct Builtins {
     enabled: bool,
     shaders: &'static [BuiltinNative],
@@ -469,6 +474,7 @@ struct Builtins {
     mesh_2ee0: bool,
     hair_search: bool,
     layered: bool,
+    windows: bool,
     mesh_twins: bool,
     /// The embedded mesh programs whose own the pack has: how long its code and its bindings are, and its place among the programs.
     meshes: OnceLock<Vec<(usize, usize, usize, &'static BuiltinNative)>>,
@@ -492,16 +498,17 @@ impl Builtins {
         let mesh_2ee0 = opt_in(std::env::var("LARP_PC_MESH_2EE0").ok().as_deref());
         let hair_search = !opt_out(std::env::var("LARP_PC_HAIR_SEARCH").ok().as_deref());
         let layered = crate::settings::trials::on(larp_game::settings::Ours::FacadePrograms, || super::dlss_inputs::says("LARP_PC_LAYERED_GBUFFER"));
+        let windows = super::dlss_inputs::says("LARP_TOWER_WINDOWS");
         let mesh_twins = !std::env::var("LARP_PC_MESH_TWINS").is_ok_and(|v| v.trim() == "0");
         Self {
-            enabled: !off, shaders: if off { &[] } else { shaders }, packed: if off { &[] } else { BUILTIN_PACKED }, nvidia, road_normals, mesh_2ee0, hair_search, layered, mesh_twins,
+            enabled: !off, shaders: if off { &[] } else { shaders }, packed: if off { &[] } else { BUILTIN_PACKED }, nvidia, road_normals, mesh_2ee0, hair_search, layered, windows, mesh_twins,
             meshes: OnceLock::new(), usual: super::prepare::fast().then(OnceLock::new),
         }
     }
 
     fn includes(&self, hash: u64) -> bool {
         (hash != ROAD || self.road_normals) && (hash != MESH_2EE0 || self.mesh_2ee0) && (hash != HAIR_SEARCH || self.hair_search)
-            && (self.layered || !LAYERED.contains(&hash)) && allow_distant_shadow(hash)
+            && (self.layered || !LAYERED.contains(&hash)) && (self.windows || !WINDOWS.contains(&hash)) && allow_distant_shadow(hash)
     }
 
     fn builtin_native(&self, hash: u64, stage: Stage, bindings_bytes: &[u8]) -> Option<Code> {
@@ -1378,13 +1385,30 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn tower_windows_go_back_to_the_pack_together() {
+        for hash in WINDOWS {
+            let of = |stage| BUILTIN_NATIVE.iter().filter(move |s| s.hash == hash && s.stage == stage).count();
+            assert_eq!((of(Stage::Pixel), of(Stage::Quad)), (1, 1), "{hash:016x}");
+        }
+        let mut builtins = Builtins::new(BUILTIN_NATIVE, None, true);
+        let named = [true, false].map(|windows| {
+            builtins.windows = windows;
+            assert!(WINDOWS.iter().all(|hash| builtins.includes(*hash) == windows));
+            assert!(builtins.includes(LAYERED[0]));
+            builtins.name()
+        });
+        assert_ne!(named[0], named[1]);
+    }
+
+    #[test]
     #[ignore = "needs a Native pack with the layered surfaces"]
     fn layered_overrides_match_the_pack() {
         let mut pack = Pack::open(&real()).unwrap();
         for layered in [true, false] {
             pack.builtins = Builtins::new(BUILTIN_NATIVE, None, true);
             pack.builtins.layered = layered;
-            for (hash, stage) in LAYERED.into_iter().flat_map(|h| [(h, Stage::Pixel), (h, Stage::Quad)]) {
+            pack.builtins.windows = layered;
+            for (hash, stage) in LAYERED.into_iter().chain(WINDOWS).flat_map(|h| [(h, Stage::Pixel), (h, Stage::Quad)]) {
                 let found = pack.program(hash, stage).unwrap();
                 assert_eq!(matches!(found.code.0, Source::Embedded(_)), layered, "{hash:016x}");
             }
