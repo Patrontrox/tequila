@@ -3,7 +3,7 @@
 use super::{
     Lane,
     camera::{self, Frame},
-    live_shaders, probe_timing, reservoir, reuse, scene, slot_table,
+    evidence, live_shaders, probe_timing, reservoir, reuse, scene, slot_table,
 };
 use crate::render::{
     passes::{self, Is, Seen, turn, turn_batch},
@@ -266,6 +266,8 @@ pub(super) struct Slot {
     programs: Vec<Arc<Pass>>,
     probe: Option<Arc<Pass>>,
     timestamp: Option<probe_timing::Timestamp>,
+    counts: Option<evidence::Counts>,
+    did: evidence::Did,
     submitted: Option<Instant>,
     epoch: u64,
     /// `LARP_PC_PT_GPU_OPT` as it was when this flight was made.
@@ -291,6 +293,8 @@ impl Slot {
             programs: Vec::new(),
             probe: None,
             timestamp: probe_timing::Timestamp::new(device, lane as usize)?,
+            counts: evidence::Counts::new(device),
+            did: Default::default(),
             submitted: None,
             epoch: super::current_epoch(),
             opt: super::gpu_opt_enabled(),
@@ -400,8 +404,8 @@ impl Slot {
                 ts.mark(list, false);
             }
             // Only the reuse programs ever read this buffer (the split marker). For all
-            // others it holds counters nobody reads back, so there is nothing to clear.
-            if clear_stats || !self.opt {
+            // others it holds counters, which the detailed log alone reads back.
+            if clear_stats || !self.opt || self.counts.is_some() {
                 list.CopyBufferRegion(&self.stats, 0, &self.upload.resource, ZERO, STATS_BYTES);
             }
             memory(list);
@@ -413,6 +417,10 @@ impl Slot {
             unsafe {
                 list.CopyResource(out, target);
             }
+        }
+        if let Some(counts) = &self.counts {
+            memory(list);
+            counts.copy(list, &self.stats);
         }
         if let Some(ts) = &self.timestamp {
             ts.mark(list, true);
@@ -538,6 +546,9 @@ pub(super) fn retire(r: &Renderer) -> bool {
             }
             if let Some(ts) = &s.timestamp {
                 ts.retire();
+            }
+            if let Some(counts) = &s.counts {
+                counts.retire(s.did);
             }
             s.submitted = None;
             s.programs.clear();
@@ -918,7 +929,7 @@ fn prepare(
                     }
                 }
             }
-            if super::sun_stats_enabled() {
+            if super::sun_stats_enabled() || slot.counts.is_some() {
                 words[47] |= 4;
             }
             for (i, slot) in live.textures.into_iter().enumerate() {
@@ -1219,6 +1230,11 @@ pub(super) fn record(
                 prepared => prepared?,
             })
         };
+        if let Some(prepared) = prepared.as_ref().or(previous.as_ref()) {
+            slot.did = evidence::of(frame.lane, prepared.shader, prepared.words[23] & camera::IC_BOUND != 0);
+        } else {
+            slot.did = Default::default();
+        }
         let target = slot.target(device, &reads, out)?;
         write_views(device, reads, (&target, frame.lane.format()), |n| {
             r.views.place(first + n)
@@ -1261,6 +1277,7 @@ pub(super) fn record(
         turn_all(list, slot.opt, &[a, b, c, (&target, Is::Written, Is::Home)]);
         if result.is_ok() {
             slot.finish(list, &target, out);
+            evidence::did(slot.did);
         }
         slot.submitted = Some(Instant::now());
         pool.flights.push(slot);
@@ -1731,6 +1748,7 @@ mod tests {
                 let out = passes::texture(device, size, format).unwrap();
                 let mut slot = Slot::new(device, lane, size).unwrap();
                 slot.opt = opt;
+                slot.counts = evidence::Counts::made(device);
                 let target = slot.target(device, &reads, &out).unwrap();
                 assert_eq!(opt, target == out, "written in place");
                 write_views(device, reads, (&target, format), cpu);
@@ -1854,8 +1872,12 @@ mod tests {
                     }
                     read.Unmap(0, Some(&D3D12_RANGE::default()));
                 }
+                let copied = slot.counts.as_ref().unwrap().take().expect("a pass that ended has its counts");
+                assert!(slot.counts.as_ref().unwrap().take().is_none(), "they count once");
                 if lane == Lane::Indirect {
                     let counts = gpu.read_buffer(&slot.stats, 0, 64);
+                    let words: Vec<_> = counts.chunks_exact(4).map(|w| u32::from_le_bytes(w.try_into().unwrap())).collect();
+                    assert_eq!(copied[..], words[..], "shader {shader}: what is read is what the card counted");
                     assert_eq!(
                         u32::from_le_bytes(counts[60..64].try_into().unwrap()),
                         index,

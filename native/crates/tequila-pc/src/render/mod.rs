@@ -33,6 +33,7 @@ pub(crate) mod canvas;
 mod capture;
 mod card;
 mod cardawake;
+mod change;
 pub(crate) mod clock;
 pub(crate) mod compared;
 pub(crate) mod compiled;

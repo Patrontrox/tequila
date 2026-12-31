@@ -43,7 +43,7 @@ pub enum Refusal {
     Dispatch = 11,
 }
 
-const REFUSAL_COUNT: usize = 12;
+pub(super) const REFUSAL_COUNT: usize = 12;
 
 // One load at each Native entry point. The high bits never authorize a dispatch.
 const MODE: u8 = 3;
@@ -359,6 +359,7 @@ pub(crate) fn needs_reset() -> bool {
     state & MODE != 0 && !rr_ready()
 }
 pub(crate) fn frame(r: &crate::render::recorder::Renderer) {
+    super::evidence::frame();
     if gpu::retire(r) {
         STATE.fetch_and(!DRAIN, Release);
     }
@@ -474,6 +475,12 @@ pub fn record_refusal(reason: Refusal) {
     if REFUSED[reason as usize].fetch_add(1, Relaxed) == 0 {
         tracing::warn!(?reason, "Native PT kept the original pass");
     }
+}
+/// How often each reason counted so far.
+pub(super) fn refused() -> [(Refusal, u64); REFUSAL_COUNT] {
+    use Refusal::*;
+    let all = [NoContext, NoView, NoTarget, GiGatesOff, NoScene, TlasUnready, Format, Surface, Layout, SunDir, BounceUnwired, Dispatch];
+    all.map(|why| (why, REFUSED[why as usize].load(Relaxed)))
 }
 pub fn lighting_refused() {
     record_refusal(Refusal::NoTarget);

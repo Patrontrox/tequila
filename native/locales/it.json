@@ -2064,6 +2064,8 @@
         "setting.vertex_shapes.label": "Forme come programmi di vertici",
         "setting.traced_light.about": "usual: luce salvata dal gioco. real: superfici e lampade vere. max: aiutano anche i fotogrammi precedenti, fino a 0,5 GB in più.",
         "setting.traced_light.label": "Luce del Path Tracing Full",
+        "setting.traced_view.about": "split: a sinistra la luce del gioco, a destra quella del path tracing. sweep: la linea si muove. Per vedere cosa cambia nella stessa immagine.",
+        "setting.traced_view.label": "Confronta il path tracing",
         "setting.rr_water.about": "Dice a Ray Reconstruction dov'è la superficie dell'acqua, per riflessi più chiari. Solo con Ray Reconstruction.",
         "setting.rr_water.label": "Acqua in Ray Reconstruction",
         "setting.leaf_shadows.about": "Le ombre del sole in ray tracing sulle foglie come su PS5 Pro.",

@@ -332,3 +332,26 @@ fn sharpening_a_prepared_picture_survives_a_later_variant_failure() {
     assert!(pixels.iter().all(|v| v.abs_diff(0x3800) <= 2) && direct, "{pixels:x?}");
     assert!(gpu.complaints().is_empty(), "{:?}", gpu.complaints());
 }
+
+/// The steps of a change of the upscaler: a picture with DLSS, the engine ends it, the next one needs no texture of ours, lists end later.
+#[test]
+fn what_was_kept_for_sharpening_goes_with_the_upscaler_once_the_card_is_through() {
+    let Some(gpu) = sharpening_test_gpu() else { eprintln!("skipped: no D3D12 WARP device for sharpening"); return };
+    let mut all = All::default();
+    let on = Choice { kind: Kind::Rcas, strength: 0.2, hdr: true, program: 1 };
+    let made = all.between(&gpu.device, DXGI_FORMAT_R16G16B16A16_FLOAT, SIZE, on).expect("a texture");
+    let texture = made.texture.clone();
+    drop(made);
+    all.leave();
+    assert!(all.between.is_none() && all.left.len() == 1);
+    // A list from before may still write it: neither the clock nor another end of an upscaler takes it.
+    all.left[0].0 -= std::time::Duration::from_secs(60);
+    let left = all.left[0].0;
+    all.leave();
+    assert!(all.done(|_| false).is_empty() && all.left.len() == 1);
+    // Another size meanwhile has one of its own, and only the older goes.
+    all.between(&gpu.device, DXGI_FORMAT_R16G16B16A16_FLOAT, [64, 32], on).expect("the next one");
+    let done = all.done(|when| when == left);
+    assert!(done.len() == 1 && done[0].1 == texture);
+    assert!(all.between.is_some() && all.left.is_empty());
+}

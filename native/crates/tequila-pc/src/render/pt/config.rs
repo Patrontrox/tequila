@@ -391,6 +391,15 @@ impl Params {
         self
     }
 
+    /// The setting `traced_view`: 1 the title's light left of the middle, 2 the line between the two moves. Nought: as the file or the variable says.
+    pub(super) fn seen(self, view: u8) -> Self {
+        match view {
+            1 => Self { mode: Mode::Split, split_x: 0.5, ..self },
+            2 => Self { mode: Mode::Sweep, ..self },
+            _ => self,
+        }
+    }
+
     pub(super) fn divider(&self, seconds: f32, width: u32) -> f32 {
         let at = match self.mode {
             Mode::Final => 0.0,
@@ -521,7 +530,10 @@ pub(super) fn current_for_mode(frame: u64, mode: u8) -> Params {
 
 pub(super) fn current(frame: u64, owner: Owner) -> Params {
     match owner {
-        Owner::PathTracing(mode) => current_for_mode(frame, mode),
+        Owner::PathTracing(mode) => {
+            let view = crate::settings::trials::said(larp_game::settings::Ours::TracedView);
+            current_for_mode(frame, mode).seen(view.unwrap_or(0))
+        }
         Owner::Rtao => current_for_mode(frame, ProfileMode::Lite as u8).indirect_only(),
         Owner::GiOnly => Params {
             enable_sun: false,

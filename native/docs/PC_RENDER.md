@@ -1735,7 +1735,7 @@ pipeline takes the one that is chosen now when it is set. What one of them left 
 ### The page Tests
 
 What is still being tried has settings of its own, in the launcher's tab Tests and on a page of F10: `steady_leaves`, `tick_pacing`, `texture_pacing`, `memory_guard` and
-`rr_water` change at once; `leaf_shadows`, `facade_programs`, `engine_functions`, `less_ram`, `fine_hair` and `detailed_log` at the next start. The line in `settings.ini` has the first
+`rr_water`, `traced_view` change at once; `leaf_shadows`, `facade_programs`, `engine_functions`, `less_ram`, `fine_hair` and `detailed_log` at the next start. The line in `settings.ini` has the first
 word, then the variable there was before (`settings/trials.rs`), then what is usual. `settings/follow.rs` looks at the file twice a second: a line that somebody else changed,
 as the launcher does, counts as if it had been chosen in F10.
 
@@ -1982,3 +1982,36 @@ shadows (`raw_shadows.rs`, form 81), from picture to picture. The programs of bo
   DLSS and every rule for other cards were only tried by the tests, in windows of their own.
 * Its programs are made on a thread of their own as soon as it is wanted, and nothing is turned until they are there: the first picture that was, in the middle
   of a drive, waited 70 to 110 ms for them. `LARP_FRAME_WARP_AHEAD=0`: that one makes them.
+
+## What path tracing does and does not
+
+Asked for what the owner sees less of than in other games (Cyberpunk 2077's path tracing beside its ray tracing). By the code, not by the switch:
+
+| Light | Lite | Full, `traced_light = usual` | Full, `real` or `max` |
+| --- | --- | --- | --- |
+| Sun shadows | the title's | traced, 2 rays a pixel | the same |
+| Light that bounces | the title's, with contact shadows | the title's; within 8 m of a surface part of it comes from the title's stored light where the ray ends | one bounce off the real surface: the sun, the lamps and surfaces that shine; behind that the title's stored light |
+| How dark a corner can get | 60% of the title's light | 68% of it (`CONTACT_FLOOR`) | nothing holds it |
+| Reflections, glass | the title's, or Max Ray Tracing's | the same | the same |
+
+So with `usual` a room that no light reaches keeps two thirds of the title's light, and a neon sign lights a face only as far as the title's stored light
+knows of it. That is the way it was made, not a fault; `real` is for the other look. It costs more, and nobody here has measured how much. Reflections in wet
+floors come from Max Ray Tracing and `mirror_screen`, whatever path tracing is on.
+
+`traced_view` (page Tests) shows both at once: `split` has the title's light left of the middle, `sweep` moves the line. The title makes its own light either way,
+so the camera, the time and the exposure are the same. Reflections are the same on both sides. (The same as `mode = split` in `pt_lite.ini`, which nobody knew of.)
+
+The log says with each report what was recorded since the last one: passes for the sun, bounces by what lit them, guides for Ray Reconstruction, and why the
+title's own pass stayed where it did. It warns if Full is on and nothing was traced in 300 frames, or most bounces had no light. With `detailed_log` the
+card's counts of one pixel in 256 come along: how many rays met something, the sky or what cannot be read, how many were in the sun or by a lamp, and how
+bright the bounce is beside the title's.
+
+## What a change of the upscaler costs
+
+DLSS's features, the contexts of FSR and XeSS and Ray Reconstruction's surfaces went back already once the card was through with every list begun before they
+were left, asked each frame and when the engine ends or begins an upscaler. Two things did not (after Mandy, `c14a23fa0`): the texture of a picture that is to be
+sharpened went by the clock, five seconds later whatever the card still did, and stayed for good where the next upscaler needed none; and XeSS's contexts could
+go while its library still worked on the card by itself. The first asks the card now and is left with the upscaler, the second stays five seconds besides.
+
+Each change has a line in the log (`render/change.rs`): the card's memory and the PC's that it reads before, at most and after, when the last of the old one went
+back, and how long the frames took. It looks for 5 to 30 seconds and at nothing otherwise.

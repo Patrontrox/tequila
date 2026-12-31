@@ -400,7 +400,7 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 
 /// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
 /// runs, so those that can change in play do.
-fn native_tests() -> [FileSetting; 16] {
+fn native_tests() -> [FileSetting; 17] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -409,6 +409,7 @@ fn native_tests() -> [FileSetting; 16] {
     const TICKS: &[Choice] = &[c("try", 0.0), c("driver", 1.0), c("tequila", 2.0)];
     const TEXTURES: &[Choice] = &[c("usual", 0.0), c("patient", 1.0), c("strict", 2.0)];
     const MIRROR: &[Choice] = &[c("off", 0.0), c("light", 1.0), c("first", 2.0)];
+    const COMPARED: &[Choice] = &[c("off", 0.0), c("split", 1.0), c("sweep", 2.0)];
     const TRACED: &[Choice] = &[c("usual", 0.0), c("real", 1.0), c("max", 2.0)];
     [
         native(
@@ -459,6 +460,13 @@ fn native_tests() -> [FileSetting; 16] {
             "Usual: rays end at the light the game has stored. Real: they read the real surface and the lamps around it. Max: what earlier frames found helps too, for less noise and up to 0.5 GB more video memory. Costs frame rate. Only with Path Tracing on Full. Changes at once, also while you play.",
             TRACED,
             "usual",
+        ),
+        native(
+            "traced_view",
+            "Compare path tracing",
+            "Split: left of the middle is the game's own light, right of it path tracing's, in the same picture. Sweep: the line between them moves. To see what path tracing changes. Changes at once, also while you play.",
+            COMPARED,
+            "off",
         ),
         native(
             "mirror_screen",

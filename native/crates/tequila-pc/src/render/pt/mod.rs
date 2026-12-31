@@ -5,6 +5,7 @@
 pub(in crate::render) mod backend;
 mod camera;
 mod config;
+pub(crate) mod evidence;
 mod frontdoor;
 mod gpu;
 pub mod lights;
@@ -432,7 +433,7 @@ pub unsafe fn record_guide_pass(list: &ID3D12GraphicsCommandList7, input: GuideP
     let r = hooks::pt_renderer().ok_or(Refusal::NoContext)?;
     let lens = Lens::of_matrices(&camera, size, jitter, inverted).ok_or(Refusal::NoView)?;
     let index = super::frames::now();
-    let params = config::current_for_mode(index, runtime_mode());
+    let params = config::current(index, config::Owner::PathTracing(runtime_mode()));
     if !params.enable_guide_fill {
         return Ok(());
     }
