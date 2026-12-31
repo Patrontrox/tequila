@@ -60,7 +60,9 @@ fn each_ray_more_brings_the_light_behind_one_more_corner() {
     // Four metres ahead of the eye a wall fills the picture; the others stand five metres to its sides.
     let side = |x: f32| [[x, -400., -400.], [x, -400., 800.], [x, 800., 0.]];
     let one = walls(&gpu, &[side(5.)]);
-    let two = walls(&gpu, &[side(5.), side(-5.)]);
+    // (Two that are not so great, or no sky is left between them.)
+    let low = |x: f32| [[x, -12., -12.], [x, -12., 24.], [x, 20., 0.]];
+    let two = walls(&gpu, &[low(5.), low(-5.)]);
     let pool = uav(device, 4096).unwrap();
     let depth = make(DXGI_FORMAT_R32_FLOAT, SIZE, &(0.25f32 - 0.01).to_le_bytes());
     let facing = make(DXGI_FORMAT_R8G8B8A8_UNORM, SIZE, &[128, 255, 255, 255]);
@@ -158,7 +160,10 @@ fn each_ray_more_brings_the_light_behind_one_more_corner() {
     // Between two, part of the light comes by both.
     let deep = [light(&two[0], &usual, 0).0, light(&two[0], &further, 1).0, light(&two[0], &further, 2).0];
     println!("further, between two walls: {deep:?}");
-    assert!(deep[1] > deep[0] + 0.02 && deep[2] > deep[1] + 0.005 && deep[2] < 0.9, "{deep:?}");
-    assert!(deep[2] - deep[1] < painted * (deep[1] - deep[0]), "each time round is dimmer than the last");
+    // What the same scene gives worked out apart from any of this, with 400,000 rays on the processor and walls of 0.502: each time round is dimmer than the last.
+    for (ours, apart) in deep.iter().zip([0.336, 0.491, 0.536]) {
+        assert!((ours - apart).abs() < 0.03, "{deep:?}");
+    }
+    assert!(deep[1] > deep[0] + 0.1 && deep[2] > deep[1] + 0.02, "{deep:?}");
     assert_eq!(gpu.complaints(), Vec::<String>::new());
 }
