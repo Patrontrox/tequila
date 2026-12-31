@@ -153,10 +153,23 @@ extern "system" fn region(at: usize, bytes: usize, kind: u32, by: u64, access: u
     let align = if kind & (LARGE | MIDDLE) == LARGE { 2 << 20 } else { 0 };
     let new = match (by, access) {
         SHARED => Heap::new(bytes, align).map(|heap| HEAP.get_or_init(|| heap).at),
+        OTHERS if PROCESSORS.contains(&bytes) && less_ram() => {
+            tracing::info!("memory: {} MiB only the processor uses come into the PC's memory as they are used (less_ram)", bytes >> 20);
+            pieces::late(bytes, align)
+        }
         OTHERS => pieces::new(bytes, align),
         _ => range(bytes, align, kind & MEM_COMMIT.0 != 0),
     };
     new.unwrap_or(0)
+}
+
+/// Two of the game's heaps, by how large they are ([`HEAP_SIZES`]): in play the card asked to see the first of its heaps and the shared one, never these.
+/// (That the processor alone uses the first of them is also what EngineHook and QFV found, `hybrid_cpu_heaps`; GPL-3.0-or-later.)
+const PROCESSORS: [usize; 2] = [0x2330_0000, 0x2540_0000];
+
+/// `less_ram` in the page Tests, else `LARP_PC_LESS_RAM=1`. Off unless asked for.
+fn less_ram() -> bool {
+    crate::settings::trials::on(larp_game::settings::Ours::LessRam, || larp_core::switch::on("LARP_PC_LESS_RAM"))
 }
 
 // ---- The heap both processors use ----------------------------------------------------------------------------------------------------------

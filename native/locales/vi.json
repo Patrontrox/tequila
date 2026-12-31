@@ -2069,6 +2069,8 @@
         "setting.facade_programs.label": "Shader mặt tiền riêng",
         "setting.engine_functions.about": "Một số hàm của engine chạy bản dành cho bộ xử lý của bạn (AVX2 hoặc AVX-512).",
         "setting.engine_functions.label": "Hàm engine nhanh hơn",
+        "setting.less_ram.about": "Bộ nhớ trò chơi chỉ dành cho bộ xử lý được lấp dần khi dùng, không phải tất cả cùng lúc. Tiết kiệm tới 1,1 GB RAM.",
+        "setting.less_ram.label": "Ít RAM hơn",
         "setting.fine_hair.about": "Sợi tóc mảnh và ít mờ hơn. Chỉ với DLSS hoặc DLAA. Lần khởi động sau sẽ chuyển đổi lại hai shader.",
         "setting.fine_hair.label": "Tóc mảnh",
         "setting.detailed_log.about": "Nhật ký ghi card tốn thời gian vào đâu và điều gì làm khung hình lâu. Chậm hơn chút: tắt sau khi thử.",

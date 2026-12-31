@@ -186,6 +186,7 @@ export const nativeOnlyFields: string[] = [
   'texture_pacing',
   'memory_guard',
   'engine_functions',
+  'less_ram',
   'detailed_log',
 ]
 
@@ -1125,6 +1126,7 @@ export const testSpeedFields: string[] = [
   'texture_pacing',
   'memory_guard',
   'engine_functions',
+  'less_ram',
   'detailed_log',
 ]
 export const testFields: string[] = [...testPictureFields, ...testSpeedFields]

@@ -244,6 +244,8 @@ pub enum Ours {
     FacadePrograms,
     /// Functions of the engine in a version of ours (`engine::hot_functions`).
     EngineFunctions,
+    /// The heaps only the processor uses come into memory as they are used.
+    LessRam,
     /// Finer strands of hair. The launcher tells it to whoever makes the pack, too (`LARP_PC_RENDER_HAIR`).
     FineHair,
     /// The card's clock and the way through long frames, for the log (`render::clock`, `render::hitch_chain`).
@@ -414,7 +416,7 @@ impl Ours {
     pub const fn usual(self) -> &'static str {
         match self {
             Self::DolbyVision | Self::SteadyLight => "off",
-            Ours::SteadyLeaves | Ours::LeafShadows | Ours::EngineFunctions | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog => "off",
+            Ours::SteadyLeaves | Ours::LeafShadows | Ours::EngineFunctions | Ours::LessRam | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog => "off",
             Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms => "on",
             Ours::TickPacing => "try",
             Ours::TexturePacing | Ours::TracedLight => "usual",
@@ -2495,6 +2497,15 @@ pub const SETTINGS: &[Setting] = &[
         Ours::EngineFunctions,
         SWITCH,
         When::Start("the title's code is patched for it once, before it runs"),
+        None,
+    ),
+    ours(
+        "less_ram",
+        "Less RAM",
+        "Memory the game only keeps for the processor fills as it is used, not all at once. Saves up to 1.1 GB of the PC's memory.",
+        Ours::LessRam,
+        SWITCH,
+        When::Start("the game asks for its heaps once, as it starts"),
         None,
     ),
     ours(

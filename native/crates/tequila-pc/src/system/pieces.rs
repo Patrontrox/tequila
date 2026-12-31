@@ -77,6 +77,17 @@ pub(crate) fn new(bytes: usize, align: usize) -> Option<usize> {
     range(bytes, align, false).filter(|&at| fill(at, bytes))
 }
 
+/// As [`new`], but for what only the processor uses: the card does not open it now. Opening reads and writes a page's first byte, so all of it would be in
+/// the PC's memory from the start on, used or not. Should the card want to see some of it after all, `render::space` opens those bytes by their address and
+/// says so in the log.
+pub(crate) fn late(bytes: usize, align: usize) -> Option<usize> {
+    let bytes = bytes.next_multiple_of(PAGE);
+    let at = range(bytes, align, false).filter(|&at| commit(at, bytes))?;
+    PIECES.write().unwrap_or_else(PoisonError::into_inner).insert(at, Piece { from: at, to: at + bytes, heap: None });
+    super::ram::late(at, bytes);
+    Some(at)
+}
+
 /// Memory in one piece behind whole pages of a range that have none.
 pub(super) fn fill(at: usize, bytes: usize) -> bool {
     if !commit(at, bytes) {

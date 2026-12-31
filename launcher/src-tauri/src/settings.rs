@@ -503,6 +503,13 @@ fn native_tests() -> [FileSetting; 14] {
             "off",
         ),
         native(
+            "less_ram",
+            "Less RAM",
+            "Memory the game only keeps for the processor fills as it is used, not all at once. Saves up to 1.1 GB of the PC's memory. Applies at the next launch.",
+            SWITCH,
+            "off",
+        ),
+        native(
             "detailed_log",
             "Detailed log for tests",
             "The log says what the card spends its time on and what holds long frames up. A little slower: turn it off after the test. Applies at the next launch.",

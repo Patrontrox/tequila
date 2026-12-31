@@ -791,7 +791,7 @@ fn tell_ours(what: Ours, value: Option<f64>) {
         Ours::CameraNotice | Ours::ScreenshotFolder | Ours::AspectRatio | Ours::Supersampling | Ours::AudioCores => {}
         Ours::TracedLight => crate::render::pt::change_light(|| trials::tell(what, value)),
         Ours::SteadyLight | Ours::SteadyLeaves | Ours::TickPacing | Ours::TexturePacing | Ours::MemoryGuard | Ours::RrWater | Ours::ReflexWithin | Ours::GlassGuard | Ours::LeafShadows | Ours::MirrorScreen
-        | Ours::FacadePrograms | Ours::EngineFunctions | Ours::FineHair | Ours::DetailedLog => trials::tell(what, value)
+        | Ours::FacadePrograms | Ours::EngineFunctions | Ours::LessRam | Ours::FineHair | Ours::DetailedLog => trials::tell(what, value)
     }
 }
 

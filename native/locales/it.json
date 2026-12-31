@@ -2070,6 +2070,8 @@
         "setting.facade_programs.label": "Nostri shader facciate",
         "setting.engine_functions.about": "Alcune funzioni del motore usano una versione fatta per il tuo processore (AVX2 o AVX-512).",
         "setting.engine_functions.label": "Funzioni motore più veloci",
+        "setting.less_ram.about": "La memoria che il gioco riserva al solo processore si riempie con l'uso, non tutta subito. Risparmia fino a 1,1 GB di RAM.",
+        "setting.less_ram.label": "Meno RAM",
         "setting.fine_hair.about": "Ciocche più sottili e meno sfocate. Solo con DLSS o DLAA. Il prossimo avvio riconverte due shader.",
         "setting.fine_hair.label": "Capelli fini",
         "setting.detailed_log.about": "Il registro dice cosa occupa la scheda e cosa allunga i fotogrammi. Un po' più lento: spegnilo dopo il test.",

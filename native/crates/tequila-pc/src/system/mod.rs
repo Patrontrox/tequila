@@ -35,6 +35,7 @@ mod streams;
 mod tasks;
 mod threads;
 mod title;
+pub(crate) mod ram;
 pub(crate) mod trim;
 mod user;
 mod warm;
@@ -252,7 +253,7 @@ fn small_card(bytes: u64, given: u64, wine: bool, reduced: bool) -> Option<u64> 
 /// How the game's memory stands, for the log; nothing if it is not ours.
 pub(crate) fn line() -> Option<String> {
     let trap = heap_check::line().or_else(heap_watch::line).map_or_else(String::new, |trap| format!("; {trap}"));
-    (base() != 0).then(|| format!("system: {}; {}; {}{trap}", streamed::line(), reads::line(), memory::line()))
+    (base() != 0).then(|| format!("system: {}; {}; {}; {}{trap}", streamed::line(), reads::line(), memory::line(), ram::line()))
 }
 
 static SAYS: OnceLock<fn() -> String> = OnceLock::new();

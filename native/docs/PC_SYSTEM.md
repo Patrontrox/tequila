@@ -491,6 +491,19 @@ nobody has by himself) it begins with 128 MiB in pages of 2 MiB; the log says so
 How much the engine aims for (its *budget*) is the console's. A card with less than 10 GiB (about 4000 MiB with 8 GiB; `small_card`, Tequila's rule), NVIDIA's
 cards under Wine (3000 MiB), or a figure of the player's lower it by the same ratio for every category.
 
+## Where the memory goes
+
+`system/ram.rs`. After each step of the start the log says "memory after ...": what is free on the PC, what Windows can still promise, what the game has in
+memory and how much of that is its own, and what the step changed. The same figures stand with the others in play. Where much less is free after a step than
+the game took on, the memory went to somebody else: the driver, or another program.
+
+Opening a piece for the card when it is new puts all of it into the PC's memory, for Windows touches every page. That is right for the heaps the card
+looks at. Two of the engine's, 563 and 596 MiB, it never asked to see: in four logs of play on a GeForce RTX 5070 Ti what was shown in place was the heap of
+1172 MiB, pieces of the shared one and a few small ones, together 1365 MiB. With `less_ram` (page Tests, or `LARP_PC_LESS_RAM=1`; off unless asked for) those two
+are ordinary memory that Windows fills as it is used (`pieces::late`), and the log says how much of them is there. If the card has to see some of it after all,
+those bytes are opened by their address, with the catch described under "Memory", and the log has a warning ("are opened by their address"). As long as nobody has
+seen that this never comes, the switch stays off. How much it saves in play depends on how full the game makes them; that is not measured yet.
+
 ## Memory goes back
 
 `system/trim.rs`, from Darner's RAM trim. When the PC has less than a tenth of its memory free (3 to 8 GB), what the graphics driver has mapped of its

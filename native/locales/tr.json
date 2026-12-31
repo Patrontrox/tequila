@@ -2070,6 +2070,8 @@
         "setting.facade_programs.label": "Cephe shader'larımız",
         "setting.engine_functions.about": "Motorun bazı işlevleri işlemcinize göre yapılmış sürümle çalışır (AVX2 veya AVX-512).",
         "setting.engine_functions.label": "Hızlı motor işlevleri",
+        "setting.less_ram.about": "Oyunun yalnızca işlemci için ayırdığı bellek bir anda değil, kullanıldıkça dolar. 1,1 GB'a kadar RAM kazandırır.",
+        "setting.less_ram.label": "Daha az RAM",
         "setting.fine_hair.about": "Daha ince ve daha az bulanık teller. Yalnızca DLSS veya DLAA ile. Sonraki açılış iki shader'ı yeniden dönüştürür.",
         "setting.fine_hair.label": "İnce saç",
         "setting.detailed_log.about": "Günlük, kartın neyle uğraştığını ve kareleri neyin uzattığını yazar. Biraz yavaştır: testten sonra kapatın.",
