@@ -556,6 +556,8 @@ pub fn load(path: PathBuf) {
     let (later, now): (Vec<_>, Vec<_>) = set.partition(|o| idle(o.def));
     let [now, later] = [now, later].map(|some| some.into_iter().filter_map(|o| Some((o.def.key, o.text(o.value()?)))).collect::<Vec<_>>());
     crate::session::settings(&path, &now, &later, opts.len());
+    // (Whether the full path tracer is there is settled once, and others ask as soon as they hear of theirs.)
+    opts.iter().filter(|o| o.def.target == Target::Ours(Ours::FullPaths)).for_each(tell);
     opts.iter().for_each(tell);
     crate::render::generate::at_start();
     *state() = Some(State { path, unread, turned_off, opts, output: None, changed: Vec::new() });
@@ -626,14 +628,14 @@ fn path_tracing_brings_its_denoiser(opts: &mut [Opt]) {
     if let Some(o) = opts.iter_mut().find(|o| o.def.target == Target::RayReconstruction && o.value().is_none()) {
         o.pick = choice(o.def, "on").flatten();
         o.running = o.pick;
-        tracing::info!("settings: ray_reconstruction = on, which path_tracing needs");
+        tracing::info!("settings: ray_reconstruction = on, which path tracing needs");
     }
 }
 
 /// What has to be chosen beside Path Tracing for it to run, as far as it is on.
 fn path_tracing_lacks(opts: &[Opt]) -> Vec<(&'static str, &'static str)> {
     let value = |target| opts.iter().find(|o| o.def.target == target).and_then(Opt::value);
-    if value(Target::PathTracing).is_none_or(|v| v == 0.0) {
+    if [Target::PathTracing, Target::Ours(Ours::FullPaths)].into_iter().all(|of| value(of).is_none_or(|v| v == 0.0)) {
         return Vec::new();
     }
     let lacks = [
@@ -650,7 +652,7 @@ fn path_tracing_chosen(path: &Path) {
         for (key, value) in lacks {
             let done = named(key, value).and_then(|pick| take(key, pick)).and_then(|(_, def)| keep_chosen(path, def));
             if let Err(why) = done {
-                tracing::warn!("settings: path_tracing needs {key} = {value}: {why}");
+                tracing::warn!("settings: path tracing needs {key} = {value}: {why}");
             }
         }
     }
@@ -658,6 +660,11 @@ fn path_tracing_chosen(path: &Path) {
         && let Some(why) = crate::render::pt::why_not_now()
     {
         crate::panels::notice("Path Tracing", why);
+    }
+    if wanted(Target::Ours(Ours::FullPaths)).is_some_and(|v| v != 0.0)
+        && let Some(why) = if crate::render::paths() { crate::render::recorder::full_pt::why_not() } else { Some("Counts from the next start of the game.") }
+    {
+        crate::panels::notice("Full path tracing", why);
     }
 }
 
@@ -794,7 +801,7 @@ fn tell_ours(what: Ours, value: Option<f64>) {
         Ours::CameraNotice | Ours::ScreenshotFolder | Ours::AspectRatio | Ours::Supersampling | Ours::AudioCores => {}
         Ours::TracedMirrors => crate::render::pt::changing(|| trials::tell(what, value)),
         Ours::TracedLight => crate::render::pt::change_light(|| trials::tell(what, value)),
-        Ours::SteadyLight | Ours::SteadyLeaves | Ours::TickPacing | Ours::TexturePacing | Ours::MemoryGuard | Ours::RrWater | Ours::TracedView | Ours::TracedGlow | Ours::TracedBounces | Ours::TracedWater | Ours::TracedGlass | Ours::TracedLamps | Ours::LivelyReflections | Ours::ReflexWithin | Ours::GlassGuard | Ours::LeafShadows | Ours::MirrorScreen | Ours::VertexShapes
+        Ours::SteadyLight | Ours::SteadyLeaves | Ours::TickPacing | Ours::TexturePacing | Ours::MemoryGuard | Ours::RrWater | Ours::TracedView | Ours::TracedGlow | Ours::TracedBounces | Ours::TracedWater | Ours::TracedGlass | Ours::TracedLamps | Ours::FullPaths | Ours::LivelyReflections | Ours::ReflexWithin | Ours::GlassGuard | Ours::LeafShadows | Ours::MirrorScreen | Ours::VertexShapes
         | Ours::FacadePrograms | Ours::EngineFunctions | Ours::LessRam | Ours::FineHair | Ours::DetailedLog => trials::tell(what, value)
     }
 }
@@ -981,7 +988,7 @@ pub(crate) fn reset_reno4() -> Result<(), String> {
 pub(crate) fn choose(key: &str, pick: Option<usize>) -> Result<(), String> {
     let (path, def) = take(key, pick)?;
     let kept = keep_chosen(&path, def);
-    if kept.is_ok() && def.target == Target::PathTracing {
+    if kept.is_ok() && matches!(def.target, Target::PathTracing | Target::Ours(Ours::FullPaths)) {
         path_tracing_chosen(&path);
     }
     kept

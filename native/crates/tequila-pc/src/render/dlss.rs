@@ -1310,7 +1310,7 @@ fn tell_guides(f: &Feature, found: &rr::Found, guides: &rr::Guides, evaluate: im
     let names = [c"DLSS.Input.DiffuseAlbedo", c"DLSS.Input.SpecularAlbedo", c"GBuffer.Normals", c"DLSSD.SpecularHitDistance"];
     names.iter().zip(&guides.surfaces).for_each(|(name, guide)| map.resource(name, guide.as_raw()));
     map.resource(c"GBuffer.Roughness", std::ptr::null_mut());
-    map.resource(c"GBuffer.SpecularMvec", found.specular_motion().map_or(std::ptr::null_mut(), |t| t.as_raw()));
+    map.resource(c"GBuffer.SpecularMvec", guides.mirrors.as_ref().or(found.specular_motion()).map_or(std::ptr::null_mut(), |t| t.as_raw()));
     // (It reads them during the call.)
     let camera = found.view.as_ref().map(|view| (view.of_world(), view.projection));
     map.pointer(c"WorldToViewMatrix", camera.as_ref().map_or(std::ptr::null(), |c| c.0.as_ptr().cast()));
@@ -1415,6 +1415,7 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
     let (color, depth, vectors, out) = (texture(0x18, "picture")?, texture(0x48, "depth")?, texture(0x78, "movement")?, texture(0x138, "place for it")?);
     let exposure = renderer.textures.get(at(0xA8));
     let (render, output) = (pair(0x178), pair(0x180));
+    super::recorder::full_pt::drawn(render);
     let supplied = Numbers {
         jitter: [number(0x168), number(0x16C)],
         vectors_scale: [number(0x170), number(0x174)],
@@ -1551,6 +1552,22 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
         fov: number(0x1A4),
         inverted: asked.flags & DEPTH_INVERTED != 0,
         vectors_jittered: asked.flags & VECTORS_JITTERED != 0,
+    };
+    let flags = asked.flags;
+    // How what the full path tracer's mirrors show moves; `moved`: the motion vectors, where they were cleaned.
+    let mirrors = |list: &ID3D12GraphicsCommandList7, found: &rr::Found, guides: &rr::Guides, moved: Option<&ID3D12Resource>, fresh: bool| {
+        if !super::recorder::full_pt::enabled() || flags & (DEPTH_INVERTED | VECTORS_AT_OUTPUT | VECTORS_JITTERED) != DEPTH_INVERTED {
+            return None;
+        }
+        let picture = rr::paths::Picture {
+            render,
+            now: renderer.space.frames(),
+            reset: fresh,
+            scale: numbers.vectors_scale,
+            vectors: (moved.unwrap_or(&vectors.resource), super::passes::plain(DXGI_FORMAT(vectors.format as i32))),
+            glass: masks[1].as_ref(),
+        };
+        rr::paths::motion(&renderer.device, list, found, guides, &picture)
     };
     let prepare = |batch: &Batch| {
         let standalone = || dlss_inputs::clean(&renderer.device, batch, [(&color, render), (&vectors, area)]);
@@ -1800,7 +1817,8 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
         let made: Result<(), String> = (|| {
             if let (Some(found), Some(guides)) = (&found, guides) {
                 let made = (|| {
-                    let guides = guides?;
+                    let mut guides = guides?;
+                    guides.mirrors = mirrors(list, found, &guides, clean[1].as_ref(), reset || asked.last != Some(true));
                     if asked.rays.is_none() {
                         asked.rays = Some(feature(ngx, list.as_raw(), request, true)?);
                     }

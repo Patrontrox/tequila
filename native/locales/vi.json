@@ -2071,6 +2071,8 @@
         "setting.traced_glass.label": "Path tracing trong kính",
         "setting.lively_reflections.about": "What rays see moves and shines as on the street: lamps are lit, wheels turn, people move in every frame, and houses one can enter and cranes are right. In ray-traced reflections and path tracing. More work for processor and card.",
         "setting.lively_reflections.label": "Livelier reflections",
+        "setting.full_paths.about": "Ánh sáng mặt trời, bầu trời, đèn và biển hiệu, bóng, phản chiếu, kính và nước bằng đường tia từ mỗi điểm ảnh. Cần DLSS với Ray Reconstruction, không phải DLAA; thay path tracing kia và Max Ray Tracing. Rất nặng. Bật tắt có hiệu lực ở lần chạy sau.",
+        "setting.full_paths.label": "Path tracing toàn phần",
         "setting.traced_lamps.about": "Khi path tracing ở mức đầy đủ, mỗi điểm ảnh bắn một tia đến từng đèn có đổ bóng, vào một điểm theo kích thước của đèn: bóng mềm, sắc ở chỗ vật chạm nhau. Cần Ray Reconstruction và bóng cục bộ dò tia trên mức Thấp.",
         "setting.traced_lamps.label": "Path tracing cho đèn",
         "setting.traced_light.about": "usual: ánh sáng game lưu sẵn. real: bề mặt và đèn thật. max: các khung hình trước cũng góp phần, thêm tối đa 0,5 GB.",

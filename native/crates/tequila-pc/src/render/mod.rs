@@ -247,6 +247,11 @@ pub unsafe fn watch_scene_bars(base: usize) {
     unsafe { canvas::install(base) }
 }
 
+/// Whether the light is the full path tracer's.
+pub(crate) fn paths() -> bool {
+    recorder::full_pt::enabled()
+}
+
 /// Whether the end of a frame runs beside the next one with the settings as they are now ([`overlap`]).
 pub(crate) fn ends_beside() -> bool {
     overlap::wanted()

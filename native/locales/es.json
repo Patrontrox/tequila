@@ -2084,6 +2084,8 @@
     "setting.traced_glass.label": "Path Tracing en los cristales",
     "setting.lively_reflections.about": "Lo que ven los rayos se mueve y brilla igual que en la calle: farolas encendidas, ruedas que giran, gente que se mueve en cada fotograma, y grúas y casas con interior bien hechas. En los reflejos con trazado de rayos y en Path Tracing. Da más trabajo al procesador y a la gráfica.",
     "setting.lively_reflections.label": "Reflejos con más vida",
+    "setting.full_paths.about": "Sol, cielo, lámparas, carteles, sombras, reflejos, cristal y agua con rayos desde cada píxel. Necesita DLSS (no DLAA) con Ray Reconstruction; sustituye al otro Path Tracing y al trazado de rayos al máximo. Muy exigente. Encender o apagar: al reiniciar.",
+    "setting.full_paths.label": "Path Tracing completo",
     "setting.traced_lamps.about": "Con el Path Tracing completo, cada píxel lanza un rayo a cada lámpara que da sombra, a un punto de ella según su tamaño: sombras suaves, y nítidas donde las cosas se tocan. Necesita Ray Reconstruction y las sombras locales con trazado de rayos por encima de Bajo.",
     "setting.traced_lamps.label": "Path Tracing en las lámparas",
     "setting.traced_light.about": "usual: los rayos toman la luz guardada del juego. real: miran la superficie y sus lámparas. max: ayudan los fotogramas anteriores, hasta 0,5 GB más.",

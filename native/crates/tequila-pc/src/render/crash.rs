@@ -5,6 +5,7 @@
 //! The runtime then keeps the kinds of the commands of each list and how many of them the card has finished, but not whose they are. So each
 //! piece of our work has a marker in front of it, and what the markers stand for is kept here: the n-th marker in what the runtime kept of a
 //! list is the n-th name of ours.
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::sync::atomic::{AtomicBool, Ordering::AcqRel};
@@ -46,13 +47,38 @@ fn kept() -> [bool; 3] {
     *KEPT.get_or_init(|| std::env::var_os("LARP_D3D12_DRED").map_or([false; 3], |what| [true, what != "faults", what != "faults" && what != "hw"]))
 }
 
+thread_local! {
+    /// The names of markers whose list was at hand without its [`Open`], until [`steps_of`].
+    static STEPS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// As [`mark`], for who has the list alone. Whoever has its [`Open`] calls [`steps_of`] behind that, on the same thread. (After Leila by tshado, GPL-3.0.)
+pub(super) fn step(list: &ID3D12GraphicsCommandList7, name: &str) {
+    if on() {
+        marker(list);
+        STEPS.with_borrow_mut(|steps| steps.push(name.into()));
+    }
+}
+
+/// The steps since the last call are of this list, and what comes next is the title's again.
+pub(super) fn steps_of(open: &mut Open) {
+    if on() {
+        open.crumbs.extend(STEPS.take());
+        mark(open, "the title's again".into());
+    }
+}
+
 /// What follows in the list is this.
 pub(super) fn mark(open: &mut Open, name: String) {
+    marker(&open.list);
+    open.crumbs.push(name);
+}
+
+fn marker(list: &ID3D12GraphicsCommandList7) {
     // (A text nobody reads, as the runtime wants one: two letters of 16 bits, the second its end.)
     const TEXT: [u16; 2] = [b'.' as u16, 0];
     // SAFETY: a list that is being recorded; the text is copied.
-    unsafe { open.list.SetMarker(0, Some(TEXT.as_ptr().cast()), 4) };
-    open.crumbs.push(name);
+    unsafe { list.SetMarker(0, Some(TEXT.as_ptr().cast()), 4) };
 }
 
 /// The list is about to run.

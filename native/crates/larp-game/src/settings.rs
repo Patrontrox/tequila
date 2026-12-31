@@ -248,6 +248,8 @@ pub enum Ours {
     TracedWater,
     TracedGlass,
     TracedLamps,
+    /// Paths on every pixel in place of the engine's probes, reflections and masks: 0 off, 1 to 4 how much (`render::recorder::full_pt`).
+    FullPaths,
     LivelyReflections,
     /// What the screen shows, in the reflections of Max Ray Tracing: 0 left out, 1 its light, 2 looked at first too (`render::raw_screen`).
     MirrorScreen,
@@ -436,7 +438,7 @@ impl Ours {
             Ours::TickPacing => "try",
             Ours::TracedBounces => "1",
             Ours::TexturePacing | Ours::TracedLight => "usual",
-            Ours::TracedView | Ours::TracedMirrors | Ours::TracedLamps | Ours::LivelyReflections => "off",
+            Ours::TracedView | Ours::TracedMirrors | Ours::TracedLamps | Ours::FullPaths | Ours::LivelyReflections => "off",
             Ours::MirrorScreen => "light",
             Ours::VertexShapes => "on",
             Ours::PadFirstPerson | Ours::AntiLag2 => "off",
@@ -2523,6 +2525,15 @@ pub const SETTINGS: &[Setting] = &[
         "With path tracing on Full, every pixel sends a ray to each lamp that casts shadows, to a place on it by its size: soft shadows, sharp where things touch. Needs Ray Reconstruction, and Ray-traced local shadows above Low.",
         Ours::TracedLamps,
         SWITCH,
+        When::Now,
+        None,
+    ),
+    ours(
+        "full_paths",
+        "Full path tracing",
+        "Light of the sun, sky, lamps and signs, shadows, mirrors, glass and water by paths from every pixel. Needs DLSS with Ray Reconstruction, not DLAA; replaces the other path tracing and Max Ray Tracing. Very heavy. On or off counts from the next start.",
+        Ours::FullPaths,
+        &[c("off", 0.0), c("low", 1.0), c("normal", 2.0), c("high", 3.0), c("max", 4.0)],
         When::Now,
         None,
     ),

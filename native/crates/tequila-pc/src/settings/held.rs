@@ -122,6 +122,11 @@ pub(super) fn tex_upgrades_turn() -> bool {
 /// ([`ours`]). It takes the title's own five recording threads, so this also settles how many there are: [`begins_async`].
 const ASYNC_BY_ITSELF: bool = true;
 
+/// (With full path tracing the title's own is only for those who ask: nobody has measured it.)
+fn by_itself() -> bool {
+    ASYNC_BY_ITSELF && !crate::render::paths()
+}
+
 /// `LARP_PC_ASYNC_POLICY=0` restores the settings-only startup prediction and the old RR preference during play.
 fn checked_policy() -> bool {
     static CHECKED: OnceLock<bool> = OnceLock::new();
@@ -130,7 +135,7 @@ fn checked_policy() -> bool {
 
 fn preferred() -> bool {
     let beside = if checked_policy() { crate::render::will_end_beside() } else { crate::render::ends_beside() };
-    ours(ASYNC_BY_ITSELF, beside)
+    ours(by_itself(), beside)
 }
 
 /// Some builds start with async already on. Giving way to overlap must write off in that case too.
@@ -187,7 +192,7 @@ fn at_start(chosen: Option<f64>, queues: bool, by_itself: bool) -> bool {
 /// Whether the title is to begin with asynchronous compute. That is settled together with the number of its recording threads, before it runs: with
 /// more than its own five there are no places for the contexts of it.
 pub(crate) fn begins_async() -> bool {
-    at_start(super::value_of("async_compute_enabled"), has_queues(), ours(ASYNC_BY_ITSELF, crate::render::will_end_beside()))
+    at_start(super::value_of("async_compute_enabled"), has_queues(), ours(by_itself(), crate::render::will_end_beside()))
 }
 
 /// Why a change of that setting does not count in this run, if it does not.

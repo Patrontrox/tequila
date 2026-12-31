@@ -337,7 +337,7 @@ fn what_was_told_becomes_the_guides_of_the_picture_it_fits() {
         }
     };
     let near = |a: &[f32], b: &[f32]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() < 2e-3);
-    let Guides { surfaces: [colours, mirrors, faces, hits], mask } = guides.unwrap();
+    let Guides { surfaces: [colours, mirrors, faces, hits], mask, .. } = guides.unwrap();
     let (colours, mirrors, faces) = (read(&colours, FORMATS[0], 8), read(&mirrors, FORMATS[1], 8), read(&faces, FORMATS[2], 8));
     let hits = read(&hits, FORMATS[3], 2);
     assert!(near(&colours(5, 0), &[0.5, 0.5, 0.5, 1.0]) && near(&mirrors(5, 0), &[0.0, 0.0, 0.0, 1.0]) && near(&faces(5, 0), &[0.0; 4]) && hits(5, 0)[0] == 64.0);

@@ -458,6 +458,17 @@ pub(crate) struct Counts {
     waited: AtomicU64,
 }
 
+/// Lists with passes of the full path tracer, which share one buffer the title's words know nothing of: one on another queue than the last waits for
+/// that. (After Leila by tshado, GPL-3.0.)
+struct Paths {
+    /// Of each queue: its fence for these, and what it signalled last.
+    done: [(ID3D12Fence, u64); CARDS],
+    last: usize,
+    /// How many waited, and how many could not.
+    waited: u64,
+    without: u64,
+}
+
 /// See the module.
 pub(crate) struct Submission {
     device: ID3D12Device1,
@@ -474,6 +485,8 @@ pub(crate) struct Submission {
     laid: ID3D12Fence,
     /// (Taken behind [`Card::going`].)
     end: Mutex<End>,
+    /// (Likewise, and with nothing taken behind it but the words.)
+    paths: Mutex<Paths>,
     overlaps: overlap::Counts,
     dispatch_type: D3D12_COMMAND_LIST_TYPE,
     signals: Signals,
@@ -523,10 +536,17 @@ impl Submission {
         let pairs = Arc::default();
         overlap::has_queue(device, &last.queue, TwinLists(Arc::downgrade(&pairs)));
         let signals = Signals::new(device, last.done.clone())?;
+        let mut done = Vec::with_capacity(CARDS);
+        for _ in 0..CARDS {
+            // SAFETY: a plain creation.
+            done.push((unsafe { device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }.map_err(err("a fence for the paths"))?, 0));
+        }
+        let Ok(done) = done.try_into() else { return Err("fences for the paths".into()) };
         let coalesce = super::dlss_inputs::says("LARP_PC_QUEUE_COALESCE");
         Ok(Submission {
             cards: [card(graphics, 0)?, compute()?, compute()?, compute()?, compute()?, compute()?, compute()?, last],
             end: Mutex::default(),
+            paths: Mutex::new(Paths { done, last: 0, waited: 0, without: 0 }),
             overlaps: overlap::Counts::default(),
             // SAFETY: a plain creation.
             laid: unsafe { device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }.map_err(err("a fence for builds"))?,
@@ -627,6 +647,10 @@ impl Submission {
                                 self.lost(open, &self.counts.wrong);
                                 continue;
                             }
+                            let paths = open.paths && self.computes();
+                            if paths {
+                                self.paths_wait(which, &mut g);
+                            }
                             if self.signals.optimize {
                                 touched.extend(open.touch.take());
                             }
@@ -639,6 +663,9 @@ impl Submission {
                             g.group.push(Some(list.take(open.list)));
                             g.batch.ran.push((open.number, open.marks));
                             self.counts.ran[which].fetch_add(1, Relaxed);
+                            if paths {
+                                self.paths_done(which, &mut g);
+                            }
                         }
                         _ => {
                             without = open.name;
@@ -704,6 +731,41 @@ impl Submission {
         drop(g);
         touched.clear();
         TOUCHED.set(touched);
+    }
+
+    /// Whether the title computes beside its graphics queue: some list ran there.
+    fn computes(&self) -> bool {
+        self.counts.ran[1..QUEUES].iter().any(|n| n.load(Relaxed) != 0)
+    }
+
+    /// The next list here has passes of the path tracer: it waits for the last one that has, if that is on another queue. (Queues are given their lists in
+    /// the engine's order, but may wait for words that are written later. While one does, a wait of ours could close a circle: the list goes without.)
+    fn paths_wait(&self, which: usize, g: &mut Going) {
+        let which_card = if which == 0 && g.end { LAST } else { which };
+        let mut paths = lock(&self.paths);
+        if paths.last == which_card {
+            return;
+        }
+        if !self.signals.all_promised() {
+            paths.without += 1;
+            return;
+        }
+        self.flush(which, g);
+        paths.waited += 1;
+        let (fence, n) = &paths.done[paths.last];
+        // SAFETY: a fence that lives as long as `self`; its signal is on its queue already.
+        let _ = unsafe { self.cards[which_card].queue.Wait(fence, *n) };
+    }
+
+    fn paths_done(&self, which: usize, g: &mut Going) {
+        let which_card = if which == 0 && g.end { LAST } else { which };
+        self.flush(which, g);
+        let mut paths = lock(&self.paths);
+        paths.last = which_card;
+        let (fence, n) = &mut paths.done[which_card];
+        *n += 1;
+        // SAFETY: as above. (If it fails the device is gone, and the next call says it.)
+        let _ = unsafe { self.cards[which_card].queue.Signal(&*fence, *n) };
     }
 
     /// Lists that waited for a word to go in front of them go out with the next call.
@@ -1538,6 +1600,10 @@ impl Submission {
         };
         let oldest = oldest.map_or(Duration::ZERO, |since| since.elapsed());
         self.overlaps.all().iter().for_each(|l| tracing::info!("PC renderer: beside the end of a frame: {l}"));
+        if super::recorder::full_pt::enabled() && self.computes() {
+            let paths = lock(&self.paths);
+            tracing::info!("PC renderer: lists of the full path tracer: {} waited for one on another queue, {} could not", paths.waited, paths.without);
+        }
         format!(
             "lists: {} run in {} calls, on the graphics queue, the four compute queues, the one for builds beside them ({} times a list waited for \
              those, {} times they were through by then) and the two for the end of a frame{}, {} of them behind a word that others wait for; {:.1} ms in those calls; {} signals; {} lists made, {} begun anew only \
@@ -1603,7 +1669,7 @@ impl Lists for Submission {
                 (p.begun, p.since) = (true, Instant::now());
                 p.list.clone()
             };
-            let open = Open { list, number, name: 0, marks: Vec::new(), crumbs: Vec::new(), behind: 0, leads: None, traces: false, touch: None, holds: Vec::new(), ahead: None };
+            let open = Open { list, number, name: 0, marks: Vec::new(), crumbs: Vec::new(), behind: 0, leads: None, traces: false, paths: false, touch: None, holds: Vec::new(), ahead: None };
             super::trail::begins(&open, compute);
             return Ok(open);
         }
@@ -1623,7 +1689,7 @@ impl Lists for Submission {
             pairs.push(pair);
             pairs.len() - 1
         };
-        let open = Open { list, number, name: 0, marks: Vec::new(), crumbs: Vec::new(), behind: 0, leads: None, traces: false, touch: None, holds: Vec::new(), ahead: None };
+        let open = Open { list, number, name: 0, marks: Vec::new(), crumbs: Vec::new(), behind: 0, leads: None, traces: false, paths: false, touch: None, holds: Vec::new(), ahead: None };
         super::trail::begins(&open, compute);
         Ok(open)
     }
@@ -1766,6 +1832,8 @@ struct Signals {
     late: Mutex<Vec<Late>>,
     /// Those of `late` that the card is through with, on their way to memory. (Taken before `late`.)
     through: Mutex<Vec<Late>>,
+    /// Waits of queues for what nobody had said by then, while [`Submission::paths_wait`] asks for them.
+    ahead: Mutex<Vec<(u64, u64, ID3D12Fence)>>,
     any: AtomicBool,
     wake: Event,
     /// How far the queue for the end of a frame is.
@@ -1794,6 +1862,7 @@ impl Signals {
             known: std::array::from_fn(|_| OnceLock::new()),
             late: Mutex::default(),
             through: Mutex::default(),
+            ahead: Mutex::default(),
             any: AtomicBool::new(false),
             wake,
             last,
@@ -1905,6 +1974,10 @@ impl Signals {
                 if let Some(g) = prior {
                     g.ordered = sent.then_some((address, value));
                 }
+                // SAFETY: a plain query.
+                if super::recorder::full_pt::enabled() && timeline.last.load(Relaxed) < value && unsafe { fence.GetCompletedValue() } < value {
+                    lock(&self.ahead).push((address, value, fence.clone()));
+                }
             }
             if (self.optimize || self.opt2) && followed {
                 known = Some((timeline, true));
@@ -1925,6 +1998,15 @@ impl Signals {
             }
         }
         needed
+    }
+
+    /// Whether all that any queue waits for is said already, or on a queue: then every queue comes to the end of what it was given.
+    fn all_promised(&self) -> bool {
+        let all = lock(&self.all);
+        let mut ahead = lock(&self.ahead);
+        // SAFETY: a plain query.
+        ahead.retain(|(address, value, fence)| all.get(address).is_some_and(|s| s.timeline.last.load(Relaxed) < *value) && unsafe { fence.GetCompletedValue() } < *value);
+        ahead.is_empty()
     }
 
     fn told(&self, address: u64, value: u64) {

@@ -2072,6 +2072,8 @@
         "setting.traced_glass.label": "Camda path tracing",
         "setting.lively_reflections.about": "What rays see moves and shines as on the street: lamps are lit, wheels turn, people move in every frame, and houses one can enter and cranes are right. In ray-traced reflections and path tracing. More work for processor and card.",
         "setting.lively_reflections.label": "Livelier reflections",
+        "setting.full_paths.about": "Güneş, gök, lamba ve tabela ışığı, gölgeler, yansımalar, cam ve su her pikselden giden yollarla. DLAA değil, Ray Reconstruction ile DLSS gerekir; diğer path tracing ve Max Ray Tracing'in yerini alır. Çok ağır. Açma kapama sonraki başlatmada geçerli.",
+        "setting.full_paths.label": "Tam yol izleme",
         "setting.traced_lamps.about": "Tam path tracing ile her piksel, gölge veren her lambaya, boyutuna göre bir noktasına ışın gönderir: yumuşak, temas yerlerinde keskin gölgeler. Ray Reconstruction ve Düşük üstünde ışın izlemeli yerel gölgeler gerekir.",
         "setting.traced_lamps.label": "Lambalarda path tracing",
         "setting.traced_light.about": "usual: oyunun kayıtlı ışığı. real: gerçek yüzeyler ve lambalar. max: önceki kareler de yardım eder, 0,5 GB'a kadar fazla bellek.",

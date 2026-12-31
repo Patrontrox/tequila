@@ -76,7 +76,7 @@ fn decided() -> (bool, Option<String>) {
 
 /// Whether this start is to have it.
 pub(super) fn wanted() -> bool {
-    decided().0
+    decided().0 && !super::recorder::full_pt::enabled()
 }
 
 /// How rough a surface may be and still have its raw rays (1.0: all surfaces).
@@ -195,6 +195,11 @@ pub(super) unsafe fn install(base: usize, pack: &Pack, device: &ID3D12Device) ->
     if !on {
         return Ok(());
     }
+    // (The title's last pass over its reflections is where the paths' take their place, and this would leave that pass out.)
+    if super::recorder::full_pt::enabled() {
+        tracing::info!("Max Ray Tracing: not with full path tracing, which has reflections of its own");
+        return Ok(());
+    }
     for name in ["LARP_RR_RAW_KEEP", "LARP_RR_RAW_GUIDES", "LARP_RR_RAW_SPECMV"] {
         if of(name).is_some_and(|v| !v.trim().is_empty()) {
             tracing::warn!("Max Ray Tracing: {name} does nothing here");
@@ -281,7 +286,7 @@ pub(crate) fn status() -> &'static str {
     } else if REFUSED.load(Relaxed) || BACKOFF.permanent() {
         "Not active: turn on DLSS and Ray Reconstruction, then restart the game. The log says what was missing."
     } else if !armed() {
-        if wanted() { "Counts from the next start of the game." } else { "Off." }
+        if super::recorder::full_pt::enabled() { "Off while full path tracing is on: it has reflections of its own." } else if wanted() { "Counts from the next start of the game." } else { "Off." }
     } else if rr::enabled() && !rr::no_room_active() && (backing_off() || rr::backing_off()) {
         "Paused temporarily after missing frames; retrying automatically."
     } else {

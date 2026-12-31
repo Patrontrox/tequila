@@ -145,6 +145,8 @@ pub(crate) struct Open {
     pub(crate) leads: Option<Box<super::layouts::Split>>,
     /// It reads or changes structures for rays: builds beside the graphics queue have to be through.
     pub(crate) traces: bool,
+    /// Passes of the full path tracer are in it, or what reads their buffer: they keep their order over all queues.
+    pub(crate) paths: bool,
     /// What it reads and writes, while somebody asks ([`super::overlap`]).
     pub(crate) touch: Option<Box<Touch>>,
     /// What the card needs until it is through with the list, and nobody after that.
@@ -1348,6 +1350,8 @@ fn peek<T: Copy>(place: usize) -> T {
 #[path = "transfer.rs"]
 mod transfer;
 use transfer::{Asking, Queries, Uploads};
+#[path = "full_pt.rs"]
+pub(crate) mod full_pt;
 #[path = "structures.rs"]
 mod structures;
 pub(super) use structures::ScratchSweep;
@@ -1816,7 +1820,8 @@ impl Recorder {
         // (Without the clock the kind stays the one it always was: nothing is worked out for it.)
         let kind = if clock::running().is_some() { clock::ours_kind(at) } else { clock::ASIDE };
         self.mark(kind, || clock::ours_name(at));
-        if let Some(open) = &self.open {
+        if let Some(open) = &mut self.open {
+            open.paths = says.is_none() && full_pt::enabled();
             trail::aside(open, Location::caller());
         }
         if let Some(touch) = self.touch() {
@@ -2542,6 +2547,17 @@ impl Recorder {
             }
             let Some(cmd) = commands(&self.open, list) else { return };
             self.tracker.emit_said(cmd);
+            if full_pt::enabled() {
+                if let Some(address) = indirect {
+                    self.pt_learns(pipe, &made.plan, address);
+                }
+                if let Some(own) = self.list() && self.pt_before(&own, pipe) {
+                    self.tracker.emit(&own);
+                    if !self.arguments(list, pipe, made, 0) {
+                        return;
+                    }
+                }
+            }
             let role = self.role();
             if role == Some(Role::Misses) && self.misses_nothing(pipe) {
                 // (A clear of ours, which the engine's waits do not speak of.)
@@ -2568,6 +2584,7 @@ impl Recorder {
             }
             let began = slow::begins();
             match indirect {
+                _ if full_pt::enabled() && self.pt_skips() => {}
                 _ if parts > 1 || cut.is_some() => {
                     for part in 0..parts {
                         self.first_group = part * PART | pairs;
@@ -2607,6 +2624,10 @@ impl Recorder {
             self.worked = true;
             self.tracker.shaders(false, false, false, indirect.is_some(), &made.plan);
             self.tally.dispatches += 1;
+            // (In front of what may end the list to copy something: it records into this one.)
+            if full_pt::enabled() && let Some(own) = self.list() {
+                self.pt_after(&own, pipe);
+            }
             if rr::on() {
                 self.tell_of_rays(pipe);
             }
@@ -4336,7 +4357,10 @@ impl Recorder {
                 }
             }
             for v in &stage.structures {
-                let at = slots.table_at(v.slot).map_or(0, |i| self.structure_of(n, i, v.entry));
+                let mut at = slots.table_at(v.slot).map_or(0, |i| self.structure_of(n, i, v.entry));
+                if n == 1 && full_pt::enabled() {
+                    at = self.pt_scene(v.entry, at);
+                }
                 self.set(list, n, v.param, Kind::Shader, at);
                 if let Some(param) = v.places {
                     let places = r.rays.beside(at).map_or(nothing, |place| r.rays.pool() + place);

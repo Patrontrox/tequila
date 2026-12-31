@@ -44,7 +44,7 @@ impl Mode {
 fn mode() -> Mode {
     static MODE: OnceLock<Mode> = OnceLock::new();
     *MODE.get_or_init(|| {
-        let mode = Mode::of(std::env::var("LARP_RAW_SHADOWS").ok().as_deref());
+        let mode = if super::recorder::full_pt::enabled() { Mode::Off } else { Mode::of(std::env::var("LARP_RAW_SHADOWS").ok().as_deref()) };
         let what = match mode {
             Mode::Off => return mode,
             Mode::Sun => "the sun's raw while Ray Reconstruction makes the pictures, the lamps' as before (LARP_RAW_SHADOWS=sun)",

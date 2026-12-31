@@ -2074,6 +2074,8 @@
         "setting.traced_glass.label": "玻璃中的路徑追蹤",
         "setting.lively_reflections.about": "What rays see moves and shines as on the street: lamps are lit, wheels turn, people move in every frame, and houses one can enter and cranes are right. In ray-traced reflections and path tracing. More work for processor and card.",
         "setting.lively_reflections.label": "Livelier reflections",
+        "setting.full_paths.about": "太陽、天空、燈和招牌的光、陰影、反射、玻璃和水都由每個像素發出的路徑計算。需要帶光線重建的 DLSS（非 DLAA）；取代另一種路徑追蹤和 Max Ray Tracing。負擔很重。開關在下次啟動時生效。",
+        "setting.full_paths.label": "全路徑追蹤",
         "setting.traced_lamps.about": "完整路徑追蹤下，每個像素向每盞投射陰影的燈發出一條光線，落點按燈的大小選取：陰影柔和，物體接觸處清晰。需要光線重建，並且局部光線追蹤陰影高於「低」。",
         "setting.traced_lamps.label": "燈光的路徑追蹤",
         "setting.traced_light.about": "usual：使用遊戲儲存的光照。real：讀取真實表面和燈光。max：還利用先前的影格，最多多佔 0.5 GB 顯示記憶體。",

@@ -2071,6 +2071,8 @@
         "setting.traced_glass.label": "Path tracing w szkle",
         "setting.lively_reflections.about": "What rays see moves and shines as on the street: lamps are lit, wheels turn, people move in every frame, and houses one can enter and cranes are right. In ray-traced reflections and path tracing. More work for processor and card.",
         "setting.lively_reflections.label": "Livelier reflections",
+        "setting.full_paths.about": "Światło słońca, nieba, lamp i szyldów, cienie, odbicia, szkło i woda ze ścieżek z każdego piksela. Wymaga DLSS z Ray Reconstruction, nie DLAA; zastępuje drugi path tracing i Max Ray Tracing. Bardzo wymagające. Włączenie działa od następnego startu.",
+        "setting.full_paths.label": "Pełny path tracing",
         "setting.traced_lamps.about": "Przy pełnym path tracingu każdy piksel wysyła promień do każdej lampy, która rzuca cień, w punkt zależny od jej wielkości: cienie miękkie, ostre na styku. Wymaga Ray Reconstruction i lokalnych cieni ray tracing powyżej Niskich.",
         "setting.traced_lamps.label": "Path tracing lamp",
         "setting.traced_light.about": "usual: światło zapisane przez grę. real: prawdziwe powierzchnie i lampy. max: pomagają też wcześniejsze klatki, do 0,5 GB więcej.",

@@ -2075,6 +2075,8 @@
         "setting.traced_glass.label": "玻璃中的路径追踪",
         "setting.lively_reflections.about": "What rays see moves and shines as on the street: lamps are lit, wheels turn, people move in every frame, and houses one can enter and cranes are right. In ray-traced reflections and path tracing. More work for processor and card.",
         "setting.lively_reflections.label": "Livelier reflections",
+        "setting.full_paths.about": "太阳、天空、灯和招牌的光、阴影、反射、玻璃和水都由每个像素发出的路径计算。需要带光线重建的 DLSS（非 DLAA）；取代另一种路径追踪和 Max Ray Tracing。负担很重。开关在下次启动时生效。",
+        "setting.full_paths.label": "全路径追踪",
         "setting.traced_lamps.about": "完整路径追踪下，每个像素向每盏投射阴影的灯发出一条光线，落点按灯的大小选取：阴影柔和，物体接触处清晰。需要光线重建，并且局部光线追踪阴影高于“低”。",
         "setting.traced_lamps.label": "灯光的路径追踪",
         "setting.traced_light.about": "usual：使用游戏存储的光照。real：读取真实表面和灯光。max：还利用之前的帧，最多多占 0.5 GB 显存。",

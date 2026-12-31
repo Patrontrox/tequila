@@ -1334,6 +1334,11 @@ impl Views {
         u32::from(self.shift_of[slot as usize].load(Acquire)) & 3
     }
 
+    /// The card's address of the raw views' shifts, by slot.
+    pub(super) fn shifts_va(&self) -> u64 {
+        self.shifts.va
+    }
+
     /// The word that names the slot itself; `packed`: the program takes a raw view's shift from it.
     #[inline]
     pub(crate) fn slot_word(&self, slot: u32, packed: bool) -> u32 {

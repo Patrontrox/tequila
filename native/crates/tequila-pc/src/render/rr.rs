@@ -18,16 +18,18 @@ use std::time::Instant;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 
-use super::dlss::held;
+use super::dlss::{GONE, held};
 use super::dlss_inputs::{self, Masks};
 use super::engine::Pipe;
 use super::layouts::Bound;
-use super::passes::{Batch, Is, Pass, plain, texture, turn_batch};
-use super::recorder::{Lists, Recorder, Renderer};
+use super::passes::{Batch, Is, Pass, plain, texture, turn, turn_batch};
+use super::recorder::{Lists, Recorder, Renderer, full_pt};
 use super::records::Says;
 use super::textures::Tex;
 use crate::title::get;
 
+#[path = "rr_paths.rs"]
+pub(super) mod paths;
 #[path = "rr_reflections.rs"]
 mod reflections;
 pub(super) use reflections::{Water, water_of};
@@ -160,6 +162,7 @@ pub(super) fn paused() -> bool {
 
 /// The player wants it, or not any more.
 pub(crate) fn ask(on: bool) {
+    let on = on || full_pt::enabled();
     let changed = ASKED.swap(on, Relaxed) != on;
     if recover() {
         BACKOFF.reset(None);
@@ -187,7 +190,7 @@ pub(crate) fn ask_model(model: u32) {
 }
 
 pub(super) fn model() -> u32 {
-    MODEL.load(Relaxed)
+    full_pt::rr_model().unwrap_or_else(|| MODEL.load(Relaxed))
 }
 
 /// Whether the library has it for this card (`why`: what it says otherwise).
@@ -970,6 +973,8 @@ pub(super) struct Guides<'a> {
     /// The first four of [`FORMATS`].
     pub(super) surfaces: [&'a ID3D12Resource; 4],
     pub(super) mask: Option<&'a ID3D12Resource>,
+    /// How what the path tracer's mirrors show moves ([`paths`]).
+    pub(super) mirrors: Option<ID3D12Resource>,
 }
 
 impl Guides<'_> {
@@ -1255,7 +1260,7 @@ pub(super) fn guides_in<'a>(
     }
     let [a, b, c, d, mask] = guides;
     let mask = if masked { Some(mask) } else { unread.map(|t| &t.resource) };
-    Ok(Guides { surfaces: [a, b, c, d], mask })
+    Ok(Guides { surfaces: [a, b, c, d], mask, mirrors: None })
 }
 
 #[cfg(test)]
