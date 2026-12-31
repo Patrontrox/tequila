@@ -129,12 +129,20 @@ pub(super) fn kept(device: &ID3D12Device, queue: &ID3D12CommandQueue, folder: Op
     // The sampler check can already load a cached compute pipeline.
     let off = driver::configure_cache(device, windows_cache);
     let open = || {
-        let all = Compiled::open(folder, compiled::card(device)?)?;
+        let head = compiled::card(device)?;
+        let all = Compiled::open(folder, head).or_else(|why| {
+            let read = Compiled::open_to_read(folder, head).map_err(|_| why.clone())?;
+            tracing::warn!(why, "PC renderer: another program is at the compiled pipelines: the {} there are used, and new ones are not kept in this run", read.len());
+            Ok::<_, String>(read)
+        })?;
         Ok::<_, String>((sampler_places::hold(device, queue, folder)?, all))
     };
     let mut anew = false;
     let compiled = open().and_then(|(held, all)| {
         let Held::Rebuild(why) = held else { return Ok(all) };
+        if !all.keeps() {
+            return Err(format!("{why}; the compiled pipelines are read-only because another program holds them"));
+        }
         tracing::warn!(why, "PC renderer: the kept pipelines are compiled anew");
         anew = true;
         drop(all);
@@ -145,7 +153,10 @@ pub(super) fn kept(device: &ID3D12Device, queue: &ID3D12CommandQueue, folder: Op
         }
     });
     let compiled = compiled
-        .inspect(|_| tracing::info!(off, "PC renderer: compiled pipelines are kept in {}; the driver's own cache", folder.display()))
+        .inspect(|all| {
+            let are = if all.keeps() { "kept" } else { "read" };
+            tracing::info!(off, "PC renderer: compiled pipelines are {are} in {}; the driver's own cache", folder.display());
+        })
         .map_err(say)
         .ok();
     match Drawn::open(folder) {
