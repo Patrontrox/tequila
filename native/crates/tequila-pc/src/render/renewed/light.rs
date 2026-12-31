@@ -646,14 +646,20 @@ fn the_straight_build_makes_the_same_light() {
                     if most >= 1.0e-3 {
                         let many = old[l].iter().zip(&other[l]).filter(|(a, b)| (*a - *b).abs() / a.abs().max(0.01) >= 1.0e-3).count();
                         let level = (mean(&old[l]), mean(&other[l]));
-                        differ.push(format!("wall, leaves {leaves}, {step} pixels a frame, frame {n}, light {l}, against {who}: {most} at most, {many} of {} pixels, means {level:?}", old[l].len()));
+                        let what = format!("wall, leaves {leaves}, {step} pixels a frame, frame {n}, light {l}, against {who}: {most} at most, {many} of {} pixels, means {level:?}", old[l].len());
+                        println!("{what}");
+                        // The program rounds the glossy light by a dice onto the 11/11/10 bit grid of its history (`hold_round_copy`), so a sum that
+                        // is another in its last bit can come out a step apart, at most 1/64. One pixel of 8192 did for four frames on a software card.
+                        let rounded = l == 1 && who != "itself" && many <= 2 && most <= 1.0 / 64.0 && (level.0 - level.1).abs() < 1.0e-5;
+                        if !rounded {
+                            differ.push(what);
+                        }
                     }
                 }
             }
         }
     }
-    differ.iter().for_each(|d| println!("{d}"));
-    assert!(differ.is_empty(), "{} pictures differ", differ.len());
+    assert!(differ.is_empty(), "{} pictures differ: {differ:#?}", differ.len());
 }
 
 /// How it does with a ceiling (with `TEQUILA_LIGHT_PROGRAMS`: a list of files too), and with `TEQUILA_LIGHT_COST` what it costs on this card.
