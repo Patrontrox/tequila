@@ -142,6 +142,9 @@ pub struct Made {
     raisable: AtomicBool,
     /// Whether [`Self::failed`] has been said.
     reported: AtomicBool,
+    /// How often the driver refused it so far, and when it may be asked again, by [`clock`] ([`AGAIN`]).
+    tries: AtomicU8,
+    again: AtomicU64,
 }
 
 /// What the driver is at for longer than this no draw waits for any more: every frame would, for as long as draws wait.
@@ -151,6 +154,32 @@ const STUCK: Duration = Duration::from_secs(30);
 fn clock() -> u64 {
     static BEGAN: OnceLock<Instant> = OnceLock::new();
     BEGAN.get_or_init(Instant::now).elapsed().as_millis() as u64 + 3_600_000
+}
+
+/// So long after a refusal that may pass (the PC was out of memory for a moment, say) the driver is asked again, the second time after the second of
+/// these, and so on. After the last the pipeline has failed for good. What it draws is missing meanwhile: a skin is black.
+/// No draw waits for one that was refused, neither between two tries nor while it is made again: each would, in every frame.
+/// (From clancy-larp, `d89b16b` by ka1qux; that nobody waits, and [`AT_WORK_ON_IT`], from Mandy, `06dc986df` by underlight3d; GPL-3.0-or-later.)
+const AGAIN: [Duration; 5] = [Duration::from_millis(250), Duration::from_secs(1), Duration::from_secs(4), Duration::from_secs(15), Duration::from_secs(60)];
+
+/// What the driver refuses after more than this is not asked for again: a compiler at work for so long may have been what took the PC's memory.
+const AT_WORK_ON_IT: Duration = Duration::from_secs(10);
+/// So many refusals the log has one by one, and then each at which their number has doubled. (A PC out of memory has hundreds refused at once.)
+const TOLD_REFUSED: u64 = 40;
+
+fn tells(refusal: u64) -> bool {
+    refusal <= TOLD_REFUSED || refusal.is_power_of_two()
+}
+
+/// `LARP_PC_PIPELINE_RETRY=0`: a pipeline the driver refused once is not asked for again.
+fn asks_again() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_PC_PIPELINE_RETRY").as_deref() != Ok("0"))
+}
+
+/// Whether the driver may take what it refused with these words after so long another time. (What is wrong with the description, E_INVALIDARG, stays wrong.)
+fn may_pass(why: &str, took: Duration) -> bool {
+    why.contains("the card refuses it") && !why.contains("0x80070057") && took <= AT_WORK_ON_IT
 }
 
 /// A pipeline state, and whether some list had it set before ([`Made::set`]).
@@ -495,12 +524,31 @@ impl Made {
                     #[cfg(test)]
                     released: None,
                 };
+                // (First: whoever finds the state finds it put off no more.)
+                self.tries.store(0, Ordering::Release);
                 self.state.store(Box::into_raw(Box::new(state)), Ordering::SeqCst);
             }
             Err(why) => drop(self.failed.set(why)),
         }
         *done = true;
         self.told.notify_all();
+    }
+
+    /// The driver refused it, and it is asked for again when its time comes. Nobody waits for that.
+    pub(super) fn is_put_off(&self) -> bool {
+        self.tries.load(Ordering::Acquire) > 0
+    }
+
+    /// For whoever began to make it: the driver refused it, and is asked again later. False: it was asked often enough.
+    fn put_off(&self) -> bool {
+        let mut done = lock(&self.done);
+        let Some(after) = AGAIN.get(usize::from(self.tries.fetch_add(1, Ordering::AcqRel))) else { return false };
+        self.since.store(0, Ordering::Release);
+        self.again.store(clock() + after.as_millis() as u64, Ordering::Release);
+        self.asked.store(NOT_ASKED, Ordering::Release);
+        *done = true;
+        self.told.notify_all();
+        true
     }
 
     /// For one thread alone: whether it is to make it now. (It stands in two queues when it was asked for ahead of its time first.)
@@ -583,6 +631,8 @@ impl Made {
             since: AtomicU64::new(0),
             raisable: AtomicBool::new(false),
             reported: AtomicBool::new(false),
+            tries: AtomicU8::new(0),
+            again: AtomicU64::new(0),
         }
     }
 }
@@ -1399,6 +1449,9 @@ impl Shared {
         let before = {
             // (Its state is being taken away now, perhaps: that is over, or not begun, with this.)
             let _whole = lock(&made.done);
+            if made.again.load(Ordering::Acquire) > clock() {
+                return;
+            }
             made.asked.fetch_max(urgency, Ordering::AcqRel)
         };
         if before < urgency {
@@ -1710,7 +1763,14 @@ impl Shared {
         // What was compiled here, to be kept once no draw waits for it any more.
         let mut new = None;
         // (A panic, whatever it were, must not leave a draw waiting for ever.)
-        let make = || recipe.make(self, &mut hit, &mut new);
+        let tries = made.tries.load(Ordering::Acquire);
+        let make = || {
+            #[cfg(test)]
+            if tests::refused(&recipe.programs, tries) {
+                return Err(format!("{}: the card refuses it: a test's", recipe.programs));
+            }
+            recipe.make(self, &mut hit, &mut new)
+        };
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(make)).unwrap_or_else(|_| Err("its making panicked".to_owned()));
         let micros = began.elapsed().as_micros() as u64;
         if !ahead && began.elapsed() >= LONG && self.long.fetch_add(1, Ordering::AcqRel) < TOLD {
@@ -1743,6 +1803,27 @@ impl Shared {
         let there = result.is_ok();
         if there { &self.made } else { &self.failed }.fetch_add(1, Ordering::AcqRel);
         self.making.fetch_sub(1, Ordering::AcqRel);
+        // SAFETY: a plain query. (A device that is gone refuses everything.)
+        if let Err(why) = &result
+            && may_pass(why, began.elapsed())
+            && asks_again()
+            && unsafe { self.device.GetDeviceRemovedReason() }.is_ok()
+            && made.put_off()
+        {
+            static ALL: AtomicU64 = AtomicU64::new(0);
+            let all = ALL.fetch_add(1, Ordering::AcqRel) + 1;
+            if tells(all) {
+                tracing::warn!("PC renderer: {why}; it is asked for again (refused {} times; number {all} of such refusals)", tries + 1);
+            }
+            return;
+        }
+        if there && tries > 0 {
+            static ALL: AtomicU64 = AtomicU64::new(0);
+            let all = ALL.fetch_add(1, Ordering::AcqRel) + 1;
+            if tells(all) {
+                tracing::info!("PC renderer: {}: there after {tries} refusals (number {all} of those that came)", recipe.programs);
+            }
+        }
         made.finish(result);
         if there {
             lock(&self.there).push(made.clone());
@@ -3529,6 +3610,57 @@ pub(crate) mod tests {
             assert!(remaining.is_empty());
         }
         assert_eq!(complaints(&device), Vec::<String>::new());
+    }
+
+    /// Pipelines with this program are refused so many times first.
+    static REFUSED: Mutex<Option<(u64, u8)>> = Mutex::new(None);
+
+    pub(super) fn refused(programs: &Programs, tries: u8) -> bool {
+        lock(&REFUSED).is_some_and(|(hash, times)| tries < times && programs.first.hash == hash)
+    }
+
+    #[test]
+    fn what_the_driver_refuses_for_a_moment_is_there_soon_after() {
+        // (A program of its own: other tests run beside this one.)
+        const V_MOMENT: u64 = 0x77;
+        let at_once = Duration::from_millis(5);
+        assert!(may_pass("x: the card refuses it: Not enough memory (0x8007000E)", at_once) && !may_pass("x: the card refuses it: wrong (0x80070057)", at_once));
+        assert!(!may_pass("x: this card goes without it", at_once));
+        assert!(!may_pass("x: the card refuses it: Not enough memory (0x8007000E)", AT_WORK_ON_IT + at_once), "a compiler that finds no end");
+        assert_eq!((TOLD_REFUSED + 1..=100_000).filter(|n| tells(*n)).count(), 11);
+        let (Some(device), Some(code)) = (device(), compiled("vs_6_0", TRIANGLE)) else { return };
+        let words = Data { words: vec![[1, 1, 0, 3]], ..Data::of(VERTEX) }.written();
+        let pack = Arc::new(pack("moment", &[(V_MOMENT, 1, 0, words, code)]));
+        let of = described(V_MOMENT, None, depth_alone());
+        for (times, comes) in [(2, true), (u8::MAX, false)] {
+            *lock(&REFUSED) = Some((V_MOMENT, times));
+            let pipelines = Pipelines::new(&device, pack.clone(), 1).unwrap();
+            let began = Instant::now();
+            let made = pipelines.get(&of, false);
+            // A draw goes on without it at once, and asks for it again and again.
+            assert!(made.wait(Duration::from_secs(20)).is_none() && made.failed().is_none() && made.is_put_off() && began.elapsed() < Duration::from_secs(10));
+            // Not while it is made again either.
+            made.asked.store(BEGUN, Ordering::Release);
+            assert!(!made.comes(Duration::from_secs(60)) && began.elapsed() < Duration::from_secs(10));
+            made.asked.store(NOT_ASKED, Ordering::Release);
+            if !comes {
+                // (Without the long waits: each time its time has come.)
+                while made.failed().is_none() && began.elapsed() < Duration::from_secs(20) {
+                    made.again.store(0, Ordering::Release);
+                    let _ = pipelines.get(&of, false);
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                assert!(made.failed().is_some_and(|why| why.contains("a test's")) && usize::from(made.tries.load(Ordering::Acquire)) == AGAIN.len() + 1);
+                continue;
+            }
+            while made.state().is_none() && began.elapsed() < Duration::from_secs(20) {
+                let _ = pipelines.get(&of, false);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(made.state().is_some() && made.failed().is_none() && began.elapsed() >= AGAIN[0] + AGAIN[1]);
+            assert_eq!((made.is_put_off(), pipelines.stats().waiting), (false, 0), "one that goes later is waited for as any other");
+        }
+        *lock(&REFUSED) = None;
     }
 
     #[test]

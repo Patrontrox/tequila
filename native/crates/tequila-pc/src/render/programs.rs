@@ -695,6 +695,11 @@ impl Programs {
         }
         // (It may only have been asked for ahead of its time, or its state went because nobody wanted it for long: now it is wanted.)
         self.pipelines.request_again(made, &p.of, quad);
+        // (The driver refused it for now, and is asked again later: nobody waits for that.)
+        if made.is_put_off() {
+            self.counts.late.fetch_add(1, Relaxed);
+            return None;
+        }
         self.stands(p, made, frame, world_drawn).then_some(made)
     }
 
