@@ -583,7 +583,7 @@ mod tests {
     }
 
     #[test]
-    fn automatic_selection_prefers_discrete_cards_then_more_vram() {
+    fn automatic_selection_prefers_discrete_cards_and_keeps_windows_order() {
         const GIB: usize = 1 << 30;
         let rtx = adapter("NVIDIA GeForce RTX 3080", 0x10de, 10 * GIB, 16 * GIB, 1);
         let b580 = adapter("Intel(R) Arc(TM) B580 Graphics", 0x8086, 12 * GIB, 32 * GIB, 2);
@@ -593,7 +593,7 @@ mod tests {
             let igpu = adapter("Intel(R) Arc(TM) Graphics", 0x8086, gib * GIB, 8 * GIB, 5);
             assert_eq!(order(&[igpu, rtx], None, None).unwrap(), [1, 0]);
             assert_eq!(order(&[igpu, b580], None, None).unwrap(), [1, 0]);
-            assert_eq!(order(&[igpu, rx, rtx, b580, a380], None, None).unwrap(), [3, 2, 1, 4, 0]);
+            assert_eq!(order(&[igpu, rx, rtx, b580, a380], None, None).unwrap(), [1, 2, 3, 4, 0]);
         }
         // A large UMA reservation can exceed a discrete card's own memory.
         for (vendor, name) in [
@@ -617,7 +617,7 @@ mod tests {
             adapter("RTX 3080", 0x10de, 10 << 30, 0, 3),
         ];
         let which = cvv::probe::options("adapter = #1", None, Some("#2")).adapter;
-        assert_eq!(order(&cards, None, None).unwrap(), [2, 0, 1]);
+        assert_eq!(order(&cards, None, None).unwrap(), [0, 2, 1]);
         assert_eq!(order(&cards, which, None).unwrap(), [1, 0, 2]);
         assert_eq!(order(&cards, which, Some(1)).unwrap(), [0]);
         assert_eq!(order(&cards, None, Some(2)).unwrap(), [1]);
