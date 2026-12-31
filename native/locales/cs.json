@@ -2065,6 +2065,8 @@
         "setting.traced_glow.label": "Světlo reklam v path tracingu",
         "setting.traced_light.about": "usual: světlo uložené hrou. real: skutečné povrchy a lampy. max: pomáhají i dřívější snímky, až o 0,5 GB víc.",
         "setting.traced_light.label": "Světlo v Path Tracing Full",
+        "setting.traced_water.about": "S path tracingem v odrazech dostane stejně světlo i to, co zrcadlí moře, bazény a kanály. Vypnuto: voda má odrazy ze hry.",
+        "setting.traced_water.label": "Path tracing ve vodě",
         "setting.traced_mirrors.about": "Odrazy dostanou světlo slunce a všech lamp okolo. Snižuje FPS. Jen s Path Tracing Full a Max Ray Tracing.",
         "setting.traced_mirrors.label": "Path tracing v odrazech",
         "setting.traced_view.about": "split: vlevo světlo hry, vpravo path tracing. sweep: čára se pohybuje. Ukáže rozdíl v jednom obraze.",

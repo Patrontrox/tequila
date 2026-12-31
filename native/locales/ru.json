@@ -2068,6 +2068,8 @@
         "setting.traced_glow.label": "Свет вывесок в трассировке пути",
         "setting.traced_light.about": "usual: сохранённый свет игры. real: настоящие поверхности и лампы. max: помогают и прошлые кадры, до 0,5 ГБ больше памяти.",
         "setting.traced_light.label": "Свет в Path Tracing Full",
+        "setting.traced_water.about": "С трассировкой пути в отражениях так же освещается то, что отражают море, бассейны и каналы. Выкл.: у воды остаются отражения игры.",
+        "setting.traced_water.label": "Трассировка пути в воде",
         "setting.traced_mirrors.about": "Отражённое освещают солнце и все лампы вокруг. Снижает FPS. Только с Path Tracing Full и Max Ray Tracing.",
         "setting.traced_mirrors.label": "Трассировка пути в отражениях",
         "setting.traced_view.about": "split: слева собственный свет игры, справа трассировка пути. sweep: граница движется. Показывает разницу в одном кадре.",

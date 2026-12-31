@@ -50,7 +50,7 @@ jobs:
           cargo test --locked -p tequila-pc --lib --target x86_64-pc-windows-msvc -- --nocapture --test-threads=1 render::pt::gpu 2>&1 | Tee-Object traced.txt
           $code = $LASTEXITCODE
           $text = Get-Content traced.txt -Raw
-          foreach ($line in "each frame anew", "reflections, sun: mean", "glow, a sign: mean", "further, between two walls") {
+          foreach ($line in "each frame anew", "reflections, sun: mean", "glow, a sign: mean", "further, between two walls", "reflections, water: mean") {
             if (-not $text.Contains($line)) { Write-Error "nothing was traced: '$line' is not there"; exit 1 }
           }
           exit $code

@@ -2069,6 +2069,8 @@
         "setting.traced_glow.label": "路径追踪中的招牌光",
         "setting.traced_light.about": "usual：使用游戏存储的光照。real：读取真实表面和灯光。max：还利用之前的帧，最多多占 0.5 GB 显存。",
         "setting.traced_light.label": "路径追踪 Full 的光照",
+        "setting.traced_water.about": "开启反射中的路径追踪时，海面、泳池和运河所反射的景物也以同样方式受光。关闭：水面保留游戏自己的反射。",
+        "setting.traced_water.label": "水面中的路径追踪",
         "setting.traced_mirrors.about": "反射中的物体由太阳和周围所有灯光照亮。会降低帧率。仅限路径追踪 Full 与 Max Ray Tracing。",
         "setting.traced_mirrors.label": "反射中的路径追踪",
         "setting.traced_view.about": "split：左侧为游戏自身光照，右侧为路径追踪。sweep：分界线会移动。用于在同一画面中查看差别。",

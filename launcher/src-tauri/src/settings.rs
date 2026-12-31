@@ -400,7 +400,7 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 
 /// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
 /// runs, so those that can change in play do.
-fn native_tests() -> [FileSetting; 18] {
+fn native_tests() -> [FileSetting; 19] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -489,6 +489,13 @@ fn native_tests() -> [FileSetting; 18] {
             "On: what is mirrored gets its light from the sun and every lamp around it, by rays of ours, where the screen does not show it. Costs frame rate. Only with Path Tracing on Full, Max Ray Tracing and Ray Reconstruction. Changes at once, also while you play.",
             SWITCH,
             "off",
+        ),
+        native(
+            "traced_water",
+            "Path tracing in water",
+            "With Path tracing in reflections on: what the sea, pools and canals mirror gets its light from the sun and every lamp around it as well. Off: water keeps the game's own reflections. Changes at once, also while you play.",
+            SWITCH,
+            "on",
         ),
         native(
             "mirror_screen",

@@ -115,7 +115,8 @@ pub(super) fn take(w: &Wanted, frame: u64) -> Snapshots {
     if pending.scene.take() == Some(picture) {
         result.scene = held(&SCENE).acquire(|s| *s == w.render);
     }
-    if let Some(pre) = pending.water.take().filter(|p| p.picture == picture && p.ready) {
+    // (With raw rays it was kept for path tracing alone: what Ray Reconstruction is told stays as it was.)
+    if let Some(pre) = pending.water.take().filter(|p| p.picture == picture && p.ready && !super::super::raw::goes()) {
         result.turn = pre.turn;
         result.surface = held(&SURFACES_KEPT).acquire(|s| *s == w.render);
         if pre.resolved.is_some() {
@@ -123,6 +124,26 @@ pub(super) fn take(w: &Wanted, frame: u64) -> Snapshots {
         }
     }
     result
+}
+
+/// The water of this frame's picture: its surface and its depth, as the prepass left them, and which of four turns that was.
+pub(in crate::render) struct Water {
+    kept: Arc<Pair>,
+    pub(in crate::render) turn: u32,
+}
+
+impl Water {
+    pub(in crate::render) fn surface(&self) -> Seen<'_> {
+        (&self.kept[0], SURFACE)
+    }
+    pub(in crate::render) fn depth(&self) -> Seen<'_> {
+        (&self.kept[1], DXGI_FORMAT_R32_FLOAT)
+    }
+}
+
+pub(in crate::render) fn water_of(frame: u64, render: [u32; 2]) -> Option<Water> {
+    let turn = held(&PENDING).water.as_ref().filter(|p| p.ready && p.picture.frame == frame && p.picture.render == render)?.turn;
+    Some(Water { kept: held(&SURFACES_KEPT).acquire(|s| *s == render)?, turn })
 }
 
 fn pair(device: &ID3D12Device, pool: &'static Mutex<Pool>, render: [u32; 2], surface: bool) -> Option<Arc<Pair>> {
@@ -264,8 +285,9 @@ impl Recorder {
 
     pub(super) unsafe fn capture_reflections(&mut self, pipe: Pipe, hash: u64) -> bool {
         let scene = hash == super::super::rr_hit::RESOLVE;
-        if pipe != Pipe::Compute || !super::super::dlss::has_dlss() || !super::super::rr::on() || super::super::raw::goes()
-            || (!scene && !water()) || (!PREPASS.contains(&hash) && !rays()) {
+        if pipe != Pipe::Compute || !super::super::dlss::has_dlss() || !super::super::rr::on()
+            || !(if super::super::raw::goes() { PREPASS.contains(&hash) && super::super::pt::water_enabled() }
+                else { (scene || water()) && (PREPASS.contains(&hash) || rays()) }) {
             return false;
         }
         let r = self.shared();

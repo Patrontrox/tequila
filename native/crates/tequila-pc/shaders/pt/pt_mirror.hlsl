@@ -13,9 +13,14 @@
 #define RAYS_SLOT     pt_probe_mode
 #define DISTANCE_SLOT pt_scene_pad0
 #define MIRROR_FLAGS  pt_scene_pad1
+// For water: the depth of what the picture shows, as in_depth is then that of the water.
+#define SHOWN_SLOT    pt_scene_pad2
 
 static const uint  KEEPS_SEEN = 1u;
 static const uint  HALF_RAYS  = 2u;
+// The surfaces are those of water, kept by the pass for Ray Reconstruction (shaders/guides.hlsl): how rough in six bits, and above them whose they are.
+static const uint  WATER      = 4u;
+static const uint  WATER_TURN_SHIFT = 8u;
 static const uint  EXPOSURE_SHADED_FROM_SAMPLE = 0u;
 static const uint  EXPOSURE_SHOWN_FROM_SHADED  = 4u;
 static const uint  STAT_MIRROR_GLOWS = STAT_REAL_NO_EXPOSURE;
@@ -81,6 +86,10 @@ bool OnScreen(Surface hit) {
     int2 at = int2(floor(float2(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y) * float2(size) + jitter));
     if (any(at < 0) || any(at >= int2(size))) return false;
     float depth = DepthAt(at);
+    [branch] if (SHOWN_SLOT != 0u) {
+        Texture2D<float> shown = ResourceDescriptorHeap[SHOWN_SLOT];
+        depth = abs(shown.Load(int3(at, 0)));
+    }
     return !IsSky(depth) && abs(LinearZ(depth) - z) < 0.05 + 0.02 * z;
 }
 
@@ -105,9 +114,15 @@ void main(uint3 id : SV_DispatchThreadID) {
         uint word = rays[(MIRROR_FLAGS & HALF_RAYS) != 0u ? px >> 1u : px];
         float4 surface = in_normal.Load(int3(px, 0));
         float depth = DepthAt(px);
+        bool there = true;
+        if ((MIRROR_FLAGS & WATER) != 0u) {
+            uint bits = uint(round(saturate(surface.w) * 255.0));
+            there = (bits >> 6u) == ((MIRROR_FLAGS >> WATER_TURN_SHIFT) & 3u) && (bits & 63u) != 0u && any(surface.xyz > 0.0) && depth <= 1.0;
+            surface.w = float(bits & 63u) / 63.0;
+        }
         bool scaled, cached;
         float shaded_from_sample = ReadExposureWord(EXPOSURE_SHADED_FROM_SAMPLE, scaled);
-        bool traced = word != 0xFFFFFFFFu && (word & 0x20000000u) == 0u;
+        bool traced = there && word != 0xFFFFFFFFu && (word & 0x20000000u) == 0u;
         float z = LinearZ(depth);
         float3 P = Position(px, z);
         float3 V = normalize(-P);

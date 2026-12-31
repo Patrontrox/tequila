@@ -139,7 +139,7 @@ fn the_card_takes_every_form() {
 #[test]
 fn rays_are_kept_for_a_few_pictures() {
     let Some(gpu) = Gpu::get() else { return };
-    let mut frames = Frames { pending: None, words: None, traces: Vec::new(), mirrored: None, left: Vec::new() };
+    let mut frames = Frames { pending: None, words: None, traces: Vec::new(), mirrored: [None, None], left: Vec::new() };
     let first = frames.place_trace(&gpu.device, [8, 8], 1, 10).unwrap();
     assert_eq!(frames.place_trace(&gpu.device, [8, 8], 1, 11).unwrap(), first);
     // Another size of the same picture takes its place.

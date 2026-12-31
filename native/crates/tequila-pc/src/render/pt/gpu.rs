@@ -812,6 +812,11 @@ fn record_half(
     Ok(())
 }
 
+/// Where the card has the scales of light.
+pub(super) fn exposure_va(r: &Renderer, exp: scene::LiveExposure) -> Option<u64> {
+    exposure(r, Some(exp)).map(|e| e.1)
+}
+
 fn exposure(r: &Renderer, exp: Option<scene::LiveExposure>) -> Option<(u32, u64)> {
     let e = exp?;
     let slot = r.views.of(crate::render::hooks::pt_slot(e.view_handle)?);
@@ -916,7 +921,7 @@ fn prepare(
     mut live: sun::Inputs,
     split: bool,
     real: bool,
-    mirror: Option<&Mirror<'_>>,
+    mirror: Option<(&Mirror<'_>, Seen<'_>)>,
 ) -> Result<Prepared, String> {
     use scene::{PT_SLOT_KIND_RAW_BUFFER as RAW, PT_SLOT_KIND_TEX2D as TEX, PT_SLOT_KIND_TYPED_UINT as UINT};
     let device = &r.device;
@@ -1107,7 +1112,7 @@ fn prepare(
                     flags |= further << scene::PT_SCENE_FURTHER_SHIFT;
                 }
                 // (What reflections take the scales of light from has them of the title's stored light too, if it is this very buffer.)
-                if ic && mirror.is_none_or(|m| exp.is_some_and(|e| e.1 == m.scales)) {
+                if ic && mirror.is_none_or(|(m, _)| exp.is_some_and(|e| e.1 == m.scales)) {
                     flags |= scene::PT_SCENE_FLAG_IC_BOUND;
                 } else if ic {
                     static OTHER: std::sync::Once = std::sync::Once::new();
@@ -1125,8 +1130,8 @@ fn prepare(
                 } else {
                     0
                 };
-                let mut said = [0; 3];
-                if let Some(m) = mirror {
+                let mut said = [0; 4];
+                if let Some((m, shown)) = mirror {
                     let [rays, distance] = [first + 19, first + 20];
                     write_srv(device, m.rays, DXGI_FORMAT_R32_UINT, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, v.place(rays));
                     if let Some(to) = m.distance {
@@ -1134,7 +1139,11 @@ fn prepare(
                         said[1] = distance;
                     }
                     said[0] = rays;
-                    said[2] = u32::from(m.keeps_seen) | u32::from(m.half) << 1;
+                    said[2] = m.flags();
+                    if m.water.is_some() {
+                        write_srv(device, shown.0, shown.1, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, v.place(first + 22));
+                        said[3] = first + 22;
+                    }
                 }
                 let cb = scene::PtSceneMetaCbv {
                     hit_record_count: u32::from(h.hit_record_count),
@@ -1143,7 +1152,7 @@ fn prepare(
                     near_radius: s.near_radius,
                     far_overlap_scale: 0.92195445,
                     probe_mode: if probe { super::hit_probe_mode() } else { said[0] },
-                    pad: [said[1], said[2], 0],
+                    pad: [said[1], said[2], said[3]],
                     scene_flags: flags,
                     ic_consts_slot: live.bounce[0],
                     ic_table_slot: live.bounce[1],
@@ -1157,7 +1166,7 @@ fn prepare(
                 bindless[0] = records.ok_or("PT hit records not resident")?;
                 let extra = extra.map(|m| (material, m));
                 bindless[1] = slot.tell_slots(device, &mut pool.reach, meta, |n| !v.there(n as u32, 0), extra)?;
-                bindless[3] = mirror.map_or(exp.map_or(constants, |e| e.1), |m| m.scales);
+                bindless[3] = mirror.map_or(exp.map_or(constants, |e| e.1), |(m, _)| m.scales);
                 slot.glow = (shader == 8).then(|| (first + 21, v.place(first + 21)));
                 let history = if mirror.is_some() { &mut pool.mirrors } else { &mut pool.history };
                 work = history[viewport].prepare(device, frame, cb, slot, mode, split)?;
@@ -1250,7 +1259,7 @@ pub(super) fn record(
     hit: Option<scene::PinnedHitScene>,
     exp: Option<scene::LiveExposure>,
     live: sun::Inputs,
-    mirror: Option<&Mirror<'_>>,
+    mirror: Option<(&Mirror<'_>, Seen<'_>)>,
 ) -> Result<(), Refusal> {
     if viewport >= 2 || !fits(out, frame.size) || reads.iter().any(|(t, _)| !fits(t, frame.size)) {
         return Err(Refusal::Layout);
@@ -1352,8 +1361,8 @@ pub(super) fn record(
         let opt = slot.opt;
         let more = |ahead: bool| {
             let turned = |t, to| if ahead { (t, Is::Home, to) } else { (t, to, Is::Home) };
-            let rays = mirror.map(|m| turned(m.rays, Is::Read));
-            let all: Vec<_> = rays.into_iter().chain(mirror.and_then(|m| m.distance).map(|d| turned(d, Is::Written))).collect();
+            let rays = mirror.map(|(m, _)| turned(m.rays, Is::Read));
+            let all: Vec<_> = rays.into_iter().chain(mirror.and_then(|(m, _)| m.distance).map(|d| turned(d, Is::Written))).collect();
             if !all.is_empty() {
                 turn_all(list, opt, &all);
             }

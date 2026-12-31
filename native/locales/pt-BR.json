@@ -2065,6 +2065,8 @@
         "setting.traced_glow.label": "Luz dos letreiros no path tracing",
         "setting.traced_light.about": "usual: luz guardada pelo jogo. real: superfícies e lâmpadas reais. max: quadros anteriores também ajudam, até 0,5 GB a mais.",
         "setting.traced_light.label": "Luz do Path Tracing Full",
+        "setting.traced_water.about": "Com path tracing nos reflexos, o que mar, piscinas e canais refletem recebe luz do mesmo modo. Desligado: a água mantém os reflexos do jogo.",
+        "setting.traced_water.label": "Path tracing na água",
         "setting.traced_mirrors.about": "O que é refletido recebe a luz do sol e de todas as lâmpadas ao redor. Reduz os FPS. Só com Path Tracing Full e Max Ray Tracing.",
         "setting.traced_mirrors.label": "Path tracing nos reflexos",
         "setting.traced_view.about": "split: à esquerda a luz do próprio jogo, à direita a do path tracing. sweep: a linha se move. Para ver o que muda na mesma imagem.",

@@ -2065,6 +2065,8 @@
         "setting.traced_glow.label": "Światło szyldów w path tracingu",
         "setting.traced_light.about": "usual: światło zapisane przez grę. real: prawdziwe powierzchnie i lampy. max: pomagają też wcześniejsze klatki, do 0,5 GB więcej.",
         "setting.traced_light.label": "Światło w Path Tracing Full",
+        "setting.traced_water.about": "Z path tracingiem w odbiciach także to, co odbija morze, baseny i kanały, dostaje tak światło. Wyłączone: woda ma odbicia z gry.",
+        "setting.traced_water.label": "Path tracing w wodzie",
         "setting.traced_mirrors.about": "Odbicia dostają światło słońca i wszystkich lamp wokół. Obniża FPS. Tylko z Path Tracing Full i Max Ray Tracing.",
         "setting.traced_mirrors.label": "Path tracing w odbiciach",
         "setting.traced_view.about": "split: po lewej światło gry, po prawej path tracing. sweep: linia się przesuwa. Pokazuje różnicę na jednym obrazie.",

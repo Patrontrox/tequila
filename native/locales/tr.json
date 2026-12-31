@@ -2066,6 +2066,8 @@
         "setting.traced_glow.label": "Path tracing'de tabela ışığı",
         "setting.traced_light.about": "usual: oyunun kayıtlı ışığı. real: gerçek yüzeyler ve lambalar. max: önceki kareler de yardım eder, 0,5 GB'a kadar fazla bellek.",
         "setting.traced_light.label": "Path Tracing Full ışığı",
+        "setting.traced_water.about": "Yansımalarda path tracing açıkken deniz, havuz ve kanalların yansıttığı da ışığını böyle alır. Kapalı: su oyunun yansımalarını korur.",
+        "setting.traced_water.label": "Suda path tracing",
         "setting.traced_mirrors.about": "Yansıyanlar ışığını güneşten ve çevredeki tüm lambalardan alır. FPS düşürür. Yalnızca Path Tracing Full ve Max Ray Tracing ile.",
         "setting.traced_mirrors.label": "Yansımalarda path tracing",
         "setting.traced_view.about": "split: solda oyunun kendi ışığı, sağda path tracing. sweep: çizgi hareket eder. Farkı tek görüntüde gösterir.",
