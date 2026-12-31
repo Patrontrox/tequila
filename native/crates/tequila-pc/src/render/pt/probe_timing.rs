@@ -4,8 +4,8 @@
 use super::reservoir::{allocate_buffer, buffer_desc};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use windows::Win32::Graphics::Direct3D12::*;
-static TOTAL: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
-static COUNT: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+static TOTAL: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+static COUNT: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 
 pub(super) struct Timestamp {
     heap: ID3D12QueryHeap,
@@ -73,7 +73,7 @@ impl Timestamp {
     }
 }
 pub fn report_exit() {
-    for site in 0..3 {
+    for site in 0..4 {
         let samples = COUNT[site].load(Relaxed);
         if samples != 0 {
             tracing::info!(

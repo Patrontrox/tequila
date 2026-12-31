@@ -2063,6 +2063,8 @@
         "setting.vertex_shapes.label": "Kształty jako programy wierzchołków",
         "setting.traced_light.about": "usual: światło zapisane przez grę. real: prawdziwe powierzchnie i lampy. max: pomagają też wcześniejsze klatki, do 0,5 GB więcej.",
         "setting.traced_light.label": "Światło w Path Tracing Full",
+        "setting.traced_mirrors.about": "Odbicia dostają światło słońca i wszystkich lamp wokół. Obniża FPS. Tylko z Path Tracing Full i Max Ray Tracing.",
+        "setting.traced_mirrors.label": "Path tracing w odbiciach",
         "setting.traced_view.about": "split: po lewej światło gry, po prawej path tracing. sweep: linia się przesuwa. Pokazuje różnicę na jednym obrazie.",
         "setting.traced_view.label": "Porównaj path tracing",
         "setting.rr_water.about": "Mówi Ray Reconstruction, gdzie jest powierzchnia wody: czystsze odbicia. Tylko z Ray Reconstruction.",

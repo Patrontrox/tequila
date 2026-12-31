@@ -198,7 +198,7 @@ impl Frame<'_> {
         let spp = match self.lane {
             Lane::Sun => params.sun_spp,
             Lane::Indirect => params.gi_spp,
-            Lane::Guide => 1,
+            Lane::Guide | Lane::Mirror => 1,
         };
         let flag = |on: bool, bit: u32| if on { bit } else { 0 };
         let flags = flag(lens.depth_inverted, DEPTH_INVERTED) | self.bound;

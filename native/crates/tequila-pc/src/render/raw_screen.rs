@@ -57,6 +57,11 @@ fn chosen() -> u8 {
     crate::settings::trials::said(Ours::MirrorScreen).unwrap_or_else(|| *SAID.get_or_init(|| from_word(std::env::var("LARP_MIRROR_SCREEN").ok().as_deref())))
 }
 
+/// Whether what the picture shows is to be mirrored as it is.
+pub(super) fn shows() -> bool {
+    used()
+}
+
 /// Whether anything of the picture is used in reflections, so that a steady one of it is worth making ([`super::raw_seen`]).
 pub(super) fn used() -> bool {
     TRUST.load(Relaxed) != 0 && chosen() != OFF

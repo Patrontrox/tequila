@@ -1735,7 +1735,7 @@ pipeline takes the one that is chosen now when it is set. What one of them left 
 ### The page Tests
 
 What is still being tried has settings of its own, in the launcher's tab Tests and on a page of F10: `steady_leaves`, `tick_pacing`, `texture_pacing`, `memory_guard` and
-`rr_water`, `traced_view` change at once; `leaf_shadows`, `facade_programs`, `engine_functions`, `less_ram`, `fine_hair` and `detailed_log` at the next start. The line in `settings.ini` has the first
+`rr_water`, `traced_view`, `traced_mirrors` change at once; `leaf_shadows`, `facade_programs`, `engine_functions`, `less_ram`, `fine_hair` and `detailed_log` at the next start. The line in `settings.ini` has the first
 word, then the variable there was before (`settings/trials.rs`), then what is usual. `settings/follow.rs` looks at the file twice a second: a line that somebody else changed,
 as the launcher does, counts as if it had been chosen in F10.
 
@@ -1990,16 +1990,39 @@ Asked for what the owner sees less of than in other games (Cyberpunk 2077's path
 | Light | Lite | Full, `traced_light = usual` | Full, `real` or `max` |
 | --- | --- | --- | --- |
 | Sun shadows | the title's | traced, 2 rays a pixel | the same |
-| Light that bounces | the title's, with contact shadows | the title's; within 8 m of a surface part of it comes from the title's stored light where the ray ends | one bounce off the real surface: the sun, the lamps and surfaces that shine; behind that the title's stored light |
+| Light that bounces | the title's, with contact shadows | the title's; within 8 m of a surface part of it comes from the title's stored light where the ray ends | one bounce off the real surface: the sun and the lamps; behind that the title's stored light. Not what glows by itself: which surfaces do is in no record we know |
 | How dark a corner can get | 60% of the title's light | 68% of it (`CONTACT_FLOOR`) | nothing holds it |
-| Reflections, glass | the title's, or Max Ray Tracing's | the same | the same |
+| Reflections | the title's, or Max Ray Tracing's | the same, or with `traced_mirrors` | the same, or with `traced_mirrors` |
+| Glass, water | the title's, or Max Ray Tracing's | the same | the same |
 
 So with `usual` a room that no light reaches keeps two thirds of the title's light, and a neon sign lights a face only as far as the title's stored light
 knows of it. That is the way it was made, not a fault; `real` is for the other look. It costs more, and nobody here has measured how much. Reflections in wet
-floors come from Max Ray Tracing and `mirror_screen`, whatever path tracing is on.
+floors come from Max Ray Tracing and `mirror_screen`, whatever path tracing is on, unless `traced_mirrors` is.
+
+### Its programs are made beside the game
+
+`render/pt/programs.rs`. The programs of path tracing used to be made by the thread that draws, in the middle of the picture that first wanted one, and all
+over again after path tracing was off for a moment. Now a thread of their own makes them as soon as the choice that needs them is made (mode, light,
+reservoirs, cache, reflections), and they stay. A picture that comes before its program keeps the title's pass, or the title's probes where only the traced
+bounce is missing; the log counts that as `Soon`, and says how long all of them took and which took longest. What this saves in the game was not measured.
+`LARP_PC_PT_AHEAD=0`: as before.
+
+### Path tracing in reflections
+
+`traced_mirrors` (page Tests, off) needs Full, Max Ray Tracing and Ray Reconstruction. Behind the title's rays, where it traced one, a ray of ours goes from
+the same surface (`pt_mirror.hlsl`, `render/pt/mirror.rs`), spread by how rough it is. What it meets is read as the bounce reads it and lit by the sun and the
+frame's lamps, each with a shadow ray, and by the title's stored light; a surface that mirrors itself has one ray more. The result takes the place of the
+title's sample, with how far the ray went, ahead of the passes that weigh it for Ray Reconstruction.
+
+The title's sample stays, to the bit, where ours has nothing better: the sky, what cannot be read, beyond 200 m, what the picture shows (with `mirror_screen`
+on), and where it is over four times as bright as ours and brighter than white in the picture. That last one is for signs: ours would show them dark. Water and
+glass are layers of their own and stay the title's. If the light of this very picture was not traced yet, or anything is missing, all of it stays, and the log
+says how often. It costs a copy of the samples in video memory (4 bytes a pixel) and up to seven rays a pixel.
+
+What is not known: how it looks, what it costs, and whether the title's scales of light mean the same here as in the bounce. Nobody has seen it in the game.
 
 `traced_view` (page Tests) shows both at once: `split` has the title's light left of the middle, `sweep` moves the line. The title makes its own light either way,
-so the camera, the time and the exposure are the same. Reflections are the same on both sides. (The same as `mode = split` in `pt_lite.ini`, which nobody knew of.)
+so the camera, the time and the exposure are the same. Reflections are the same on both sides without `traced_mirrors`; with it they take part. (The same as `mode = split` in `pt_lite.ini`, which nobody knew of.)
 
 The log says with each report what was recorded since the last one: passes for the sun, bounces by what lit them, guides for Ray Reconstruction, and why the
 title's own pass stayed where it did. It warns if Full is on and nothing was traced in 300 frames, or most bounces had no light. With `detailed_log` the
@@ -2012,6 +2035,9 @@ DLSS's features, the contexts of FSR and XeSS and Ray Reconstruction's surfaces 
 were left, asked each frame and when the engine ends or begins an upscaler. Two things did not (after Mandy, `c14a23fa0`): the texture of a picture that is to be
 sharpened went by the clock, five seconds later whatever the card still did, and stayed for good where the next upscaler needed none; and XeSS's contexts could
 go while its library still worked on the card by itself. The first asks the card now and is left with the upscaler, the second stays five seconds besides.
+
+Another generator of frames, or another number of pictures to a frame, has the same line (`frame generation changed`). What DLSS and Streamline keep to themselves
+is in the card's memory of that line, but nobody here can say when they give it back.
 
 Each change has a line in the log (`render/change.rs`): the card's memory and the PC's that it reads before, at most and after, when the last of the old one went
 back, and how long the frames took. It looks for 5 to 30 seconds and at nothing otherwise.

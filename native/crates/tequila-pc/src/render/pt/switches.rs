@@ -88,6 +88,13 @@ pub(crate) fn change_light(change: impl FnOnce()) {
     }
 }
 
+/// Whether what is mirrored is to have the light of rays of ours ([`mirror`]). They stand where Max Ray Tracing's are, and Full lights the picture.
+pub(crate) fn mirrors_enabled() -> bool {
+    frontdoor::runtime_mode() == config::ProfileMode::Full as u8
+        && crate::render::raw::armed()
+        && crate::settings::trials::on(larp_game::settings::Ours::TracedMirrors, || false)
+}
+
 /// Whether a pass needs the hit scene to trace a real diffuse bounce.
 pub fn real_bounce_enabled() -> bool {
     REAL_BOUNCE.is_on() || light() != 0 || gi_only_enabled()
@@ -100,7 +107,7 @@ pub fn uncapped_lights_asked() -> bool {
 /// Whether the frame's lights are collected without the title's caps.
 pub fn uncapped_lights_enabled() -> bool {
     frontdoor::owns_indirect()
-        && (UNCAPPED_LIGHTS.is_on() || light() != 0 || gi_only_enabled() || (REAL_BOUNCE.is_on() && reservoir::pt_reservoirs_enabled()))
+        && (UNCAPPED_LIGHTS.is_on() || light() != 0 || mirrors_enabled() || gi_only_enabled() || (REAL_BOUNCE.is_on() && reservoir::pt_reservoirs_enabled()))
 }
 
 pub(super) fn pt_sun_enabled() -> bool {
@@ -118,7 +125,7 @@ pub(super) fn pt_sun_plant_shadows_enabled() -> bool {
 }
 
 pub fn bindless_hit_scene_needed() -> bool {
-    frontdoor::owns_indirect() && (scene::hit_probe_enabled() || real_bounce_enabled())
+    frontdoor::owns_indirect() && (scene::hit_probe_enabled() || real_bounce_enabled() || mirrors_enabled())
 }
 
 /// Whether the title's hit records are pinned each frame.
@@ -126,7 +133,7 @@ pub fn hit_scene_needed() -> bool {
     bindless_hit_scene_needed() || pt_sun_enabled()
 }
 
-pub(super) fn changing<R>(change: impl FnOnce() -> R) -> R {
+pub(crate) fn changing<R>(change: impl FnOnce() -> R) -> R {
     let needed = || (bindless_hit_scene_needed(), uncapped_lights_enabled());
     let before = needed();
     let result = change();

@@ -1,4 +1,4 @@
-//! What a change of the upscaler costs, in the log: another upscaler, mode or size, and frame generation's copies of another size.
+//! What a change of the upscaler or of frame generation costs, in the log: another upscaler, mode or size, another generator or number of pictures.
 //!
 //! The engine ends the old one and makes targets and the next one in the frames right after. What the old one had goes back once the card is through
 //! with it, so both lie in the card's memory for a moment. On a card with room for that nothing shows; on a full one the new targets go to the PC's

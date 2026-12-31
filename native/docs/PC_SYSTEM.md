@@ -603,6 +603,9 @@ long has put its own routine in place of the first). Of such a crash the log say
 a vehicle's distances with no model behind them, an interior without bounds, entities and lists that went meanwhile, and the like; each file says which.
 Each compares the code it was written for first and is left out where it differs; the log says so of every one. `LARP_PC_GAME_GUARDS=0`: none of them.
 
+`engine/faults/missing_items.rs` changes nothing in the title's code: a vehicle that has not the part with its items, asked for as its dirt is made, reads
+zeros through the exception handler where it would have been a crash. It says so in the log, with how often. `LARP_MISSING_ITEMS_GUARD=0`: it is one.
+
 ## Threads
 
 `system/threads.rs`. The engine lays its threads out for fourteen processors of the console. Here Windows says where they run; only their importance is

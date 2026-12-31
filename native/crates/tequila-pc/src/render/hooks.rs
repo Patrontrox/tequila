@@ -1197,7 +1197,10 @@ impl State {
             16 => ours(self.turns.line()),
             17 => other(crate::system::line()),
             18 => other(crate::system::others()),
-            19 => other(crate::engine::order::line()),
+            19 => {
+                other(crate::engine::order::line());
+                other(crate::engine::faults::line());
+            }
             20 => other(super::reflex::line()),
             21 => other(super::tickhold::line()),
             22 => other(super::warp::line()),

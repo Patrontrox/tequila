@@ -41,9 +41,11 @@ pub enum Refusal {
     SunDir = 9,
     BounceUnwired = 10,
     Dispatch = 11,
+    /// Its program is being made ([`super::programs`]): it is there in a moment.
+    Soon = 12,
 }
 
-pub(super) const REFUSAL_COUNT: usize = 12;
+pub(super) const REFUSAL_COUNT: usize = 13;
 
 // One load at each Native entry point. The high bits never authorize a dispatch.
 const MODE: u8 = 3;
@@ -360,6 +362,7 @@ pub(crate) fn needs_reset() -> bool {
 }
 pub(crate) fn frame(r: &crate::render::recorder::Renderer) {
     super::evidence::frame();
+    super::programs::follow(&r.device);
     if gpu::retire(r) {
         STATE.fetch_and(!DRAIN, Release);
     }
@@ -472,14 +475,14 @@ pub fn resolve_scene(handles: [u64; 2], roots: [u64; 2], near_radius: f32) -> Op
 }
 
 pub fn record_refusal(reason: Refusal) {
-    if REFUSED[reason as usize].fetch_add(1, Relaxed) == 0 {
+    if REFUSED[reason as usize].fetch_add(1, Relaxed) == 0 && reason != Refusal::Soon {
         tracing::warn!(?reason, "Native PT kept the original pass");
     }
 }
 /// How often each reason counted so far.
 pub(super) fn refused() -> [(Refusal, u64); REFUSAL_COUNT] {
     use Refusal::*;
-    let all = [NoContext, NoView, NoTarget, GiGatesOff, NoScene, TlasUnready, Format, Surface, Layout, SunDir, BounceUnwired, Dispatch];
+    let all = [NoContext, NoView, NoTarget, GiGatesOff, NoScene, TlasUnready, Format, Surface, Layout, SunDir, BounceUnwired, Dispatch, Soon];
     all.map(|why| (why, REFUSED[why as usize].load(Relaxed)))
 }
 pub fn lighting_refused() {

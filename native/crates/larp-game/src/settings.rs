@@ -238,6 +238,8 @@ pub enum Ours {
     TracedLight,
     /// What path tracing changes, beside the picture without it.
     TracedView,
+    /// Reflections of Max Ray Tracing with the light of path tracing (`render::pt::mirror`).
+    TracedMirrors,
     /// What the screen shows, in the reflections of Max Ray Tracing: 0 left out, 1 its light, 2 looked at first too (`render::raw_screen`).
     MirrorScreen,
     /// The title's mesh programs drawn as vertex programs, where the pack has them so (`render::corners`).
@@ -424,7 +426,7 @@ impl Ours {
             Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms => "on",
             Ours::TickPacing => "try",
             Ours::TexturePacing | Ours::TracedLight => "usual",
-            Ours::TracedView => "off",
+            Ours::TracedView | Ours::TracedMirrors => "off",
             Ours::MirrorScreen => "light",
             Ours::VertexShapes => "on",
             Ours::PadFirstPerson | Ours::AntiLag2 => "off",
@@ -2475,6 +2477,15 @@ pub const SETTINGS: &[Setting] = &[
         "split: left of the middle the game's own light, right of it path tracing's. sweep: the line between them moves. To see what it changes in one picture.",
         Ours::TracedView,
         &[c("off", 0.0), c("split", 1.0), c("sweep", 2.0)],
+        When::Now,
+        None,
+    ),
+    ours(
+        "traced_mirrors",
+        "Path tracing in reflections",
+        "What is mirrored gets its light from the sun and every lamp around it. Costs frame rate. Only with Path Tracing Full and Max Ray Tracing.",
+        Ours::TracedMirrors,
+        SWITCH,
         When::Now,
         None,
     ),

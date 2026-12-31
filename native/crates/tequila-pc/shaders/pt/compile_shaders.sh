@@ -13,7 +13,7 @@ reuse=(pt_light_cells pt_gi_reservoir_reuse pt_radiance_cache_resolve
     pt_reuse_write_r:pt_reuse_write:-DPT_LIVE_MODE=1 pt_reuse_write_c:pt_reuse_write:-DPT_LIVE_MODE=2)
 all=(pt_sun_shadow pt_contact_ao pt_gi_bounce:pt_gi_contact pt_guide_fill pt_standalone_ao
     pt_ao_trace:pt_standalone_ao:-DHALF_RES_TRACE pt_ao_apply pt_hit_probe
-    pt_gi_real_bounce:pt_gi_bounce pt_probe_step1 "${reuse[@]}")
+    pt_gi_real_bounce:pt_gi_bounce pt_probe_step1 pt_mirror "${reuse[@]}")
 usage() {
     echo "Usage: $0 [--reuse-only | --only <stem>]" >&2
 }

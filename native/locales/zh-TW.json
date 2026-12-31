@@ -2066,6 +2066,8 @@
         "setting.vertex_shapes.label": "以頂點程式繪製形狀",
         "setting.traced_light.about": "usual：使用遊戲儲存的光照。real：讀取真實表面和燈光。max：還利用先前的影格，最多多佔 0.5 GB 顯示記憶體。",
         "setting.traced_light.label": "路徑追蹤 Full 的光照",
+        "setting.traced_mirrors.about": "反射中的物體由太陽和周圍所有燈光照亮。會降低幀率。僅限路徑追蹤 Full 與 Max Ray Tracing。",
+        "setting.traced_mirrors.label": "反射中的路徑追蹤",
         "setting.traced_view.about": "split：左側為遊戲自身光照，右側為路徑追蹤。sweep：分界線會移動。用於在同一畫面中查看差別。",
         "setting.traced_view.label": "比較路徑追蹤",
         "setting.rr_water.about": "告訴光線重建水面的位置，使反射更清晰。僅在啟用光線重建時有效。",
