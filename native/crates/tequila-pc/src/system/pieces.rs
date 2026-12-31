@@ -135,6 +135,42 @@ mod tests {
         }
     }
 
+    /// What opening memory for the card takes of the PC's, and that a heap left for later takes none until it is used. (With Windows' own software card, which
+    /// is there where no other is. It says so where it cannot look.)
+    #[test]
+    fn a_heap_left_for_later_takes_no_memory() {
+        use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
+        use windows::Win32::Graphics::Direct3D12::D3D12CreateDevice;
+        use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, IDXGIAdapter, IDXGIFactory4};
+        const BYTES: usize = 64 << 20;
+        let there = |at: usize| super::super::ram::there(at, BYTES) >> 20;
+        let later = late(BYTES, 0).unwrap();
+        let of_later = there(later);
+        // SAFETY: plain creations.
+        let device = unsafe {
+            CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0)).and_then(|factory| factory.EnumWarpAdapter::<IDXGIAdapter>()).and_then(|adapter| {
+                let mut device: Option<ID3D12Device13> = None;
+                D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device).map(|()| device)
+            })
+        };
+        match device {
+            Ok(Some(device)) => {
+                let at = range(BYTES, 0, true).unwrap();
+                let before = there(at);
+                let heap = opened(&device, at, BYTES);
+                println!("a heap of 64 MiB in memory: {before} MiB when promised, {} once opened ({:?}), {of_later} left for later", there(at), heap.as_ref().map(|_| ()));
+            }
+            e => println!("a heap of 64 MiB: no software card to open it with ({:?}), {of_later} MiB left for later", e.map(|_| ())),
+        }
+        // SAFETY: memory of this test's.
+        unsafe { ((later + (1 << 20)) as *mut u64).write(77) };
+        assert!(committed(later, BYTES) && around(later).is_some_and(|piece| piece.heap.is_none()));
+        // (Wine has another idea of what is in memory.)
+        if of_later == 0 {
+            assert!(there(later) < 4);
+        }
+    }
+
     #[test]
     fn pieces_fill_a_range_in_any_order() {
         let at = range(16 * PAGE, 0, false).unwrap();
