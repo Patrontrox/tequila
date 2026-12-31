@@ -76,7 +76,7 @@ In addition to Tequila's own development (**recompdev**, **Xmarc**), Tequila bui
 - **Devcloud**: tracking down the 0.4.3 ASI mod clash.
 - **Devcloud**, **saintsrfb**, **Dark**, **Wr250r**, **exotxmarzog** & **Aces**: testing the 0.5.0 builds (stutters, crashes, DLSS 5, Support Bundles).
 - **Community testers on Fluxer**: live testing, bug reports, and validation across 6–16 GB+ GPUs.
-- **LarpSandwich Native** by **MochaMishu** (GPL-3.0-or-later): the idea of the whole of the water's volume (`shaders/replace/water_transmission.hlsli`), lit windows read at four places (`shaders/native/tower_window.hlsli`), made anew here and in `crates/larp-shader/src/emit/bitcode/edits.rs`. Both versions of Tequila have it.
+- **LarpSandwich Native** by **MochaMishu** (GPL-3.0-or-later): finer models and holes for reflected rays (`crates/larp-rays`, after `engine/ray_bodies.rs`), and the idea of the whole of the water's volume (`shaders/replace/water_transmission.hlsli`), lit windows read at four places (`shaders/native/tower_window.hlsli`), every reflected ray looking for holes (`shaders/replace/6d7fe7745ab9c6d8.compute.hlsl`), made anew here and in `crates/larp-shader/src/emit/bitcode/edits.rs`. Both versions of Tequila have it.
 
 ## The native version (`native/`, `crates/larp-pack`, `crates/larp-archive`)
 

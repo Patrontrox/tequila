@@ -288,6 +288,7 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         ray_scene::install(crate::title::BUILD, base);
         indirect_mesh::install(base);
         far_objects::install(crate::title::BUILD, base);
+        larp_rays::install(base);
         tick_96f50::install(crate::title::BUILD, base);
         steady_reflections::install(crate::title::BUILD, base);
         photo_mode::install(crate::title::BUILD, base);

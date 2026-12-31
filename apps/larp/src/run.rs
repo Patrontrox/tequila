@@ -466,8 +466,11 @@ pub fn run(
     // known build gets it; there is no per-frame settings hook here, so a 250 ms thread re-applies it.
     if known_build {
         larp_hle::rtultra::install(image.base());
+        // SAFETY: the mapped title image, for good, and the build those places are of.
+        unsafe { larp_rays::install(image.base()) };
         let started = std::thread::Builder::new().name("larp-rt-ultra".to_owned()).spawn(|| loop {
             larp_hle::rtultra::frame();
+            larp_rays::frame();
             crate::jobpool::say_waits();
             std::thread::sleep(std::time::Duration::from_millis(250));
         });

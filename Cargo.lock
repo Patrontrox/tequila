@@ -242,6 +242,7 @@ dependencies = [
  "larp-modman",
  "larp-pack",
  "larp-pe",
+ "larp-rays",
  "larp-recomp",
  "larp-shader",
  "larp-tracy",
@@ -393,6 +394,13 @@ dependencies = [
  "blake3",
  "larp-core",
  "larp-tracy",
+ "tracing",
+]
+
+[[package]]
+name = "larp-rays"
+version = "1.1.0-rc1"
+dependencies = [
  "tracing",
 ]
 

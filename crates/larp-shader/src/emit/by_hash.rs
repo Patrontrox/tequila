@@ -898,6 +898,10 @@ const TOWER_WINDOWS: &[u64] = &[
     0xd0fc_f057_d7f0_52b6,
 ];
 
+/// The program that sends the rays of the reflections: it can be told that every ray looks for holes in leaves and fences, and not only those from
+/// marked surfaces ([`super::bitcode::Module::holes_rule`]). Without a bit that the game never sets (`larp-rays` does) all is as it was.
+const REFLECTED_RAYS: u64 = 0x6d7f_e774_5ab9_c6d8;
+
 /// Whether [`WATER_CELLS`] is on. (Our own programs for two of the three do it as well: they are left out with it.)
 fn water_cells() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -980,6 +984,8 @@ pub(super) struct Lowering {
     pub water_cells: bool,
     /// [`TOWER_WINDOWS`].
     pub steady_windows: bool,
+    /// [`REFLECTED_RAYS`].
+    pub ray_holes: bool,
 }
 
 /// The two ray-tile radix sorts (CS_SortRayTiles: a1bf269d5b19f025 without skips, and its
@@ -1009,6 +1015,7 @@ pub(super) fn lowering_of(h: u64) -> Lowering {
         submerged_volume_columns: h == SUBMERGED_VOLUME_COLUMNS,
         water_cells: WATER_CELLS.contains(&h) && water_cells(),
         steady_windows: TOWER_WINDOWS.contains(&h) && tower_windows(),
+        ray_holes: h == REFLECTED_RAYS,
         cube_array_sample: CUBE_ARRAYS.iter().find(|e| e.0 == h && cube_arrays_on()).map(|e| e.1),
         decal_guarded_reciprocals: DECAL_GUARDED_RECIPROCALS.iter().find(|e| e.0 == h).map_or(&[], |e| e.1),
         own_barriers: OWN_BARRIERS.iter().find(|e| e.0 == h).map(|e| e.1),
@@ -1101,6 +1108,7 @@ thread_local! {
             own_walks: false,
             water_cells: false,
             steady_windows: false,
+            ray_holes: false,
         }) };
 }
 
@@ -1743,7 +1751,7 @@ fn rules_for_tune(c: &Container, h: u64, tune: Option<tune_table::ShaderTuneVec>
         let Lowering {
             alike, halves, batch, counted, chosen_samplers, own_barriers, ordered_views, exchanged_adds,
             bounded_scalar_reads, local_wave_body, uint_buffer, rounded_points, submerged_volume_columns,
-            lds_title_bounds, cube_array_sample, decal_guarded_reciprocals, own_walks, water_cells, steady_windows,
+            lds_title_bounds, cube_array_sample, decal_guarded_reciprocals, own_walks, water_cells, steady_windows, ray_holes,
         } = l;
         f.u64(4);
         for on in [alike, halves, batch, counted, chosen_samplers] {
@@ -1773,6 +1781,9 @@ fn rules_for_tune(c: &Container, h: u64, tune: Option<tune_table::ShaderTuneVec>
         }
         if water_cells {
             f.u64(u64::from_le_bytes(*b"wat_cell"));
+        }
+        if ray_holes {
+            f.u64(u64::from_le_bytes(*b"ray_hole"));
         }
         if steady_windows {
             f.u64(u64::from_le_bytes(*b"tow_wind"));
@@ -2252,6 +2263,14 @@ mod loops_open_tests {
         assert_eq!(without_rules(false, true), TOWER_WINDOWS);
         assert_eq!(without_rules(true, true).len(), 16);
         assert!(without_rules(false, false).is_empty());
+    }
+
+    #[test]
+    fn the_reflections_rays_alone_are_told_to_look_for_holes() {
+        assert!(lowering_of(0x6d7f_e774_5ab9_c6d8).ray_holes);
+        for other in [0x0fa0_a1fc_b90a_8d21, 0xf22a_76fc_b967_ee59, 0x6d7f_e774_5ab9_c6d9] {
+            assert!(!lowering_of(other).ray_holes, "{other:016x}");
+        }
     }
 
     #[test]

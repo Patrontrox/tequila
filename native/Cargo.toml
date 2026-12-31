@@ -41,6 +41,8 @@ larp-opus = { path = "crates/larp-opus" }
 larp-modman = { path = "../crates/larp-modman" }
 # What stands in the place it has at 16:9 on a wider picture; the classic version has it too.
 larp-wide = { path = "../crates/larp-wide" }
+# People, cars and leaves for reflected rays; the classic version has it too.
+larp-rays = { path = "../crates/larp-rays" }
 
 
 # External crates

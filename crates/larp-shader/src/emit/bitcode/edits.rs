@@ -44,6 +44,10 @@ impl Module {
         self.checked(Self::steady_windows)
     }
 
+    pub(crate) fn holes_rule(&mut self) -> Result<(), Why> {
+        self.checked(Self::every_ray_looks)
+    }
+
     /// A rule, taken back if the program does not check out behind it. Some forms of the largest programs do not check out before it either (a phi names
     /// a block that is gone; the writer leaves it out): there it is made without that. Its lines stand right behind what they read.
     fn checked(&mut self, rule: impl FnOnce(&mut Self) -> Result<(), Why>) -> Result<(), Why> {
@@ -52,6 +56,70 @@ impl Module {
         }
         let mut why = "it does not check out";
         self.checked_rewrite(|m| rule(m).map_err(|e| why = e).is_ok()).then_some(()).ok_or(why)
+    }
+
+    /// Bit 7 of the number of holes a ray may go through says that every ray looks for them, from whatever surface it comes.
+    ///
+    /// Where a ray meets a card with holes in it (leaves, a fence) it has to look into the card's picture. The game has only marked surfaces do so, the
+    /// nearly perfect mirrors: for all others such a card is solid. The engine never sets that bit (`larp-rays` does); without it all is as it was.
+    fn every_ray_looks(&mut self) -> Result<(), Why> {
+        let is = |m: &Self, v: V, number: i64| m.int_value(v) == Some(number);
+        // What is compared with a number, whichever stands first.
+        let equals = |m: &Self, v: V, number: i64| match m.made_by(v) {
+            Some(&Op::Cmp(pred::EQ, a, b)) if is(m, a, number) => Some(b),
+            Some(&Op::Cmp(pred::EQ, a, b)) if is(m, b, number) => Some(a),
+            _ => None,
+        };
+        let either = |m: &Self, v: V| match m.made_by(v) {
+            Some(&Op::Bin(Bin::Or, a, b)) => Some([a, b]),
+            _ => None,
+        };
+        // Whether a surface is not marked: then as many holes as are said, and for a marked one no more than one.
+        let is_unmarked = |m: &Self, v: V| equals(m, v, 0).and_then(|flag| m.both(flag)).is_some_and(|two| two.iter().any(|x| is(m, *x, 1 << 27)));
+        let (few, said, unmarked) = self
+            .only(|m, v| {
+                let &Op::Select(stays, few, one) = m.made_by(v)? else { return None };
+                let [said, low] = m.both(few)?;
+                let one_of = either(m, stays)?.into_iter().find_map(|v| either(m, v))?;
+                let unmarked = one_of.into_iter().find(|v| is_unmarked(m, *v))?;
+                (is(m, one, 1) && is(m, low, 255) && matches!(m.made_by(said), Some(Op::Select(..)))).then_some((few, said, unmarked))
+            })?
+            .ok_or("no number of holes")?;
+        // And whether a ray looks at all: where the same bit is set.
+        let gate = self
+            .only(|m, v| match m.dx_call(equals(m, v, 1)?)? {
+                (52, args) if is(m, args[1], 1) && is(m, args[2], 27) => Some(v),
+                _ => None,
+            })?
+            .ok_or("nothing asks whether a surface is marked")?;
+        let reader = |m: &Self, of: V| {
+            let reads = |i: &u32| {
+                let mut reads = false;
+                for_each_operand(&m.insts[*i as usize].op, |v| reads |= v == of);
+                reads
+            };
+            let all: Vec<u32> = m.blocks.iter().flat_map(|b| b.phis.iter().chain(&b.body)).copied().filter(reads).collect();
+            let branch = m.blocks.iter().any(|b| matches!(b.term, Some(Term::CondBr(c, ..)) if c == of));
+            match all[..] {
+                [one] if !branch => Ok(one),
+                _ => Err("it is asked in more places than one"),
+            }
+        };
+        let (holds, looks) = (reader(self, unmarked)?, reader(self, gate)?);
+        let mut here = self.before(holds)?;
+        let (i32t, i1) = (self.int(32), self.int(1));
+        let [bit, none, low] = [128, 0, 127].map(|n| self.i32(n));
+        let bit = self.put(&mut here, i32t, Op::Bin(Bin::And, said, bit));
+        let every = self.put(&mut here, i1, Op::Cmp(pred::NE, bit, none));
+        for (reader, old) in [(holds, unmarked), (looks, gate)] {
+            let mut here = self.before(reader)?;
+            let new = self.put(&mut here, i1, Op::Bin(Bin::Or, old, every));
+            map_operands(&mut self.insts[reader as usize].op, |v| if *v == old { *v = new });
+        }
+        if let V::Inst(few) = few {
+            self.insts[few as usize].op = Op::Bin(Bin::And, said, low);
+        }
+        Ok(())
     }
 
     /// What a group of 8x8 pixels of water writes into the volumes of light and haze goes into every cell whose middle lies in the group.
@@ -906,6 +974,66 @@ mod tests {
         let mut w = water(false, false);
         let before = w.m.write();
         assert!(!w.m.window_rule().is_ok());
+        assert_eq!(w.m.write(), before);
+    }
+
+    /// The words a reflected ray's program is told by: whether the surface is marked, whether it is one of the two kinds that look as often as they
+    /// are told, and the counts of holes. What comes of it: through how many a ray goes, whether it looks, and what else reads the mark.
+    fn rays() -> (Module, [V; 5], [V; 3]) {
+        let mut m = Module::default();
+        let i32t = m.int(32);
+        let b = m.new_block();
+        let input = |m: &mut Module, n: u32, ty: Ty, name: &str| {
+            let n = m.i32(n);
+            m.dx_op(b, name, ty, 4, &[n])
+        };
+        let word = input(&mut m, 0, i32t, "loadInput.i32");
+        let [near, far] = [1, 2].map(|n| input(&mut m, n, i32t, "loadInput.i32"));
+        let [kind, other] = [3, 4].map(|n| input(&mut m, n, i32t, "loadInput.i32"));
+        let zero = m.i32(0);
+        let is_kind = m.cmp(b, pred::NE, kind, zero);
+        let said = m.select(b, is_kind, near, far);
+        let (low, mark, one) = (m.i32(255), m.i32(1 << 27), m.i32(1));
+        let few = m.bin(b, Bin::And, said, low);
+        let place = m.i32(27);
+        let marked = m.dx_op(b, "tertiary.i32", i32t, 52, &[one, place, word]);
+        let flag = m.bin(b, Bin::And, mark, word);
+        let gate = m.cmp(b, pred::EQ, one, marked);
+        let unmarked = m.cmp(b, pred::EQ, zero, flag);
+        let either = m.bin(b, Bin::Or, is_kind, is_kind);
+        let stays = m.bin(b, Bin::Or, unmarked, either);
+        let none = m.cmp(b, pred::IULT, few, one);
+        let stays = m.bin(b, Bin::Or, stays, none);
+        let count = m.select(b, stays, few, one);
+        let is_other = m.cmp(b, pred::NE, zero, other);
+        let looks = m.bin(b, Bin::And, is_other, gate);
+        m.terminate(b, Term::Ret);
+        (m, [word, near, far, kind, other], [count, looks, flag])
+    }
+
+    #[test]
+    fn every_ray_looks_for_holes_where_the_count_says_so() {
+        let (before, ins, outs) = rays();
+        let (mut after, ..) = rays();
+        assert_eq!(after.holes_rule(), Ok(()));
+        let of = |m: &Module, given: [u32; 5]| {
+            let known = |v: V| ins.iter().position(|i| *i == v).map(|n| f64::from(given[n]));
+            outs.map(|v| worked_out(m, v, &known) as u32)
+        };
+        for (mark, kind, other) in [0, 1, 2, 3, 4, 5, 6, 7].map(|n| (n & 1, n >> 1 & 1, n >> 2)) {
+            for count in [0u32, 1, 3, 8] {
+                let given = |count: u32| [mark << 27, count, count, kind, other];
+                assert_eq!(of(&after, given(count)), of(&before, given(count)), "without the bit all is as it was");
+                assert_eq!(of(&after, given(0x80 | count)), [count, other, mark << 27], "{mark} {kind} {other} {count}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_program_without_rays_keeps_its_counts() {
+        let mut w = water(false, false);
+        let before = w.m.write();
+        assert!(w.m.holes_rule().is_err());
         assert_eq!(w.m.write(), before);
     }
 }
