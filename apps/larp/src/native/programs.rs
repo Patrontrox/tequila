@@ -30,7 +30,7 @@ pub(super) fn make(task: &Task) -> Result<String> {
     let went = larp_pack::make(&containers, card, task.work, task.out, threads, before, &|_| Ok(()), task.tell).map_err(|why| anyhow!(why))?;
     let made: usize = went.made.iter().sum();
     ensure!(made > 0, "none of the game's {} shaders could be converted, such as {}", containers.len(), went.missing.first().map_or("", |m| &m.why));
-    let mut text = format!("{made} programs and {} halves of pairs made for {card}, {} not; {} programs were there already\n", went.joined, went.missing.len(), went.kept);
+    let mut text = format!("{made} programs, {} halves of pairs and {} mesh programs as vertex programs made for {card}, {} not; {} programs were there already\n", went.joined, went.vertices, went.missing.len(), went.kept);
     println!("native         {}", text.trim());
     for m in &went.missing {
         let _ = writeln!(text, "{:016x} {:?}: {}", m.hash, m.stage, m.why);

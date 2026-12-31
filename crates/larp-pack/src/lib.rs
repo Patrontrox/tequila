@@ -30,8 +30,9 @@ const NULL_VIEW: u32 = 606_782;
 const LAST_VIEW: u32 = 999_999;
 /// Some of the game's programs nest deep.
 const STACK: usize = 64 << 20;
-/// Programs the list at the front of the pack has room for. (The game has some 28,000.)
-const ROOM: u64 = 1 << 16;
+/// Programs the list at the front of the pack has room for. (The game has some 28,000, many of them in several forms, and each of its 8,765 mesh
+/// programs may bring two more: [`VERTICES`].)
+const ROOM: u64 = 1 << 17;
 
 /// The kind of card the programs are for: a pack for one kind is not right for another.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -116,6 +117,11 @@ pub const JOINED: u8 = 2;
 /// Half of a pair that hands its 16-bit values on two to a dword, as the console does: a mesh or a pixel program under its hash. The renderer
 /// takes it where both of a pair have one and they fit. What it binds stands with the usual form.
 pub const PACKED: u8 = 3;
+/// A mesh program taken apart into the vertex program it once was ([`Stage::Vertex`]) and the one that writes the numbers of its corners
+/// ([`Stage::Compute`]), both or neither: under its hash, or for a joined form under the key of that. For NVIDIA's cards, which draw such a program
+/// faster (`render/corners.rs`). What the vertex program binds stands with the mesh program's usual form. (Shiraz 9230c73, after SlopFactory and
+/// Visix; GPL-3.0-or-later.)
+pub const VERTICES: u8 = 4;
 /// The second forms, 80 to 95: a program as a setting wants it, whole and with bindings of its own. The renderer takes one in the place of the
 /// usual form while that setting is on (`native/docs/MAKING_THE_PACK.md` lists them).
 ///
@@ -147,6 +153,8 @@ pub struct Went {
     pub joined: usize,
     /// Packed forms, of mesh and of pixel programs.
     pub packed: usize,
+    /// Mesh programs, usual and joined forms, that have a vertex program with them.
+    pub vertices: usize,
     /// Raw reflection programs, raw versions of ours, and translations beside ours.
     pub reflections: usize,
     pub raw: usize,
@@ -203,6 +211,9 @@ const MADE_WITHOUT_RAYS: [&str; 4] =
 /// shifts): no pack from before has it, so all of them are made again. Counted up when that changes.
 const CALIBRATION: &[u8] = b"calibration b13 space50 1";
 
+/// In the recipe of NVIDIA's cards since their mesh programs are there as vertex programs too ([`VERTICES`]). Counted up when that changes.
+const AS_VERTICES: &[u8] = b"mesh programs as vertex programs 1";
+
 /// Whether pixel programs run in waves of 64 lanes on a card, where the console's have 32: on AMD's with more than 32. (Intel's and NVIDIA's packs
 /// stay as they are.)
 fn wide_pixels(amd: bool, lanes: u32) -> bool {
@@ -250,6 +261,9 @@ pub fn recipe(card: Card) -> String {
     part(&emit::settings_hash(&emit::effective_settings()));
     if card.no_rays { MADE_WITHOUT_RAYS } else { MADE_AS }.iter().for_each(|s| part(s.as_bytes()));
     part(CALIBRATION);
+    if card.nvidia {
+        part(AS_VERTICES);
+    }
     if wide_pixels(card.amd, card.lanes) {
         part(include_str!("ballots.rs").as_bytes());
     }
@@ -421,6 +435,9 @@ pub fn program(hash: u64, container: &[u8], tight: &Tight) -> Vec<Result<Made, M
     if !calibration && let Some(own) = ours::native(hash, native.stage) {
         beside(own, &mut out);
     }
+    if tight.vertices && stage == Stage::Mesh {
+        out.extend(as_vertices(hash, container, &native, &out));
+    }
     // (The usual form last: [`Pack::kept`] takes it for the sign that all of the program is there.)
     out.sort_by_key(|m| m.as_ref().is_ok_and(|m| m.form == USUAL));
     out
@@ -441,12 +458,40 @@ fn beside(own: &ours::Native, out: &mut Vec<Result<Made, Missing>>) {
     }
 }
 
+/// The two programs of [`VERTICES`] for the mesh program whose forms are in `made`, or none: where it cannot be one, and where one of ours runs in its
+/// place. (The depth before the picture and the picture have to agree on every place to the last bit, so nothing may draw one of them with ours and
+/// the other with a piece of the title's.)
+fn as_vertices(hash: u64, container: &[u8], native: &NativeProgram, made: &[Result<Made, Missing>]) -> Vec<Result<Made, Missing>> {
+    if made.iter().flatten().any(|m| m.ours) {
+        return Vec::new();
+    }
+    let Some(usual) = made.iter().flatten().find(|m| m.stage == Stage::Mesh && m.form == USUAL) else { return Vec::new() };
+    apart(container, native, &usual.code, None, &usual.bindings).map_or_else(Vec::new, |both| both.map(|(stage, code)| Ok(half_of_vertices(hash, stage, code))).into())
+}
+
+fn half_of_vertices(hash: u64, stage: Stage, code: Vec<u8>) -> Made {
+    Made { hash, stage, bindings: Vec::new(), code, ours: false, form: VERTICES, note: None }
+}
+
+/// Mesh program `container`, whose translation is `code`, as a vertex program and the one for its corners, if it binds what `bindings` say, as the
+/// mesh program does (looked up either way: see [`chosen`]). `pixel`: hands on what that one reads alone.
+fn apart(container: &[u8], native: &NativeProgram, code: &[u8], pixel: Option<&[u8]>, bindings: &[u8]) -> Option<[(Stage, Vec<u8>); 2]> {
+    [false, true].into_iter().find_map(|heap| {
+        let both = guarded(|| emit::mesh_as_vertices(container, code, pixel, heap)).ok()?;
+        // (Both say of themselves that they bind what the mesh program does, and declare as much of it as they read.)
+        let same = |host: &HostShader| bindings::written_for(host, native, Some(hash(container))).is_ok_and(|b| b == bindings);
+        same(&both.vertex).then_some([(Stage::Vertex, both.vertex.dxil), (Stage::Compute, both.corners.dxil)])
+    })
+}
+
 /// What the pairs hand on that are worth a packed form ([`PACKED`]): values of 16 bits among so many that the card holds few groups of the mesh
 /// program at a time, between two programs the game compiled together ([`pairs`]).
 #[derive(Default)]
 pub struct Tight {
     pairs: HashSet<Vec<(String, u32, u8)>>,
     no_rays: bool,
+    /// Mesh programs come apart into vertex programs too ([`VERTICES`]).
+    vertices: bool,
 }
 
 impl Tight {
@@ -464,7 +509,7 @@ impl Tight {
             }
         }
         handed.retain(|values| taken.contains(values));
-        Self { pairs: handed, no_rays: card.no_rays }
+        Self { pairs: handed, no_rays: card.no_rays, vertices: card.nvidia }
     }
 
     fn has(&self, container: &[u8], stage: Stage) -> bool {
@@ -547,6 +592,13 @@ struct Half<'a> {
 }
 
 impl Half<'_> {
+    /// The same half as a vertex program and the one for its corners ([`VERTICES`]), for a mesh program that comes apart.
+    fn apart(&self) -> Option<[(Stage, Vec<u8>); 2]> {
+        let usual = self.of.binds.iter().find(|b| b.0 == Stage::Mesh).filter(|_| self.stage == Stage::Mesh)?;
+        let native = guarded(|| native(self.of.container)).ok()?;
+        apart(self.of.container, &native, &self.of.code, Some(&self.pixel.code), &usual.1)
+    }
+
     fn made(&self) -> Result<Made, Missing> {
         let made = || -> Result<Made, String> {
             let container = self.of.container;
@@ -647,6 +699,12 @@ struct Pack {
     journal: File,
     at: u64,
     list: BTreeMap<(u64, Stage, u8), Entry>,
+    /// Where the programs for corners lie, by digest and length. Most are the same one: it stands there once, and the renderer makes one pipeline of it.
+    corners: HashMap<([u8; 24], u32), u64>,
+}
+
+fn for_corners((_, stage, form): (u64, Stage, u8)) -> bool {
+    form == VERTICES && stage == Stage::Compute
 }
 
 impl Pack {
@@ -658,11 +716,20 @@ impl Pack {
         journal.read_to_end(&mut rows)?;
         let len = file.metadata()?.len();
         let (mut at, mut whole, mut list) = (HEAD + ENTRY * ROOM, 0, BTreeMap::new());
+        let mut corners = HashMap::new();
         file.seek(SeekFrom::Start(at.min(len)))?;
         let mut bytes = Vec::new();
         for row in rows.as_chunks::<{ ENTRY as usize }>().0 {
             let Some((key, entry)) = Entry::read(row) else { break };
             let size = u64::from(entry.bindings) + u64::from(entry.code);
+            if for_corners(key) && entry.at < at {
+                if corners.get(&(entry.mark, entry.code)) != Some(&entry.at) {
+                    break;
+                }
+                whole += ENTRY;
+                list.insert(key, entry);
+                continue;
+            }
             if entry.at != at || at + size > len {
                 break;
             }
@@ -673,16 +740,22 @@ impl Pack {
                 break;
             }
             (at, whole) = (at + size, whole + ENTRY);
+            if for_corners(key) {
+                corners.insert((entry.mark, entry.code), entry.at);
+            }
             // (Pairs are made again: they are numbered in one go.)
             if key.2 != JOINED {
                 list.insert(key, entry);
             }
         }
+        // (Those of joined forms go with them, and one whose usual form did not come any more is made again whole.)
+        let usual: HashSet<u64> = list.keys().filter(|k| k.1 == Stage::Mesh && k.2 == USUAL).map(|k| k.0).collect();
+        list.retain(|k, _| k.2 != VERTICES || usual.contains(&k.0));
         file.set_len(at)?;
         journal.set_len(whole)?;
         file.seek(SeekFrom::Start(at))?;
         journal.seek(SeekFrom::Start(whole))?;
-        Ok(Self { path, file, journal, at, list })
+        Ok(Self { path, file, journal, at, list, corners })
     }
 
     /// Takes over from a pack made before what comes out the same now: every program but those `changed`. Each goes whole or not at all, its usual form
@@ -708,6 +781,8 @@ impl Pack {
         // In the order they lie there: so it is read in one go.
         let mut programs: Vec<_> = programs.into_values().collect();
         programs.sort_by_key(|forms| forms.iter().map(|f| f.1.at).min());
+        // (A joined form's vertex program stands under the key of that, where no mesh program is.)
+        programs.retain(|forms| forms.iter().all(|(key, _)| key.2 != VERTICES) || forms.iter().any(|(key, _)| key.1 == Stage::Mesh && key.2 == USUAL));
         for mut forms in programs {
             forms.sort_by_key(|(key, entry)| (key.2 == USUAL, entry.at));
             let mut whole = Vec::new();
@@ -756,8 +831,17 @@ impl Pack {
         if self.list.len() as u64 == ROOM {
             return Err(std::io::Error::other("more programs than its list has room for"));
         }
-        let entry = Entry { code: m.code.len() as u32, at: self.at, bindings: m.bindings.len() as u32, mark: mark(&m.bindings, &m.code) };
+        let mut entry = Entry { code: m.code.len() as u32, at: self.at, bindings: m.bindings.len() as u32, mark: mark(&m.bindings, &m.code) };
         let key = (hash, m.stage, m.form);
+        if for_corners(key) {
+            let there = *self.corners.entry((entry.mark, entry.code)).or_insert(self.at);
+            if there != self.at {
+                entry.at = there;
+                self.journal.write_all(&entry.bytes(key))?;
+                self.list.insert(key, entry);
+                return Ok(());
+            }
+        }
         self.file.write_all(&m.bindings)?;
         self.file.write_all(&m.code)?;
         self.journal.write_all(&entry.bytes(key))?;
@@ -796,11 +880,15 @@ struct State<'c> {
 pub type Check<'a> = &'a (dyn Fn(&Made) -> Result<(), String> + Sync);
 
 impl State<'_> {
-    fn add(&mut self, made: Result<Made, Missing>, is_kept: bool) {
+    /// Returned: the hash or key it stands under, if it does.
+    fn add(&mut self, made: Result<Made, Missing>, is_kept: bool) -> Option<u64> {
         let m = match made {
-            Ok(_) if self.failed.is_some() => return,
+            Ok(_) if self.failed.is_some() => return None,
             Ok(m) => m,
-            Err(missing) => return self.went.missing.push(missing),
+            Err(missing) => {
+                self.went.missing.push(missing);
+                return None;
+            }
         };
         let mut key = m.hash;
         if m.form == JOINED && m.stage == Stage::Mesh {
@@ -811,11 +899,12 @@ impl State<'_> {
         }
         if !is_kept && let Err(e) = self.pack.put(key, &m) {
             self.failed = Some(e);
-            return;
+            return None;
         }
         self.went.made[m.stage as usize] += usize::from(m.form == USUAL);
         self.went.joined += usize::from(m.form == JOINED);
         self.went.packed += usize::from(m.form == PACKED);
+        self.went.vertices += usize::from(if is_kept { self.pack.list.contains_key(&(key, Stage::Vertex, VERTICES)) } else { m.form == VERTICES && m.stage == Stage::Vertex });
         self.went.reflections += usize::from(m.form == REFLECTIONS);
         self.went.raw += usize::from(m.form == RAW);
         self.went.titles += usize::from(m.form == TITLES);
@@ -823,6 +912,7 @@ impl State<'_> {
         self.went.ours += usize::from(m.ours && m.form == USUAL);
         self.went.notes.extend(m.note.map(|note| (m.hash, note)));
         self.went.kept += usize::from(is_kept);
+        Some(key)
     }
 }
 
@@ -925,7 +1015,7 @@ pub fn make<C: AsRef<[u8]> + Sync>(
             Some(Ok(whole)) => drop(state.pixels.insert(hash, whole)),
             _ => {}
         }
-        made.into_iter().for_each(|m| state.add(m, is_kept));
+        made.into_iter().for_each(|m| _ = state.add(m, is_kept));
     };
     let mut all = each(containers.len(), threads, &program, &|done| tell(done as u64, total));
 
@@ -940,7 +1030,11 @@ pub fn make<C: AsRef<[u8]> + Sync>(
         let half = |n: usize| {
             let half: &Half<'_> = &halves[n];
             let made = checked(half.made(), check);
-            hold().add(made, false);
+            let apart = if card.nvidia && made.is_ok() { half.apart() } else { None };
+            let mut state = hold();
+            if let (Some(key), Some(both)) = (state.add(made, false), apart) {
+                both.into_iter().for_each(|(stage, code)| _ = state.add(Ok(half_of_vertices(key, stage, code)), false));
+            }
         };
         let from = containers.len() as u64;
         all = each(halves.len(), threads, &half, &|done| tell(from + (total - from) * done as u64 / halves.len().max(1) as u64, total));
@@ -989,7 +1083,7 @@ mod tests {
             files.iter().flat_map(|f| f.lines()).filter(|l| !l.contains("LOOKED_AT: &str")).for_each(|l| _ = all.update(l.as_bytes()).update(b"\n"));
             all.finalize().to_hex()[..16].to_owned()
         };
-        const LOOKED_AT: &str = "1652c645d0c1b416";
+        const LOOKED_AT: &str = "4c5bec1c384b922d";
         assert_eq!(word(&MAKER), LOOKED_AT);
         // A card without rays has packs of its own.
         assert_ne!(identity(CARD), identity(Card { no_rays: true, ..CARD }));
@@ -1017,6 +1111,9 @@ mod tests {
             if card.no_rays { MADE_WITHOUT_RAYS } else { MADE_AS }.iter().for_each(|s| part(s.as_bytes()));
             if calibration {
                 part(CALIBRATION);
+            }
+            if card.nvidia {
+                part(AS_VERTICES);
             }
             let of = |digest: &[u8; 32]| u64::from_be_bytes(*digest.first_chunk().expect("thirty-two are more"));
             let ours = ours::digests(card.no_rays).iter().map(|(hash, digest)| format!("\n{hash:016x} {:016x}", of(digest))).collect::<String>();
@@ -1198,6 +1295,43 @@ mod tests {
         assert_eq!(Pack::open(&new, CARD).unwrap().list.len(), 4);
         std::fs::write(&before, b"no pack").unwrap();
         assert!(Pack::open(&new, CARD).unwrap().take_over(&before, &HashSet::new()).is_err());
+    }
+
+    /// Mesh programs with the vertex programs they once were beside them.
+    #[test]
+    fn a_vertex_program_goes_with_its_mesh_program_and_corners_stand_there_once() {
+        let _guard = CARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let at = Folder::new("vertices");
+        let (old, new) = (at.0.join("old"), at.0.join("new"));
+        [&old, &new].iter().for_each(|f| std::fs::create_dir_all(f).unwrap());
+        let both = |hash: u64| [(Stage::Vertex, hash.to_string()), (Stage::Compute, "the same corners".to_owned())].map(|(stage, code)| half_of_vertices(hash, stage, code.into_bytes()));
+        let mut pack = Pack::open(&old, CARD).unwrap();
+        for hash in [10, 20] {
+            both(hash).iter().chain([&one(hash, Stage::Mesh, b"mesh")]).for_each(|m| pack.put(hash, m).unwrap());
+        }
+        // One of a joined form, under its key; and one where the maker was stopped in front of the usual form.
+        for hash in [numbered(10, 0), 30] {
+            both(hash).iter().for_each(|m| pack.put(hash, m).unwrap());
+        }
+        let corners = |pack: &Pack, hash: u64| pack.list[&(hash, Stage::Compute, VERTICES)].at;
+        assert!([20, 30, numbered(10, 0)].iter().all(|&hash| corners(&pack, hash) == corners(&pack, 10)));
+        let end = pack.at;
+        drop(pack);
+        let mut pack = Pack::open(&old, CARD).unwrap();
+        assert_eq!((pack.at, pack.list.len()), (end, 6));
+        // What is kept of it is the mesh program, and corners made from here on are still there once.
+        assert_eq!(pack.kept(10).unwrap().unwrap().iter().map(|m| (m.stage, m.form)).collect::<Vec<_>>(), [(Stage::Mesh, USUAL)]);
+        assert!(pack.kept(30).unwrap().is_none());
+        for hash in [numbered(10, 0), 30] {
+            both(hash).iter().for_each(|m| pack.put(hash, m).unwrap());
+        }
+        assert_eq!((corners(&pack, 30), pack.at), (corners(&pack, 10), end + 2 + numbered(10, 0).to_string().len() as u64));
+        let before = at.0.join("render.pack");
+        pack.finish(&before).unwrap();
+        // The next maker takes them over with their mesh programs, and none that has no mesh program there.
+        let mut pack = Pack::open(&new, CARD).unwrap();
+        pack.take_over(&before, &HashSet::from([20])).unwrap();
+        assert_eq!(pack.list.keys().copied().collect::<Vec<_>>(), [(10, Stage::Vertex, VERTICES), (10, Stage::Compute, VERTICES), (10, Stage::Mesh, USUAL)]);
     }
 
     #[test]
