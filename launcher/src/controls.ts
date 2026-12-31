@@ -179,6 +179,7 @@ export const nativeOnlyFields: string[] = [
   'facade_programs',
   'traced_light',
   'mirror_screen',
+  'vertex_shapes',
   'rr_water',
   'glass_guard',
   'tick_pacing',
@@ -1116,6 +1117,7 @@ export const testPictureFields: string[] = [
   'facade_programs',
   'traced_light',
   'mirror_screen',
+  'vertex_shapes',
   'rr_water',
   'glass_guard',
 ]

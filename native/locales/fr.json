@@ -2063,6 +2063,8 @@
         "setting.glass_guard.label": "Verre brisé sur RTX 50",
         "setting.mirror_screen.about": "Avec Max Ray Tracing. light : ce que montre l'écran se reflète avec sa vraie lumière, comme un néon au sol. first : les rayons y cherchent d'abord. off : rayons seuls.",
         "setting.mirror_screen.label": "L'écran dans les reflets",
+        "setting.vertex_shapes.about": "NVIDIA seulement. Dessine les formes du jeu comme ces cartes peuvent le faire plus vite. L'image est la même. Si le jeu démarre sans, l'activer demande un redémarrage.",
+        "setting.vertex_shapes.label": "Formes en programmes de sommets",
         "setting.traced_light.about": "usual : lumière stockée par le jeu. real : vraies surfaces et lampes. max : les images précédentes aident aussi, jusqu'à 0,5 Go de plus.",
         "setting.traced_light.label": "Lumière du Path Tracing Full",
         "setting.rr_water.about": "Indique à Ray Reconstruction où est la surface de l'eau, pour des reflets plus nets. Seulement avec Ray Reconstruction.",

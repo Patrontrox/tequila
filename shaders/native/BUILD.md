@@ -66,7 +66,7 @@ alone. Set `LARP_PC_LAYERED_GBUFFER=0` before launch to use the pack's shaders f
 - `3e6992c064c72c10.mesh`: after `restore_mad`, the unreferenced `t255, space1` view and an empty primitive signature were
   added to the listing by hand. No script here does that, so the bytes are not reproduced.
 
-## Programs new or changed since `207a096c` (302)
+## Programs new or changed since `207a096c` (305)
 
 | DXIL | HLSL source | Profile | Entry | Defines | After dxc | Command |
 |---|---|---|---|---|---|---|
@@ -319,6 +319,7 @@ alone. Set `LARP_PC_LAYERED_GBUFFER=0` before launch to use the pack's shaders f
 | `native_overrides/fd46520032208bed.compute.dxil` | `shaders/native/fd46520032208bed.compute.hlsl` | `cs_6_6` | `main` | - | - | `dxc -T cs_6_6 -E main -HV 2021 -O3 -WX -Qstrip_reflect -Fo fd46520032208bed.compute.dxil shaders/native/fd46520032208bed.compute.hlsl` |
 | `native_overrides/ff2afa5e9a460ff0.mesh.dxil` | `shaders/native/ff2afa5e9a460ff0.mesh.hlsl` | `ms_6_6` | `main` | - | restore_mad | `dxc -T ms_6_6 -E main -HV 2021 -O3 -Gis -Qstrip_reflect -Fo ff2afa5e9a460ff0.mesh.dxil shaders/native/ff2afa5e9a460ff0.mesh.hlsl` |
 | `clean_pair.dxil` | `native/crates/tequila-pc/shaders/clean_pair.hlsl` | `cs_6_0` | `main` | - | - | `dxc -T cs_6_0 -E main -Fo clean_pair.dxil native/crates/tequila-pc/shaders/clean_pair.hlsl` |
+| `corners_arguments.dxil` | `native/crates/tequila-pc/shaders/corners_arguments.hlsl` | `cs_6_0` | `main` | - | - | `dxc -T cs_6_0 -E main -Fo corners_arguments.dxil native/crates/tequila-pc/shaders/corners_arguments.hlsl` |
 | `estimate_gather.dxil` | `native/crates/tequila-pc/shaders/estimate.hlsl` | `cs_6_6` | `gather` | - | - | `dxc -HV 2018 -T cs_6_6 -E gather -Fo estimate_gather.dxil native/crates/tequila-pc/shaders/estimate.hlsl` |
 | `estimate_gather_more.dxil` | `native/crates/tequila-pc/shaders/estimate.hlsl` | `cs_6_6` | `gather_more` | - | - | `dxc -HV 2018 -T cs_6_6 -E gather_more -Fo estimate_gather_more.dxil native/crates/tequila-pc/shaders/estimate.hlsl` |
 | `estimate_place.dxil` | `native/crates/tequila-pc/shaders/estimate.hlsl` | `cs_6_6` | `place` | - | - | `dxc -HV 2018 -T cs_6_6 -E place -Fo estimate_place.dxil native/crates/tequila-pc/shaders/estimate.hlsl` |
@@ -372,6 +373,8 @@ alone. Set `LARP_PC_LAYERED_GBUFFER=0` before launch to use the pack's shaders f
 | `screen_texel.dxil` | `native/crates/tequila-pc/shaders/screen.hlsl` | `ps_6_6` | `texel` | - | - | `dxc -T ps_6_6 -E texel -Fo screen_texel.dxil native/crates/tequila-pc/shaders/screen.hlsl` |
 | `screen_ui_alpha.dxil` | `native/crates/tequila-pc/shaders/screen_ui.hlsl` | `ps_6_6` | `ui_alpha` | - | - | `dxc -T ps_6_6 -E ui_alpha -O3 -WX -Fo screen_ui_alpha.dxil native/crates/tequila-pc/shaders/screen_ui.hlsl` |
 | `screen_ui_pane.dxil` | `native/crates/tequila-pc/shaders/screen_ui.hlsl` | `ps_6_6` | `ui_pane` | - | - | `dxc -T ps_6_6 -E ui_pane -O3 -WX -Fo screen_ui_pane.dxil native/crates/tequila-pc/shaders/screen_ui.hlsl` |
+| `seen_keep.dxil` | `native/crates/tequila-pc/shaders/seen_keep.hlsl` | `cs_6_0` | `main` | - | - | `dxc -T cs_6_0 -E main -Fo seen_keep.dxil native/crates/tequila-pc/shaders/seen_keep.hlsl` |
+| `seen_show.dxil` | `native/crates/tequila-pc/shaders/seen_show.hlsl` | `cs_6_0` | `main` | - | - | `dxc -T cs_6_0 -E main -Fo seen_show.dxil native/crates/tequila-pc/shaders/seen_show.hlsl` |
 
 ## Programs unchanged since `207a096c`
 

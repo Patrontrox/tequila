@@ -170,7 +170,7 @@ fn uncached(stages: &[(Stage, &Bindings)], inputs: bool, static_cbv: bool) -> Re
         }
     }
     for (plan, &(stage, b)) in plans.iter_mut().zip(stages) {
-        plan.cbvs = b.cbvs.iter().map(|c| TableCbv { slot: c.slot, entry: c.entry, end: c.end, param: params.view(stage, D3D12_ROOT_PARAMETER_TYPE_CBV, c.register) }).collect();
+        plan.cbvs = b.cbvs.iter().map(|c| TableCbv { register: c.register, slot: c.slot, entry: c.entry, end: c.end, param: params.view(stage, D3D12_ROOT_PARAMETER_TYPE_CBV, c.register) }).collect();
         plan.root_cbvs = params.root_views(stage, D3D12_ROOT_PARAMETER_TYPE_CBV, &b.root_cbvs);
     }
     for (plan, &(stage, b)) in plans.iter_mut().zip(stages) {
@@ -378,7 +378,7 @@ impl Params {
         let first = u32::from(views[0].0);
         let count = u32::from(views[views.len() - 1].0) - first + 1;
         let views = views.iter().map(|&(register, view)| (u32::from(register) - first, view)).collect();
-        Run::new(self.table(stage, kind, first, count), count, views)
+        Run::new(self.table(stage, kind, first, count), first, count, views)
     }
 
     /// The shared table. Its descriptors stay as they are; with that alone a driver may take the view of a buffer for a plain address, and a

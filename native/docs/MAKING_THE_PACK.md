@@ -78,6 +78,9 @@ the root signature and all, and hand on the same values. So nothing but the code
 * Form 84 is the source built with `PACKED_HALVES` (`HALF3`, `HALF4` and `halves` of `words.hlsli`), for a program that has form 3. If either is refused
   neither is taken, or the translation would run in the other's place without a word.
 * For NVIDIA alone, where they were measured.
+* Form 4, for NVIDIA alone, is a mesh program as the vertex program it stands for (stage 1) and the compute program that writes its numbers of corners
+  (stage 3), both under the mesh program's hash, and under the key of each joined form. Neither has bindings beside it: they read what the mesh program reads.
+  A program whose threads share memory has none. The renderer takes them only where the translation itself runs (`corners.rs`, `Pack::numbers`).
 * `make-pack .. --only <hash>,<hash>` makes a pack of a few programs in seconds, to see whether one is taken. (The pixel program has to be with it, or
   there is no packed pair.)
 

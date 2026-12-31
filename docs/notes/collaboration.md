@@ -6,21 +6,21 @@ Who works on what in `Patrontrox/tequila`, so that nobody writes over the other.
 
 - Base: `experimental` at `2485d89bdacfc4c9549569f3aca75925f00f7c34`. Nobody pushes to it now; changes come as pull requests inside this fork.
 - `main` is `dc9231d5`. The branches `pr/*` hold single changes meant for upstream; `claude/bcpack-avx512` and `wip-mesh-as-vertices` (`cead76a1`) are old, the second is contained in `wip-corners`.
-- GitHub Actions is disabled for the repository. No Windows build, nor a test on Windows, exists of anything after `b08012cc` (v1.0.1-test.20). The classic renderer (`larp-gpu`) is only compiled there, so there it is unchecked.
+- GitHub Actions works again. `experimental` at the base above is built and out as v1.0.1-test.21. Of `wip-corners` there is no Windows build, and its changes below `crates/larp-shader` are unchecked with the classic renderer, which only compiles there.
 
 | branch | who | what |
 | --- | --- | --- |
-| `wip-corners` | Claude | Shiraz's drawing of mesh programs as vertex programs on NVIDIA cards, then its shorter freezes for missing shaders (`957a49d2`) |
+| `wip-corners` | Claude | Shiraz's drawing of mesh programs as vertex programs on NVIDIA cards. Its shorter freezes for missing shaders (`957a49d2`) were read and not taken: draws of the world wait 8 ms a frame here already (`LARP_PIPELINE_WAIT_MS`), not 250; shaders are made before play; and no texture is moved beside the card, which the third part is about |
 | (own branch) | Codex | review of `experimental`: CPU and GPU bottlenecks, memory, DLSS and ray tracing |
 
 ## Files `wip-corners` touches
 
 - `crates/larp-shader/src/emit/{bitcode.rs,mod.rs,shader.rs,shapes_tests.rs}`, `emit/bitcode/mesh_vertex.rs`, `src/lib.rs`
 - `crates/larp-pack/src/{lib.rs,main.rs}`, `apps/larp/src/native/{making.rs,programs.rs}`
-- `native/crates/tequila-pc/src/render/`: `corners.rs`, `corners_tests.rs` (new), `clock.rs`, `hooks.rs`, `joined.rs`, `mod.rs`, `pack.rs`, `pipelines.rs`, `plan.rs`, `prepare.rs`, `programs.rs`, `recorder.rs`, `rootsig.rs`, `start.rs`, `submit.rs`, `transfer.rs`, `work.rs`, later `textures.rs`; `shaders/corners_arguments.*`
+- `native/crates/tequila-pc/src/render/`: `corners.rs`, `corners_tests.rs` (new), `clock.rs`, `commands.rs`, `hooks.rs`, `list_bias.rs`, `joined.rs`, `mod.rs`, `pack.rs`, `pipelines.rs`, `plan.rs`, `prepare.rs`, `programs.rs`, `recorder.rs`, `rootsig.rs`, `start.rs`, `submit.rs`, `transfer.rs`, `work.rs`; `shaders/corners_arguments.*`
 - the switch: `crates/larp-game/src/settings.rs`, `native/crates/tequila-pc/src/settings/`, `panels/tequila/menu.rs`, `native/locales`, `launcher/src-tauri/src/settings.rs`, `launcher/src/controls.ts`, `launcher/src/locales/tequila/es.ts`
 
-Overlap is likeliest in `recorder.rs`, `submit.rs`, `programs.rs`, `prepare.rs` and `textures.rs`: findings there are best left as notes or a small pull request, not as a rewrite. Any change below `crates/larp-shader/src` makes every player's shaders again once, so those are worth collecting.
+Overlap is likeliest in `recorder.rs`, `submit.rs`, `programs.rs` and `prepare.rs`: findings there are best left as notes or a small pull request, not as a rewrite. Any change below `crates/larp-shader/src` makes every player's shaders again once, so those are worth collecting.
 
 ## Tests that fail without a change of ours
 
@@ -30,9 +30,11 @@ Cross-built for `x86_64-pc-windows-gnu` and run under Wine 9 without a graphics 
 - `engine::` (987 pass, 4 fail): `rt_gather::lanes::tests::every_form_makes_the_plain_forms_bits`, `tick_4dcd::tests::the_filter_is_the_one_written_down_plainly`, `update_profile::tests::{a_wait_goes_to_the_job_that_is_waited_for, an_address_counts_for_the_function_it_is_in}`
 - the rest (587 pass, 13 fail): in `system::` `bars`, `comfort`, `icon`, `opens`, `program` (6), `reads`, `saves` (2)
 - `panels::` (110 pass, 2 fail): `load::tests::this_program_has_memory_and_takes_time`, `waiting::tests::the_window_hears_what_is_pressed_and_goes_when_it_is_told_to`
-- `larp-shader`: 99 and 804 pass, none fails. `larp-pack`: 27 pass, none fails. Launcher, JavaScript: 61 pass, none fails. Launcher, Rust on Linux: 8 fail, for they need Windows.
+- `larp-shader`: 99 and 804 pass, none fails. `larp-pack`: 27 pass, none fails (28 on `wip-corners`). Launcher, JavaScript: 61 pass, none fails. Launcher, Rust on Linux: 8 fail, for they need Windows.
 
-Many tests of the renderer return at once without a Direct3D 12 card: they count as passed and say nothing.
+Many tests of the renderer return at once without a Direct3D 12 card: they count as passed and say nothing. On a software card (vkd3d-proton over lavapipe) `render::corners` and `render::submit` do run, with `TEQUILA_TEST_NO_MESH=1`: it draws nothing with mesh programs.
+
+Still to be run on a real NVIDIA card: `render::recorder::tests::{a_vertex_program_draws_what_the_mesh_program_did, a_converted_mesh_program_and_its_vertex_program_draw_the_same}` (they want `dxc.exe` of the Windows SDK) and `render::corners::tests::a_strip_is_drawn_from_its_numbers`. They compare the two ways picture by picture.
 
 ## What to measure
 
@@ -41,4 +43,4 @@ No gain in frame rate or latency has been measured for anything on `wip-corners`
 - average, 1% and 0.1% low of the frame time, and the longest frame; how many frames took over 33 and over 100 ms
 - the card's time a frame and its load; the processor's time a frame; graphics memory in use and what Windows moved out of it
 - of missing shaders: how many were waited for and for how long (`waited` in the log's lines of the renderer), on a first and on a second run
-- of this branch: the log's line on vertex programs for mesh programs (draws, lists divided, numbers a frame, why a draw kept its mesh program), and what its own comparison in play says of the two ways
+- of this branch: the log's line on vertex programs for mesh programs (draws, lists divided, numbers a frame, why a draw kept its mesh program), and the same place with the switch "Shapes as vertex programs" on and off

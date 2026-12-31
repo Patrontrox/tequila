@@ -238,6 +238,8 @@ pub enum Ours {
     TracedLight,
     /// What the screen shows, in the reflections of Max Ray Tracing: 0 left out, 1 its light, 2 looked at first too (`render::raw_screen`).
     MirrorScreen,
+    /// The title's mesh programs drawn as vertex programs, where the pack has them so (`render::corners`).
+    VertexShapes,
     /// The sun's shadows of leaves as on the PS5 Pro (`render::renewed::leaves`).
     LeafShadows,
     /// Our programs for facades and layered surfaces in the place of the pack's (`render::pack`).
@@ -419,6 +421,7 @@ impl Ours {
             Ours::TickPacing => "try",
             Ours::TexturePacing | Ours::TracedLight => "usual",
             Ours::MirrorScreen => "light",
+            Ours::VertexShapes => "on",
             Ours::PadFirstPerson | Ours::AntiLag2 => "off",
             Ours::Adapter => "Windows' choice",
             Ours::DarkTitle => "auto",
@@ -2467,6 +2470,15 @@ pub const SETTINGS: &[Setting] = &[
         "With Max Ray Tracing. light: what the screen shows is mirrored with its real light, like neon in a floor. first: rays look there first. off: rays alone.",
         Ours::MirrorScreen,
         &[c("off", 0.0), c("light", 1.0), c("first", 2.0)],
+        When::Now,
+        None,
+    ),
+    ours(
+        "vertex_shapes",
+        "Shapes as vertex programs",
+        "NVIDIA only. Draws the game's mesh programs in the way its cards may do faster. The picture is the same. If the game starts with it off, turning it on needs a restart.",
+        Ours::VertexShapes,
+        &[c("off", 0.0), c("on", 1.0)],
         When::Now,
         None,
     ),

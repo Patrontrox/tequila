@@ -10,14 +10,14 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_UNKNOWN;
 
-use super::ahead::{Drawn, Wanted, may_fade};
+use super::ahead::{Drawn, Wanted, may_fade, name_of};
 use super::created;
 use super::desc::Pipeline;
 use super::fast::Map;
 use super::light;
 use super::list_bias;
 use super::objects;
-use super::pipelines::{KEPT, Made, Missing, Pipelines};
+use super::pipelines::{KEPT, Made, Missing, Pipelines, VertexForms};
 use super::slow::{self, On};
 
 /// After so many turns what was drawn with in them is written down ([`Drawn::lately`]).
@@ -131,7 +131,13 @@ pub(crate) struct Program {
     /// The engine's words for it.
     words: Arc<[u8]>,
     /// As drawn as a rule, and the form that leaves out pixels of each four ([`super::engine::quad_pixels`]).
-    whole: Arc<Made>,
+    whole: OnceLock<Arc<Made>>,
+    /// A mesh program's as a vertex program, where it has one ([`Programs::vertex`]); and whether draws take it.
+    forms: Option<Box<VertexForms>>,
+    way: OnceLock<bool>,
+    vertex_whole: OnceLock<Arc<Made>>,
+    vertex_quad: OnceLock<Arc<Made>>,
+    writes: OnceLock<Arc<Made>>,
     quad: OnceLock<Arc<Made>>,
     hair: OnceLock<Option<Arc<Made>>>,
     no_depth: OnceLock<Box<Program>>,
@@ -299,7 +305,12 @@ impl Program {
 
     /// Whether that is its pipeline as it is drawn as a rule.
     pub(super) fn is_usual(&self, made: &Made) -> bool {
-        std::ptr::eq(&*self.whole, made)
+        self.whole.get().is_some_and(|whole| std::ptr::eq(&**whole, made))
+    }
+
+    #[inline]
+    pub(super) fn has_vertex_form(&self) -> bool {
+        self.forms.is_some()
     }
 
     /// Its programs' hashes, for people.
@@ -398,7 +409,7 @@ impl Programs {
             if there + asked >= KEPT * 3 / 4 && asked.is_multiple_of(32) && !self.memory_for_more() {
                 break;
             }
-            drop(self.pipelines.prepare(of, *quad));
+            self.prepare_one(of, *quad);
             asked += 1;
         }
         super::preload::will_come(0);
@@ -442,6 +453,17 @@ impl Programs {
             return has_headroom(after);
         }
         has_headroom(free)
+    }
+
+    /// Asks for a pipeline a later draw may want, in the form that draw will take.
+    fn prepare_one(&self, of: &Pipeline, quad: bool) {
+        match self.pipelines.vertex_forms_of(of).filter(|forms| super::corners::goes() && self.vertex_is_sooner(of, forms, quad)) {
+            Some(forms) => {
+                drop(self.pipelines.prepare(&forms.writes, false));
+                drop(self.pipelines.prepare(&forms.draws, quad));
+            }
+            None => drop(self.pipelines.prepare(of, quad)),
+        }
     }
 
     /// Whether the forms that fade are made ahead as well: not on a PC of the smallest kind, though more may stay there now ([`super::pipelines::roomier`]).
@@ -550,18 +572,26 @@ impl Programs {
         }
         let program = match created::pipeline(&words) {
             Ok(of) => {
-                let whole = self.pipelines.get(&of, false);
+                let forms = self.pipelines.vertex_forms_of(&of).map(Box::new);
+                let (whole, way, vertex_whole, writes) = <(OnceLock<_>, OnceLock<bool>, OnceLock<_>, OnceLock<_>)>::default();
+                if let Some(forms) = forms.as_ref().filter(|forms| super::corners::goes() && self.vertex_is_sooner(&of, forms, false)) {
+                    _ = way.set(true);
+                    _ = writes.set(self.pipelines.get(&forms.writes, false));
+                    _ = vertex_whole.set(self.pipelines.drawing_for(&forms.draws, false, name_of(&of, false)));
+                } else {
+                    _ = whole.set(self.pipelines.get(&of, false));
+                }
                 // What is drawn whole now fades sooner or later: its form for that is there by then, and nobody waits for it. (On a PC with memory enough:
                 // there are two states of it then.)
                 if self.fades_ahead() && may_fade(&of) {
-                    let _ = self.pipelines.prepare(&of, true);
+                    self.prepare_one(&of, true);
                 }
                 self.note(&of, false, &words);
                 let (samples, sample_mask) = of.graphics.as_ref().map_or((1, 1), |g| (g.samples.Count.max(1), g.sample_mask));
                 self.counts.objects.fetch_add(1, Relaxed);
                 let light = light::part_of(&of);
                 let bias = of.graphics.as_ref().and_then(list_bias::of);
-                Some(Arc::new(Program { light, bias, role: super::recorder::estimate::role_of(&of), of, words: words.clone(), whole, quad: OnceLock::new(), hair: OnceLock::new(), no_depth: OnceLock::new(), samples, sample_mask }))
+                Some(Arc::new(Program { light, bias, role: super::recorder::estimate::role_of(&of), of, words: words.clone(), whole, forms, way, vertex_whole, writes, vertex_quad: OnceLock::new(), quad: OnceLock::new(), hair: OnceLock::new(), no_depth: OnceLock::new(), samples, sample_mask }))
             }
             Err(why) => {
                 self.counts.unknown.fetch_add(1, Relaxed);
@@ -583,7 +613,8 @@ impl Programs {
         p.no_depth.get_or_init(|| {
             let of = without_depth(&p.of).unwrap_or_else(|| p.of.clone());
             Box::new(Program {
-                whole: self.pipelines.get(&of, false), of, words: p.words.clone(), quad: OnceLock::new(), hair: OnceLock::new(),
+                forms: self.pipelines.vertex_forms_of(&of).map(Box::new), way: OnceLock::new(), vertex_whole: OnceLock::new(), vertex_quad: OnceLock::new(), writes: OnceLock::new(),
+                whole: OnceLock::new(), of, words: p.words.clone(), quad: OnceLock::new(), hair: OnceLock::new(),
                 no_depth: OnceLock::new(), samples: p.samples, sample_mask: p.sample_mask, light: p.light, bias: p.bias, role: p.role,
             })
         })
@@ -595,7 +626,7 @@ impl Programs {
     pub(super) fn on_list<'a>(&self, p: &'a Program, quad: bool, previous: usize) -> Option<(&'a Arc<Made>, Option<usize>)> {
         use windows::core::Interface;
         if previous != 0 && !fine_candidate(&p.of, quad) && super::hooks::opt2()
-            && let Some(made) = if quad { p.quad.get() } else { Some(&p.whole) }
+            && let Some(made) = if quad { p.quad.get() } else { p.whole.get() }
             && Arc::as_ptr(made) as usize == previous
             && !light::left_out(p.light)
             && let Some(state) = made.state()
@@ -632,7 +663,7 @@ impl Programs {
             self.note(&p.of, true, &p.words);
             self.pipelines.get(&p.of, true)
         };
-        let made = if quad { p.quad.get_or_init(with_mask) } else { &p.whole };
+        let made = if quad { p.quad.get_or_init(with_mask) } else { p.whole.get_or_init(|| self.pipelines.get(&p.of, false)) };
         if self.pipelines.want(made) {
             return Some(made);
         }
@@ -643,7 +674,13 @@ impl Programs {
         }
         // (It may only have been asked for ahead of its time, or its state went because nobody wanted it for long: now it is wanted.)
         self.pipelines.request_again(made, &p.of, quad);
-        let in_world = should_budget_wait(made.is_compute(), world_drawn, self.wait_budget.limit().is_some());
+        self.stands(p, made, frame, world_drawn).then_some(made)
+    }
+
+    /// A draw or dispatch with `p` waits for `made`, for as long as it may. Whether it is there.
+    fn stands(&self, p: &Program, made: &Made, frame: u64, world_drawn: bool) -> bool {
+        // (By what `p` is: what writes a draw's numbers of corners is a compute program, and that draw may come again all the same.)
+        let in_world = should_budget_wait(p.of.compute.is_some(), world_drawn, self.wait_budget.limit().is_some());
         let budgeted = in_world && self.wait_budget.is_for(&p.of);
         let began = Instant::now();
         self.counts.standing.fetch_add(1, Relaxed);
@@ -680,7 +717,7 @@ impl Programs {
             }
             self.counts.late.fetch_add(1, Relaxed);
         }
-        there.then_some(made)
+        there
     }
 
     /// A draw that may be made only once waited for so long, which one that comes again would not have.
@@ -700,6 +737,52 @@ impl Programs {
                 "PC renderer: a draw that may be made only once waited for its pipeline"
             );
         }
+    }
+
+    /// What to draw with now in the place of the mesh program's pipeline ([`super::corners`]): the vertex pipeline and the one that writes its
+    /// numbers. `None`: the mesh program's own. `Some(None)`: neither is there, and the draw is left out.
+    ///
+    /// (After Shiraz: which of the two it is in this run is settled once, by what is on disk. A draw takes the vertex program where nobody has to
+    /// compile it. Where only the mesh program is there it stays with that. With neither the vertex program is compiled, which is the shorter of
+    /// the two. What is prepared before play is what draws will take.)
+    pub(crate) fn vertex<'a>(&self, p: &'a Program, quad: bool) -> Option<Option<(&'a Made, &'a Made)>> {
+        self.vertex_at(p, quad, super::frames::now(), super::frames::world_drawn())
+    }
+
+    fn vertex_at<'a>(&self, p: &'a Program, quad: bool, frame: u64, world_drawn: bool) -> Option<Option<(&'a Made, &'a Made)>> {
+        let forms = &**p.forms.as_ref()?;
+        if light::left_out(p.light) || !*p.way.get_or_init(|| self.vertex_is_sooner(&p.of, forms, false)) {
+            return None;
+        }
+        let draws = if quad { &p.vertex_quad } else { &p.vertex_whole }.get_or_init(|| {
+            if quad {
+                self.note(&p.of, true, &p.words);
+            }
+            self.pipelines.drawing_for(&forms.draws, quad, name_of(&p.of, quad))
+        });
+        let writes = p.writes.get_or_init(|| self.pipelines.get(&forms.writes, false));
+        // (Both, whatever the first says: what is wanted stays.)
+        let there = [draws, writes].map(|m| self.pipelines.want(m));
+        if there == [true, true] {
+            return Some(Some((&**draws, &**writes)));
+        }
+        if let Some(why) = draws.failed().or_else(|| writes.failed()) {
+            self.say(why);
+            return None;
+        }
+        // (A state may have gone because nobody wanted it for long.)
+        self.pipelines.request_again(draws, &forms.draws, quad);
+        self.pipelines.request_again(writes, &forms.writes, false);
+        let mesh = if quad { p.quad.get() } else { p.whole.get() };
+        if mesh.is_some_and(|m| self.pipelines.want(m)) {
+            return None;
+        }
+        Some([draws, writes].into_iter().all(|m| self.stands(p, m, frame, world_drawn)).then_some((&**draws, &**writes)))
+    }
+
+    /// Whether a draw has the vertex form of `of` sooner than the pipeline itself, or as soon.
+    fn vertex_is_sooner(&self, of: &Pipeline, forms: &VertexForms, quad: bool) -> bool {
+        self.pipelines.at_hand(&forms.draws, quad) && self.pipelines.at_hand(&forms.writes, false) || !self.pipelines.at_hand(of, quad)
     }
 
     fn say(&self, why: &str) {
@@ -1105,7 +1188,8 @@ fn ready_at_defers_in_world_graphics_when_budget_is_spent() {
     let program = Program {
         of,
         words,
-        whole: whole.clone(),
+        whole: OnceLock::from(whole.clone()),
+        forms: None, way: OnceLock::new(), vertex_whole: OnceLock::new(), vertex_quad: OnceLock::new(), writes: OnceLock::new(),
         quad: OnceLock::new(), hair: OnceLock::new(),
         no_depth: OnceLock::new(),
         samples: 1,
@@ -1172,6 +1256,27 @@ fn a_draw_that_is_made_once_outwaits_the_budget_and_one_that_comes_again_does_no
     assert!(took(&material, 11, false) >= ms(300) && took(&table, 11, false) >= ms(300));
     assert_eq!([&programs.counts.deferred, &programs.counts.kept].map(|n| n.load(Relaxed)), [1, 1]);
     assert!(programs.line().contains("1 waited past the budget"), "{}", programs.line());
+}
+
+/// What writes the numbers a vertex program draws from is a compute program, but it is a draw that waits for it.
+#[test]
+fn a_draw_waits_no_longer_for_its_numbers_program_than_for_its_own() {
+    use super::bindings::tests::{COMPUTE, Data};
+    let ms = Duration::from_millis;
+    let Some((programs, gpu)) = drawing("numbers-wait", 0, true, ms(5), ms(300)) else { return };
+    let Some(code) = super::pipelines::tests::compiled("cs_6_0", "[numthreads(1, 1, 1)] void main() {}") else { return };
+    let pack = super::pack::tests::pack("numbers-wait-pack", &[(7, 3, 0, Data::of(COMPUTE).written(), code)]);
+    let others = Pipelines::new(&gpu.device, Arc::new(pack), 0).unwrap();
+    let writes = others.get(&Pipeline::compute(7, 0), false);
+    assert_eq!((writes.failed(), writes.is_compute()), (None, true));
+    let [material, table] = [1, 2].map(|i| programs.of(i).unwrap());
+    let took = |p: &Program| {
+        let began = Instant::now();
+        assert!(!programs.stands(p, &writes, 10, true));
+        began.elapsed()
+    };
+    assert!(took(&material) < ms(250), "the frame's budget");
+    assert!(took(&table) >= ms(300), "what may be drawn only once waits in full");
 }
 
 #[test]

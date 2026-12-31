@@ -85,18 +85,22 @@ const FORMS: [(u64, u64); 66] = [
 /// The joined forms `pack` has of mesh program `hash`: those of the list, and those of a pack made on this PC (`tequila-shaders`), which
 /// numbers them from nought on without a gap.
 pub fn of(pack: &Pack, hash: u64) -> Vec<Code> {
-    let numbered = (0..).map_while(|n| pack.joined(numbered(hash, n), Stage::Mesh));
-    forms(hash).filter_map(|key| pack.joined(key, Stage::Mesh)).chain(numbered).collect()
+    keyed(pack, hash).into_iter().map(|(_, code)| code).collect()
+}
+
+/// The same with the key of each.
+pub(super) fn keyed(pack: &Pack, hash: u64) -> Vec<(u64, Code)> {
+    forms(hash).chain((0..).map(|n| numbered(hash, n)).take_while(|&key| pack.has_joined(key))).filter_map(|key| Some((key, pack.joined(key, Stage::Mesh)?))).collect()
 }
 
 /// The key of the `n`th joined form of mesh program `hash` in a pack made on this PC: the hash xor the first eight bytes, little endian, of the
 /// BLAKE3 of the number as a word (`tequila_shaders::numbered`).
-fn numbered(hash: u64, n: u32) -> u64 {
+pub(super) fn numbered(hash: u64, n: u32) -> u64 {
     hash ^ u64::from_le_bytes(*blake3::hash(&n.to_le_bytes()).as_bytes().first_chunk().expect("thirty-two are more"))
 }
 
 /// The keys of the joined forms of mesh program `hash`.
-fn forms(hash: u64) -> impl Iterator<Item = u64> {
+pub(super) fn forms(hash: u64) -> impl Iterator<Item = u64> {
     let first = FORMS.partition_point(|f| f.0 < hash);
     FORMS[first..].iter().take_while(move |f| f.0 == hash).map(|f| f.1)
 }

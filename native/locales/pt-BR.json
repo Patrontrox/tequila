@@ -2059,6 +2059,8 @@
         "setting.glass_guard.label": "Vidro quebrado na RTX 50",
         "setting.mirror_screen.about": "Com Max Ray Tracing. light: o que está na tela se reflete com sua luz real, como um neon no chão. first: os raios procuram ali primeiro. off: só raios.",
         "setting.mirror_screen.label": "A tela nos reflexos",
+        "setting.vertex_shapes.about": "Só NVIDIA. Desenha as formas do jogo do jeito que essas placas podem fazer mais rápido. A imagem é a mesma. Se o jogo abrir com isso desligado, ligar exige reiniciar.",
+        "setting.vertex_shapes.label": "Formas como programas de vértices",
         "setting.traced_light.about": "usual: luz guardada pelo jogo. real: superfícies e lâmpadas reais. max: quadros anteriores também ajudam, até 0,5 GB a mais.",
         "setting.traced_light.label": "Luz do Path Tracing Full",
         "setting.rr_water.about": "Informa ao Ray Reconstruction onde está a superfície da água, para reflexos mais claros. Só com Ray Reconstruction.",

@@ -557,6 +557,7 @@ impl Recorder {
             // SAFETY: runs inside live buffers.
             unsafe { list.CopyBufferRegion(a, a_at, b, b_at, run) };
             self.worked = true;
+            self.wrote = true;
             (to, from, len) = (to + run, from + run, len - run);
         }
         // (What reads them waits for the copy.)
@@ -788,6 +789,7 @@ impl Recorder {
         let done = self.rows_to(&list, t, level + slice * mips, Rows { address: to, bytes, footprint: at.Footprint }, shown, None);
         self.leave(&sides);
         self.worked = true;
+        self.wrote = true;
         if done.is_ok() {
             crate::player::photos::rows_go_to(to, pitch, rows);
         }
@@ -855,6 +857,7 @@ impl Recorder {
             self.release_for_write(Some(&list));
             list.CopyBufferRegion(to, place, from, at, len);
             self.worked = true;
+            self.wrote = true;
             self.tracker.wait(Wait::COPIED);
             self.note(|| format!("{len:#x} bytes at {address:#x} come back for the processor"));
         }
@@ -908,6 +911,7 @@ impl Recorder {
                 let run = len.min(r.space.room(address));
                 list.CopyBufferRegion(buffer, place, &m.resource, at, run);
                 self.worked = true;
+                self.wrote = true;
                 (address, at, len) = (address + run, at + run, len - run);
             }
             self.tracker.wait(Wait::COPIED);
@@ -1196,6 +1200,8 @@ impl Recorder {
             if let Side::Ours(t) = side {
                 self.tracker.after_visit(t, range(*part));
             }
+            // (Memory that numbers of corners may be made of: [`super::corners`].)
+            self.wrote |= !matches!(side, Side::Ours(_));
         }
         // (What reads it waits for the copy.)
         self.tracker.wait(Wait::COPIED);

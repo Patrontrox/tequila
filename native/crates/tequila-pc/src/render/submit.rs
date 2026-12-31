@@ -443,6 +443,8 @@ pub(crate) struct Counts {
     nowhere: AtomicU64,
     wrong: AtomicU64,
     /// Lists that did not run right behind the one they go on from, or had another behind them that does not go on from them.
+    /// Ends of a frame beside the next that a list with numbers of corners ended.
+    rejoined: AtomicU64,
     torn: AtomicU64,
     /// Time in the queues' `ExecuteCommandLists`.
     microseconds: AtomicU64,
@@ -579,6 +581,11 @@ impl Submission {
                     if prepared == 0 {
                         prepared = self.prepare_runs(card.kind, &mut open, orders.as_mut_slice());
                     }
+                    // (What makes numbers of corners shares its memory with all such lists: they stay on one queue.)
+                    if which == 0 && g.end && open.ahead.is_some() {
+                        self.counts.rejoined.fetch_add(1, Relaxed);
+                        self.rejoin(&mut g);
+                    }
                     if prepared == 0 {
                         without = open.name;
                         self.lost(open, &self.counts.wrong);
@@ -595,14 +602,14 @@ impl Submission {
                                 // A discarded predecessor never established the layouts this list starts in.
                                 if open.behind != 0 {
                                     without = open.name;
-                                    self.give_back(open.number);
+                                    self.give_back_open(open);
                                     continue;
                                 }
                                 // The predecessor ran but its end was discarded. End it before an independent list.
                                 if let Err(why) = self.end_split(&mut g) {
                                     tracing::error!("PC renderer: could not end a split: {why}");
                                     without = open.name;
-                                    self.give_back(open.number);
+                                    self.give_back_open(open);
                                     continue;
                                 }
                             }
@@ -614,6 +621,12 @@ impl Submission {
                                 continue;
                             }
                             self.keeps_apart(which, &mut g, &mut open);
+                            if let Err(why) = self.runs_ahead(which, &mut g, &mut open) {
+                                tracing::error!("PC renderer: a list of numbers of corners does not go to the card: {why}");
+                                without = open.name;
+                                self.lost(open, &self.counts.wrong);
+                                continue;
+                            }
                             if self.signals.optimize {
                                 touched.extend(open.touch.take());
                             }
@@ -834,7 +847,7 @@ impl Submission {
     /// The list only copies what the end of the frame has nothing to do with.
     fn goes_ahead(&self, g: &mut Going, open: &Open) -> bool {
         // (One of several that go on from each other has their textures as the one before left them.)
-        let alone = g.led.is_none() && open.behind == 0 && open.leads.is_none();
+        let alone = open.ahead.is_none() && g.led.is_none() && open.behind == 0 && open.leads.is_none();
         if !alone && overlap::says() && open.touch.as_deref().is_some_and(|t| t.is_all(false)) {
             static SAID: AtomicU64 = AtomicU64::new(0);
             if SAID.fetch_add(1, Relaxed) < 20 {
@@ -1482,7 +1495,26 @@ impl Submission {
     /// A list of ours that will not run.
     fn lost(&self, open: Open, how: &AtomicU64) {
         how.fetch_add(1, Relaxed);
+        self.give_back_open(open);
+    }
+
+    /// A list that does not run, with the one that was to run in front of it.
+    fn give_back_open(&self, open: Open) {
+        if let Some(ahead) = open.ahead {
+            self.give_back(ahead.number);
+        }
         self.give_back(open.number);
+    }
+
+    /// What stands in front of a list ([`super::corners`]) goes into the group before it. Without that the list cannot run.
+    fn runs_ahead(&self, which: usize, g: &mut Going, open: &mut Open) -> Result<(), String> {
+        let Some(ahead) = open.ahead.as_deref() else { return Ok(()) };
+        let list = self.options.command(ahead).map_err(|e| e.to_string())?;
+        let Some(ahead) = open.ahead.take() else { return Ok(()) };
+        g.group.push(Some(list.take(ahead.list)));
+        g.batch.ran.push((ahead.number, ahead.marks));
+        self.counts.ran[which].fetch_add(1, Relaxed);
+        Ok(())
     }
 
     /// What the engine's list had in it when it began anew.
@@ -1513,7 +1545,7 @@ impl Submission {
              through with one {} ms after its beginning at the latest since the last line, {open} are begun now, the oldest {} ms ago; {} \
              never ran because the engine's list began anew, {} had none to run in, {} of the wrong kind, {} torn from the one they go on from; {}; the engine's threads waited for a queue {} times \
              (over at once + soon + woken + not woken), {:.0} ms asleep in all; {} times all but the end of a frame was through first; {} adjacent copies combined; \
-             {} empty compute batches shared a signal; compute calls at wait+write+send+signal: {}{}",
+             {} empty compute batches shared a signal; {} ends of a frame beside the next were cut short for numbers of corners; compute calls at wait+write+send+signal: {}{}",
             all(&c.ran),
             all(&c.calls),
             n(&c.joined),
@@ -1537,6 +1569,7 @@ impl Submission {
             n(&c.soon),
             n(&c.coalesced),
             n(&c.shared_signals),
+            n(&c.rejoined),
             all(&c.compute_flushes),
             self.watch.line(),
         )
@@ -1570,7 +1603,7 @@ impl Lists for Submission {
                 (p.begun, p.since) = (true, Instant::now());
                 p.list.clone()
             };
-            let open = Open { list, number, name: 0, marks: Vec::new(), crumbs: Vec::new(), behind: 0, leads: None, traces: false, touch: None, holds: Vec::new() };
+            let open = Open { list, number, name: 0, marks: Vec::new(), crumbs: Vec::new(), behind: 0, leads: None, traces: false, touch: None, holds: Vec::new(), ahead: None };
             super::trail::begins(&open, compute);
             return Ok(open);
         }
@@ -1590,7 +1623,7 @@ impl Lists for Submission {
             pairs.push(pair);
             pairs.len() - 1
         };
-        let open = Open { list, number, name: 0, marks: Vec::new(), crumbs: Vec::new(), behind: 0, leads: None, traces: false, touch: None, holds: Vec::new() };
+        let open = Open { list, number, name: 0, marks: Vec::new(), crumbs: Vec::new(), behind: 0, leads: None, traces: false, touch: None, holds: Vec::new(), ahead: None };
         super::trail::begins(&open, compute);
         Ok(open)
     }
@@ -1633,7 +1666,7 @@ impl Lists for Submission {
 
     fn waste(&self, open: Open) {
         super::rings::wasted(open.number);
-        self.give_back(open.number);
+        self.give_back_open(open);
     }
 
     fn still(&self, f: &mut dyn FnMut()) -> Result<(), [usize; 2]> {

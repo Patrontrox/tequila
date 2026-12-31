@@ -2063,6 +2063,8 @@
         "setting.glass_guard.label": "Glasbruch auf RTX 50",
         "setting.mirror_screen.about": "Mit Max Ray Tracing. light: was im Bild ist, spiegelt sich mit seinem echten Licht, etwa Neon im Boden. first: Strahlen suchen dort zuerst. off: nur Strahlen.",
         "setting.mirror_screen.label": "Das Bild in Spiegelungen",
+        "setting.vertex_shapes.about": "Nur NVIDIA. Zeichnet die Formen des Spiels so, wie diese Karten es schneller können. Das Bild bleibt gleich. Startet das Spiel ohne, braucht das Einschalten einen Neustart.",
+        "setting.vertex_shapes.label": "Formen als Vertex-Programme",
         "setting.traced_light.about": "usual: gespeichertes Licht des Spiels. real: echte Flächen und Lampen. max: auch frühere Bilder helfen, bis 0,5 GB mehr Speicher.",
         "setting.traced_light.label": "Licht bei Path Tracing Full",
         "setting.rr_water.about": "Sagt Ray Reconstruction, wo die Wasseroberfläche ist, für klarere Spiegelungen. Nur mit Ray Reconstruction.",

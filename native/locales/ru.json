@@ -2062,6 +2062,8 @@
         "setting.glass_guard.label": "Битое стекло на RTX 50",
         "setting.mirror_screen.about": "С Max Ray Tracing. light: видимое на экране отражается со своим светом, например неон в полу. first: лучи сначала ищут там. off: только лучи.",
         "setting.mirror_screen.label": "Экран в отражениях",
+        "setting.vertex_shapes.about": "Только NVIDIA. Рисует формы игры так, как эти карты могут делать быстрее. Картинка та же. Если игра запущена с выключенным, для включения нужен перезапуск.",
+        "setting.vertex_shapes.label": "Формы как вершинные программы",
         "setting.traced_light.about": "usual: сохранённый свет игры. real: настоящие поверхности и лампы. max: помогают и прошлые кадры, до 0,5 ГБ больше памяти.",
         "setting.traced_light.label": "Свет в Path Tracing Full",
         "setting.rr_water.about": "Сообщает Ray Reconstruction, где поверхность воды: отражения чище. Только с Ray Reconstruction.",

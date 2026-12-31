@@ -35,6 +35,7 @@ use super::engine::{self, Engine, Pipe, Roots, at, block};
 use super::fast::Map;
 use super::kept::Kept;
 use super::clock;
+use super::corners::{self, Corners, Draw, Front};
 use super::crash;
 use super::layouts::{self, Bound, Range, Tracker, Writes};
 use super::list_bias;
@@ -129,6 +130,8 @@ pub(crate) struct Open {
     pub(crate) touch: Option<Box<Touch>>,
     /// What the card needs until it is through with the list, and nobody after that.
     pub(crate) holds: Vec<super::shelf::Room>,
+    /// The list that has to run right in front of it: it makes numbers of corners for its draws ([`super::corners`]).
+    pub(crate) ahead: Option<Box<Open>>,
 }
 
 /// Borrow the open list at the actual command, after any &mut Recorder work.
@@ -375,6 +378,8 @@ pub(crate) struct Renderer {
     parts: Parts,
     pub(super) shelf: super::shelf::Shelf,
     pub(super) nothing: Mapped,
+    /// Draws mesh programs as vertex programs, where the pack has them so and the card is one for that.
+    corners: Option<Corners>,
     pub(crate) kept: Kept,
     pub(crate) rays: Rays,
     estimate: Estimate,
@@ -522,6 +527,10 @@ impl Renderer {
             ],
             pieces: Blocks::new((views.tables.bytes - WORDS) / PIECE),
             nothing: Mapped::new(device, NOTHING)?,
+            corners: match programs.pipelines.pack().has_vertices() {
+                true => Corners::new(device).inspect_err(|why| tracing::warn!(why, "PC renderer: mesh programs stay mesh programs")).ok(),
+                false => None,
+            },
             kept: Kept::new(space.clone()),
             buffers: Arc::new(super::hooks::buffers(space.clone())),
             rays,
@@ -684,6 +693,9 @@ impl Renderer {
         self.textures.frame();
         self.views.frame();
         self.rays.frame();
+        if let Some(corners) = &self.corners {
+            corners.frame();
+        }
     }
 
     pub(crate) fn line(&self) -> String {
@@ -731,7 +743,7 @@ impl Renderer {
             n(&c.entered),
             n(&c.handed),
             n(&c.trimmed_34fb)
-        ) + &self.shelf.line()
+        ) + &self.shelf.line() + &self.corners.as_ref().map(|c| format!("; {}", c.line())).unwrap_or_default()
     }
 }
 
@@ -1157,6 +1169,12 @@ pub(crate) struct Recorder {
     worked: bool,
     pub(crate) tracker: Tracker,
     tally: Tally,
+    /// Draws with vertex programs, whose numbers of corners a list in front makes; whether this list wrote memory such a list may read; whether
+    /// the arguments being set are of such a draw, and the words of its first program.
+    front: Front,
+    wrote: bool,
+    for_corners: bool,
+    first_words: [u32; corners::WORDS],
     /// Graphics, compute.
     sets: [Set; 2],
     tables: [[Table; 4]; 2],
@@ -1376,6 +1394,10 @@ impl Recorder {
             worked: false,
             tracker: Tracker::recording(compute_queue),
             tally: Tally::default(),
+            front: Front::default(),
+            wrote: false,
+            for_corners: false,
+            first_words: [0; corners::WORDS],
             sets: Default::default(),
             tables: Default::default(),
             views_base: None,
@@ -1554,6 +1576,8 @@ impl Recorder {
             }
         }
         self.worked = false;
+        self.front.clear();
+        self.wrote = false;
         self.calls = 0;
         self.wanted = 0;
         self.checked = None;
@@ -1687,6 +1711,16 @@ impl Recorder {
                 self.apart.clear();
                 apart.into_iter().chain(late).for_each(|open| r.lists.waste(open));
                 return;
+            }
+            if self.front.len() != 0 {
+                // (Without it the draws would take old numbers for theirs. The frame loses this list; the next one is whole.)
+                open.ahead = self.list_ahead();
+                if open.ahead.is_none() {
+                    r.lists.waste(open);
+                    self.apart.clear();
+                    apart.into_iter().chain(late).for_each(|open| r.lists.waste(open));
+                    return;
+                }
             }
             self.tally.lists += 1;
             crash::sent(&mut open);
@@ -2154,13 +2188,18 @@ impl Recorder {
                 self.targets_of = None;
             }
             self.put(at::WORKED, 1u8);
+            let r = self.shared();
+            // (Before the engine's waits go into a list: the draw may want one of its own.)
+            let program = r.corners.is_some().then(|| self.graphics_program(bits, work));
+            if self.wrote && matches!(program, Some(Some((.., Some(_))))) && !self.divide() {
+                return;
+            }
             self.barriers();
             self.tracker.restore_uavs();
             self.tracker.others();
-            let r = self.shared();
             let held = if self.opt2 { None } else { self.list() };
             let list = held.as_ref();
-            let Some(made) = self.graphics_program(bits) else {
+            let Some(made) = program.unwrap_or_else(|| self.graphics_program(bits, work)) else {
                 r.counts.left_out.fetch_add(1, Relaxed);
                 self.write_down(Pipe::Graphics, "LEFT OUT (no pipeline)", None, None, None);
                 return;
@@ -2171,7 +2210,7 @@ impl Recorder {
                 self.write_down(Pipe::Graphics, "LEFT OUT (targets)", None, None, None);
                 return;
             }
-            let (made, quad) = made;
+            let (made, quad, numbers) = made;
             if trail::on()
                 && let (Some(open), Some((_, program))) = (&self.open, &self.program)
             {
@@ -2195,7 +2234,10 @@ impl Recorder {
                 self.write_down(Pipe::Graphics, "LEFT OUT (state)", None, None, None);
                 return;
             };
-            if !self.arguments(list, Pipe::Graphics, made, quad) {
+            self.for_corners = numbers.is_some();
+            let bound = self.arguments(list, Pipe::Graphics, made, quad);
+            self.for_corners = false;
+            if !bound {
                 r.counts.left_out.fetch_add(1, Relaxed);
                 self.write_down(Pipe::Graphics, "LEFT OUT (arguments)", None, None, None);
                 return;
@@ -2220,6 +2262,7 @@ impl Recorder {
             let Some(cmd) = commands(&self.open, list) else { return };
             let began = slow::begins();
             match work {
+                _ if let Some(numbers) = numbers => drawn = self.draw_vertices(list, work, made, numbers),
                 Work::Vertices { count, instances, first } => cmd.DrawInstanced(count, instances, first, 0),
                 Work::Indices { count, instances, first, base } => cmd.DrawIndexedInstanced(count, instances, first, base, 0),
                 Work::Groups { count } => cmd.DispatchMesh(count.min(PART), 1, 1),
@@ -2374,6 +2417,7 @@ impl Recorder {
             if !self.begin() {
                 return;
             }
+            self.wrote = true;
             let pipe = if self.compute_queue { Pipe::Async } else { Pipe::Compute };
             let (bits, before) = self.raised(pipe);
             if pipe == Pipe::Compute && before & engine::SHARED != 0 {
@@ -3000,7 +3044,7 @@ impl Recorder {
     }
 
     /// The pipeline of the next draw, and its quad mask. (For how long: see [`Self::program_of`].)
-    unsafe fn graphics_program<'a>(&mut self, bits: u64) -> Option<(&'a Made, u32)> {
+    unsafe fn graphics_program<'a>(&mut self, bits: u64, work: Work) -> Option<(&'a Made, u32, Option<&'a Made>)> {
         // SAFETY: the caller's.
         unsafe {
             let r = self.shared();
@@ -3023,9 +3067,181 @@ impl Recorder {
             }
             let p = r.programs.for_targets(p, ctx!(self, at::DEPTH, usize) != 0);
             self.bias = p.bias;
+            let mask = quad.unwrap_or(0xf);
+            if let Some(instead) = self.as_vertices(p, work, quad.is_some()) {
+                let (made, numbers) = instead?;
+                return Some((made, mask, Some(numbers)));
+            }
             let made = self.ready_on_list(p, quad.is_some())?;
-            Some((made, quad.unwrap_or(0xf)))
+            Some((made, mask, None))
         }
+    }
+
+    /// What a mesh draw is drawn with instead ([`super::corners`]), if this one can be. `Some(None)`: with neither, for its pipelines are not there yet.
+    fn as_vertices<'a>(&mut self, program: &'a Program, work: Work, quad: bool) -> Option<Option<(&'a Made, &'a Made)>> {
+        let r = self.shared();
+        let corners = r.corners.as_ref()?;
+        // (What is written down, or proven by drawing it again, is the title's mesh draw.)
+        if !program.has_vertex_form() || !corners::goes() || prove::on() || listing::on() {
+            return None;
+        }
+        let why = 'why: {
+            match work {
+                _ if self.compute_queue => break 'why corners::Kept::Other,
+                Work::Indirect { kind: 3, .. } => {}
+                Work::Groups { count } if count <= corners.max_groups() => {}
+                Work::Groups { .. } => break 'why corners::Kept::Groups,
+                _ => break 'why corners::Kept::Other,
+            }
+            if corners.off() {
+                break 'why corners::Kept::Ring;
+            }
+            if !self.wrote && (corners.full(&self.front) || !corners.reserve(&mut self.front)) {
+                self.wrote = true;
+            }
+            if self.wrote && !self.asking.is_empty() {
+                break 'why corners::Kept::Query;
+            }
+            let made = match r.programs.vertex(program, quad) {
+                None => break 'why corners::Kept::Pipeline,
+                Some(None) => return Some(None),
+                Some(Some(made)) => made,
+            };
+            if made.0.plan.stages.first().is_some_and(|s| s.words.as_ref().is_some_and(|w| w.count as usize > corners::WORDS)) {
+                break 'why corners::Kept::Words;
+            }
+            return Some(Some(made));
+        };
+        corners.kept(why);
+        None
+    }
+
+    /// Ends this list and begins another, so that what stands in front of that one runs behind what this one wrote.
+    unsafe fn divide(&mut self) -> bool {
+        self.end();
+        // SAFETY: the caller's.
+        if !unsafe { self.begin() } {
+            return false;
+        }
+        self.active = Some(Pipe::Graphics);
+        if let Some(corners) = &self.shared().corners {
+            corners.counts.divided.fetch_add(1, Relaxed);
+        }
+        true
+    }
+
+    /// The views and addresses that the last draw's first program is bound to, for the program that writes its numbers: read back from what the list
+    /// was told, whichever way that went.
+    fn bound_first(&self, plan: &Plan) -> ([u32; corners::VIEWS], [u64; corners::ADDRS]) {
+        let r = &*self.r;
+        let set = &self.sets[0];
+        let bound = |param: u32| (set.bound_mask & 1 << param != 0).then(|| set.values[param as usize]);
+        let (mut views, mut addrs) = ([NULL; corners::VIEWS], [r.nothing.va; corners::ADDRS]);
+        let Some(stage) = plan.stages.first() else { return (views, addrs) };
+        let [base, next] = [0, 1].map(|slot| r.views.card(slot).ptr);
+        for run in &stage.srvs {
+            let Some(slot) = bound(run.param).map(|at| ((at - base) / (next - base)) as u32) else { continue };
+            for &(place, _) in &run.views {
+                if let Some(to) = views.get_mut((run.first + place) as usize) {
+                    *to = slot + place;
+                }
+            }
+        }
+        for v in &stage.root_srvs {
+            if let Some(to) = [2, 3].iter().position(|&slot| slot == v.slot) {
+                addrs[to] = bound(v.param).unwrap_or(addrs[to]);
+            }
+        }
+        if let Some(v) = stage.raw_srvs.iter().find(|v| v.shift_index == 0) {
+            addrs[2] = bound(v.param).unwrap_or(addrs[2]);
+        }
+        if let Some(v) = stage.cbvs.iter().find(|v| v.register == super::bindings::FIRST_TAKEN_OUT) {
+            addrs[3] = bound(v.param).unwrap_or(addrs[3]);
+        }
+        (views, addrs)
+    }
+
+    /// Draws a mesh draw with its vertex program ([`super::corners`]); `numbers` writes its numbers of corners in front of this list.
+    unsafe fn draw_vertices<'a>(&mut self, list: impl Into<Commands<'a>>, work: Work, made: &Made, numbers: &Made) -> bool {
+        const TRIANGLES: i32 = 4;
+        let list = list.into();
+        let r = self.shared();
+        let Some(corners) = r.corners.as_ref() else { return false };
+        let (base, at) = match work {
+            Work::Indirect { address, .. } => {
+                let from = r.space.title_address(address);
+                self.reach("arguments of the card's", from, 12);
+                let Some((_, at)) = r.space.place(from) else {
+                    r.why("arguments of the card's outside the space");
+                    return false;
+                };
+                let va = r.space.va(from);
+                if let Some(touch) = self.touch() {
+                    touch.bytes(va, 12, false);
+                }
+                // (By buffers: one dispatch makes the arguments of all draws that have theirs in the same one.)
+                (va - at, at as u32)
+            }
+            Work::Groups { count } => {
+                let (place, to) = self.room(12, 4);
+                // SAFETY: so much room.
+                unsafe { to.cast::<[u32; 3]>().write_unaligned([count, 1, 1]) };
+                (r.views.tables.va, place as u32)
+            }
+            _ => return false,
+        };
+        let (views, addrs) = self.bound_first(&made.plan);
+        let draw = Draw { base, at, program: std::ptr::from_ref(numbers), words: self.first_words, views, addrs };
+        let (va, bytes) = corners.numbers();
+        let Some(cmd) = commands(&self.open, list) else { return false };
+        // SAFETY: the caller's; plain settings on a list of ours, and memory of the pool.
+        unsafe {
+            if self.fixed.topology != Some(TRIANGLES) {
+                self.fixed.topology = Some(TRIANGLES);
+                cmd.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY(TRIANGLES));
+            }
+            if self.fixed.index != Some((va, bytes, true)) {
+                self.fixed.index = Some((va, bytes, true));
+                cmd.IASetIndexBuffer(Some(&D3D12_INDEX_BUFFER_VIEW { BufferLocation: va, SizeInBytes: bytes, Format: DXGI_FORMAT_R32_UINT }));
+            }
+            corners.draw(cmd, &r.signatures[1], &mut self.front, draw);
+        }
+        self.tally.indirect += 1;
+        true
+    }
+
+    /// The list in front of the one that was just closed: arguments and numbers of corners for its draws with vertex programs.
+    fn list_ahead(&mut self) -> Option<Box<Open>> {
+        let r = self.shared();
+        let corners = r.corners.as_ref()?;
+        let mut front = std::mem::take(&mut self.front);
+        let mut open = r.lists.open(false).inspect_err(|why| r.why(why)).ok()?;
+        work::begins(&open);
+        if let Some(clock) = clock::running() {
+            clock.mark(&mut open, clock::CORNERS, || "numbers of corners for vertex programs".into());
+        }
+        // SAFETY: a fresh list of ours, recorded on this thread; heaps, signatures and memory that live as long as we do.
+        let closed = unsafe {
+            open.list.SetDescriptorHeaps(&r.views.heaps());
+            corners.record(&open.list, &mut front, |slot| r.views.card(slot), &r.signatures[2], |bytes| {
+                let (at, to) = self.room(bytes, 16);
+                (r.views.tables.va + at, to)
+            });
+            if let Some(clock) = clock::running() {
+                clock.close(&mut open);
+            }
+            work::ends(&open);
+            trail::ends(&open);
+            open.list.Close()
+        };
+        front.clear();
+        self.front = front;
+        if let Err(e) = closed {
+            r.why(&format!("a list of numbers of corners that does not close: {e}"));
+            r.lists.waste(open);
+            return None;
+        }
+        Some(Box::new(open))
     }
 
     /// Binds the context's targets, in their layouts.
@@ -3268,7 +3484,7 @@ impl Recorder {
         let signature_id = signature.as_raw() as usize;
         // SetPipelineState leaves root bindings intact. A second PSO with the
         // same signature and plan can reuse even the complete argument walk.
-        let clean = cache && self.sets[n].signature == signature_id
+        let clean = cache && !self.for_corners && self.sets[n].signature == signature_id
             && self.sets[n].bound_clean.as_ref().is_some_and(|b| b.matches(self.ctx, &self.tables[0], self.tracker.transfers, &made.plan, &roots, quad));
         if !clean {
             self.sets[n].bound_clean = None;
@@ -4202,6 +4418,11 @@ impl Recorder {
                     *to = word;
                 }
             }
+            if self.for_corners && stage.stage == super::desc::Stage::Vertex {
+                for (to, from) in self.first_words.iter_mut().zip(&*words) {
+                    *to = *from;
+                }
+            }
             match w.at {
                 WordsAt::Constants { param } => {
                     if self.dedup && matches!(self.sets[n].block(param, words), Some((_, true))) {
@@ -4530,7 +4751,7 @@ fn short_run_keys_distinguish_order_length_and_null_descriptors() {
 fn test_run(slots: &[u8]) -> Run {
     use super::plan::TableView;
     let views = slots.iter().enumerate().map(|(i, &slot)| (i as u32, TableView { slot, entry: i as u32, shape: 2, shift_index: 0xff }));
-    Run::new(0, slots.len() as u32, views.collect())
+    Run::new(0, 0, slots.len() as u32, views.collect())
 }
 
 #[test]

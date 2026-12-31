@@ -761,7 +761,7 @@ fn goes_by(head: &[u8], seconds: &str, list_bias: bool) -> Vec<u8> {
     // (Pipelines with other samplers have other names. Without the choice nothing is added: that preparation is whole already.)
     let aniso: &[u8] = if super::samplers::programs_finer() { b"static aniso 16" } else { b"" };
     let bias: &[u8] = if list_bias { b"list bias 1" } else { b"" };
-    [head, OFTEN, created::MET, &ours, &renewed, seconds.as_bytes(), theirs::named().as_bytes(), aniso, bias].concat()
+    [head, OFTEN, created::MET, &ours, &renewed, seconds.as_bytes(), theirs::named().as_bytes(), super::corners::named().as_bytes(), aniso, bias].concat()
 }
 
 /// What was met on other drives ([`created::met`]) and this pack has the programs of.
@@ -1053,7 +1053,7 @@ pub fn compile_everything(places: &Places, threads: usize) -> Result<(), String>
     let card::Card { device, graphics, .. } = card::get().ok_or("PC renderer: there is no device")?;
     let folder = folder(places).ok_or("PC renderer: pipelines cannot be kept")?;
     let (compiled, finished, mut drawn) = compiler_caches(device, graphics, &folder)?;
-    let pack = Pack::open(&places.programs)?.with_others(std::env::var_os("LARP_PC_RENDER_SWAP").map(Into::into));
+    let pack = Pack::open(&places.programs)?.with_others(std::env::var_os("LARP_PC_RENDER_SWAP").map(Into::into)).with_vertices(super::corners::Vertices::asked());
     pack.read_ahead();
     let pack = Arc::new(pack);
     let broken = known_broken(device, Some(folder.as_path()));
@@ -1185,6 +1185,31 @@ fn after_a_crash(pipelines: &Pipelines, sheet: &Sheet) -> HashMap<Name, usize> {
     suspects
 }
 
+/// The pipelines draws take, in the place of those of mesh programs that are drawn as vertex programs ([`super::corners`]): the vertex pipeline, and
+/// before the first that wants it the one that writes its numbers of corners.
+fn as_drawn<K: Copy>(pipelines: &Pipelines, wanted: Vec<(K, Wanted)>) -> Vec<(K, Wanted)> {
+    if !pipelines.pack().has_vertices() {
+        return wanted;
+    }
+    let mut written = HashSet::new();
+    let mut out = Vec::with_capacity(wanted.len());
+    let mut instead = 0;
+    for (kind, (of, quad)) in wanted {
+        match pipelines.vertex_forms_of(&of) {
+            Some(forms) => {
+                instead += 1;
+                if written.insert(forms.writes.compute) {
+                    out.push((kind, (forms.writes, false)));
+                }
+                out.push((kind, (forms.draws, quad)));
+            }
+            None => out.push((kind, (of, quad))),
+        }
+    }
+    tracing::info!("PC renderer: {instead} pipelines of mesh programs are prepared as vertex programs, with {} that write their numbers of corners", written.len());
+    out
+}
+
 /// Compiles every pipeline the engine is known to create (`lists`: [`created`]; one that is not there is passed over) that is not kept on disk yet.
 /// It can be broken off at any time: what is written stays. `look` gets how far it is, again and again, and says whether to go on. What came of it, in
 /// words, and whether nothing is missing now. (Without a list nobody knows that: [`alone`].) `hand`: where it says what each thread compiles; `suspects`: what
@@ -1228,6 +1253,7 @@ fn all(
     } else {
         super::ahead::in_order_for(listed, [drawn, others].concat(), scan)
     };
+    let wanted = as_drawn(pipelines, wanted);
     let many = wanted.len();
     let failed = Mutex::new(Vec::<String>::new());
     let (suspected, never) = (Mutex::new(HashMap::<usize, usize>::new()), AtomicUsize::new(0));

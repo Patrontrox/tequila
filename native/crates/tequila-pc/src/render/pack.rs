@@ -23,6 +23,7 @@
 //! reads the same bindings as its usual form, so the file has none beside it. [`super::joined`] says which are whose.
 //! Forms 80 to 95 are whole programs with bindings of their own, for a setting that wants a program otherwise ([`Pack::second`]).
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::fs::File;
 use std::ops::Deref;
 use std::os::windows::io::AsRawHandle;
@@ -37,9 +38,10 @@ use windows::Win32::System::Memory::{
 use windows::Win32::System::Threading::GetCurrentProcess;
 
 use super::bindings::Bindings;
+use super::corners::Vertices;
 use super::desc::Stage;
 use super::meshtrim::untraced_rays_opt;
-use super::theirs;
+use super::{joined, theirs};
 
 const TAG: &[u8; 8] = b"HUSTLER2";
 const HEAD: usize = 16;
@@ -68,6 +70,9 @@ const NATIVE_PACKED: u8 = 84;
 pub(super) const FINE_HAIR: u8 = 85;
 pub(super) const STRANDS: u64 = 0x1df9_1ec8_1a67_8fd0;
 pub(super) const HAIR_BLUR: u64 = 0x3c0e_9845_3749_9224;
+/// A mesh program as the vertex program it once was ([`super::corners`]), and its compute program for the numbers of corners. (Written by
+/// `larp_pack::VERTICES`.)
+pub const VERTICES: u8 = 4;
 /// Pipeline keys used only by the live prover, outside the on-disk forms.
 /// Read form 0 literally for one stage and leave its partner as played.
 pub(super) const PROVE_FIRST: u8 = 254;
@@ -554,6 +559,15 @@ pub(super) mod enhanced;
 #[path="overlays.rs"]
 mod overlays;
 
+/// What the pack has for a mesh program, or a joined form of one, that can be drawn as a vertex program.
+#[derive(Clone, Copy)]
+struct Numbers {
+    /// The mesh program itself.
+    mesh: u64,
+    /// The key its program for numbers goes by: many share one.
+    program: u64,
+}
+
 pub struct Pack {
     layers: Vec<Pack>,
     overlays: std::collections::BTreeMap<(u64,Stage),usize>,
@@ -561,6 +575,9 @@ pub struct Pack {
     map: Arc<Map>,
     /// The programs of the two forms, by rising key.
     programs: Vec<Entry>,
+    /// Which mesh programs are drawn as vertex programs, and for those the pack has, the hash their program for numbers goes by.
+    vertices: Vertices,
+    numbers: HashMap<u64, Numbers>,
     /// See [`Self::with_others`].
     others: Option<PathBuf>,
     builtins: Builtins,
@@ -585,7 +602,82 @@ impl Pack {
         let map = Map::of(path)?;
         let programs = index(map.bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
         let builtins = Builtins::new(BUILTIN_NATIVE, std::env::var("LARP_PC_NATIVE_SHADERS").ok().as_deref(), super::is_nvidia());
-        Ok(Self { map: Arc::new(map), programs, others: None, builtins, enhanced: None, layers: Vec::new(), overlays: Default::default() })
+        let mut pack =
+            Self { map: Arc::new(map), programs, vertices: Vertices::Off, numbers: HashMap::new(), others: None, builtins, enhanced: None, layers: Vec::new(), overlays: Default::default() };
+        pack.numbers = pack.count_numbers();
+        Ok(pack)
+    }
+
+    fn count_numbers(&self) -> HashMap<u64, Numbers> {
+        let of = |key: u64| self.entry((key, Stage::Compute, VERTICES)).filter(|_| self.entry((key, Stage::Vertex, VERTICES)).is_some());
+        if !self.programs.iter().any(|e| e.form == VERTICES) {
+            return HashMap::new();
+        }
+        let mut first = HashMap::new();
+        let mut all = HashMap::new();
+        for mesh in self.programs.iter().filter(|e| e.stage == Stage::Mesh && e.form == USUAL).map(|e| e.hash) {
+            let joined = joined::forms(mesh).chain((0..).map(|n| joined::numbered(mesh, n)).take_while(|&key| self.has_joined(key)));
+            for key in std::iter::once(mesh).chain(joined) {
+                if let Some(e) = of(key) {
+                    all.insert(key, Numbers { mesh, program: *first.entry((e.at + e.bindings, e.code)).or_insert(key) });
+                }
+            }
+        }
+        all
+    }
+
+    /// Takes the vertex programs of `vertices`. (Without this it has none.)
+    pub(crate) fn with_vertices(self, vertices: Vertices) -> Self {
+        Self { vertices, ..self }
+    }
+
+    /// Whether any mesh program may be drawn as a vertex program.
+    pub(super) fn has_vertices(&self) -> bool {
+        matches!(self.vertices, Vertices::Packed(_)) && !self.numbers.is_empty()
+    }
+
+    /// Mesh program `key` (or the joined form under this key) can be drawn as a vertex program: the program that writes its numbers goes by this
+    /// ([`Self::numbers_program`]). None where anything but the title's own translation runs in the mesh program's place: the pictures of two
+    /// passes have to agree to the last bit ([`Self::packed`]), and the vertex form is made of the title's.
+    pub(super) fn numbers(&self, key: u64) -> Option<u64> {
+        let Vertices::Packed(without) = &self.vertices else { return None };
+        let of = self.numbers.get(&key)?;
+        (!without.contains(&of.mesh) && self.plays_the_titles(of.mesh)).then_some(of.program)
+    }
+
+    /// Whether mesh program `mesh`, or a joined form of it, can.
+    pub(super) fn any_numbers(&self, mesh: u64) -> bool {
+        std::iter::once(mesh).chain(joined::forms(mesh)).chain((0..).map(|n| joined::numbered(mesh, n)).take_while(|&key| self.has_joined(key))).any(|key| self.numbers.contains_key(&key))
+    }
+
+    /// Whether mesh program `mesh` runs as the pack has it in its usual form, and that is a translation of the title's own.
+    fn plays_the_titles(&self, mesh: u64) -> bool {
+        const STAGE: Stage = Stage::Mesh;
+        if self.marked(mesh, STAGE) || self.overlay(mesh, STAGE).is_some() || self.entry((mesh, STAGE, TITLES)).is_some() {
+            return false;
+        }
+        let Some(i) = self.position((mesh, STAGE, USUAL)) else { return false };
+        let entry = &self.programs[i];
+        let usual = self.cached(i).cloned().unwrap_or_else(|| self.usual_code(entry));
+        matches!(&usual.0, Source::Mapped { map, at, .. } if Arc::ptr_eq(map, &self.map) && *at == entry.at + entry.bindings)
+    }
+
+    /// The program for numbers of corners that goes by `key`.
+    pub(super) fn numbers_program(&self, key: u64) -> Option<Code> {
+        self.entry((key, Stage::Compute, VERTICES)).map(|e| self.code(e))
+    }
+
+    /// The mesh program of which `key` is a joined form with a vertex program.
+    pub(super) fn joined_vertex_of(&self, key: u64) -> Option<u64> {
+        self.numbers.get(&key).map(|of| of.mesh).filter(|&mesh| mesh != key)
+    }
+
+    /// The vertex program that the mesh program under `key` was, with what that one binds.
+    fn vertex_of(&self, key: u64) -> Option<Result<Program, String>> {
+        self.numbers(key)?;
+        let code = self.code(self.entry((key, Stage::Vertex, VERTICES))?);
+        let mesh = self.entry((self.numbers.get(&key)?.mesh, Stage::Mesh, USUAL))?;
+        Some(self.bindings(mesh).map(|bindings| Program { code, bindings }))
     }
 
     fn cells(len: usize) -> Box<[OnceLock<Code>]> {
@@ -644,6 +736,10 @@ impl Pack {
 
     /// [`Self::find`] with the reason.
     pub fn program(&self, hash: u64, stage: Stage) -> Result<Program, String> {
+        // (A mesh program as a vertex program. The title has none by such a hash.)
+        if stage == Stage::Vertex && !self.has(hash, stage) && let Some(vertex) = self.vertex_of(hash) {
+            return vertex;
+        }
         let marked = self.marked(hash, stage);
         if !marked && stage == Stage::Compute && let Some(p) = &self.enhanced && let Some(e) = p.entry((hash, stage, USUAL)) {
             return Ok(Program { code: p.code(e), bindings: p.bindings(e)? });
@@ -673,7 +769,9 @@ impl Pack {
             self.read(entry).as_ref().ok()?;
             return Some(entry.code);
         }
-        let i = self.position((hash, stage, USUAL))?;
+        let Some(i) = self.position((hash, stage, USUAL)) else {
+            return if stage == Stage::Vertex { self.vertex_of(hash)?.ok().map(|p| p.code.len()) } else { None };
+        };
         let entry = &self.programs[i];
         self.read(entry).as_ref().ok()?;
         Some(self.cached(i).map_or_else(|| self.usual_code(entry).len(), |code| code.len()))
@@ -799,6 +897,10 @@ impl Pack {
     pub fn joined(&self, key: u64, stage: Stage) -> Option<Code> {
         if self.overlay(key,stage).is_some(){return None}
         self.entry((key, stage, JOINED)).map(|e| self.code(e))
+    }
+
+    pub(super) fn has_joined(&self, key: u64) -> bool {
+        self.entry((key, Stage::Mesh, JOINED)).is_some()
     }
 
     /// The code of program `hash` with its 16-bit values packed, where the pack has it so; what it reads stands with the usual form. (Of a folder:
@@ -934,7 +1036,7 @@ fn index(file: &[u8]) -> Result<Vec<Entry>, String> {
         let Some(&stage) = STAGES.get(usize::from(stage)) else {
             return Err(format!("program {hash:016x} of stage number {stage}"));
         };
-        if form == USUAL || form == JOINED || form == PACKED || SECOND.contains(&form) {
+        if form == USUAL || form == JOINED || form == PACKED || form == VERTICES || SECOND.contains(&form) {
             out.push(Entry { hash, stage, form, at: at as usize, bindings, code, read: OnceLock::new() });
         }
     }

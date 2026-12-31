@@ -2060,6 +2060,8 @@
         "setting.glass_guard.label": "Broken glass on RTX 50",
         "setting.mirror_screen.about": "With Max Ray Tracing. light: what the screen shows is mirrored with its real light, like neon in a floor. first: rays look there first. off: rays alone.",
         "setting.mirror_screen.label": "The screen in reflections",
+        "setting.vertex_shapes.about": "NVIDIA only. Draws the game's mesh programs in the way its cards may do faster. The picture is the same. If the game starts with it off, turning it on needs a restart.",
+        "setting.vertex_shapes.label": "Shapes as vertex programs",
         "setting.traced_light.about": "usual: rays end at the game's stored light. real: they read the real surface and its lamps. max: earlier frames help too, with up to 0.5 GB more.",
         "setting.traced_light.label": "Light in Path Tracing Full",
         "setting.rr_water.about": "Tells Ray Reconstruction where the surface of the water is, for clearer reflections. Only with Ray Reconstruction.",

@@ -63,6 +63,7 @@ pub struct RootView {
 /// knows): behind the view's own end the console gives noughts, and a root view here what lies there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TableCbv {
+    pub register: u8,
     pub slot: u8,
     pub entry: u32,
     pub end: u32,
@@ -106,6 +107,8 @@ pub struct TableView {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Run {
     pub param: u32,
+    /// The register of the first.
+    pub first: u32,
     pub count: u32,
     pub views: Vec<(u32, TableView)>,
     /// Title root parameters, not indices into the context's four tables. Bindings accept the full u8 range.
@@ -113,12 +116,12 @@ pub struct Run {
 }
 
 impl Run {
-    pub(super) fn new(param: u32, count: u32, views: Vec<(u32, TableView)>) -> Self {
+    pub(super) fn new(param: u32, first: u32, count: u32, views: Vec<(u32, TableView)>) -> Self {
         let mut slot_mask = [0; 4];
         for (_, v) in &views {
             slot_mask[usize::from(v.slot / 64)] |= 1 << (v.slot % 64);
         }
-        Self { param, count, views, slot_mask }
+        Self { param, first, count, views, slot_mask }
     }
 
     #[inline]
@@ -240,6 +243,11 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// Of a pipeline whose arguments the recorder does not set by a plan.
+    pub(super) fn nothing() -> Plan {
+        Plan { slot_entries: Vec::new(), slot_index: SlotIndex::new(&[]), system: None, reno4: None, stages: Vec::new(), dwords: 0 }
+    }
+
     #[inline]
     pub fn slot_entries_of(&self, slot: u8) -> &[(u8, u32)] {
         self.slot_index.range(&self.slot_entries, slot)

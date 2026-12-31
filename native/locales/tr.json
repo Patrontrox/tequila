@@ -2060,6 +2060,8 @@
         "setting.glass_guard.label": "RTX 50'de kırık cam",
         "setting.mirror_screen.about": "Max Ray Tracing ile. light: ekranda görünen, gerçek ışığıyla yansır, zemindeki neon gibi. first: ışınlar önce oraya bakar. off: yalnızca ışınlar.",
         "setting.mirror_screen.label": "Yansımalarda ekran",
+        "setting.vertex_shapes.about": "Yalnızca NVIDIA. Oyunun şekillerini bu kartların daha hızlı yapabileceği biçimde çizer. Görüntü aynıdır. Oyun kapalıyken başlarsa açmak için yeniden başlatın.",
+        "setting.vertex_shapes.label": "Şekiller köşe programı olarak",
         "setting.traced_light.about": "usual: oyunun kayıtlı ışığı. real: gerçek yüzeyler ve lambalar. max: önceki kareler de yardım eder, 0,5 GB'a kadar fazla bellek.",
         "setting.traced_light.label": "Path Tracing Full ışığı",
         "setting.rr_water.about": "Ray Reconstruction'a su yüzeyinin yerini söyler, yansımalar netleşir. Yalnızca Ray Reconstruction ile.",

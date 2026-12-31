@@ -134,6 +134,9 @@ impl Submission {
             }
             pair.sent = true;
             pair.holds.append(&mut open.holds);
+            if let Some(ahead) = &open.ahead {
+                pairs[ahead.number].sent = true;
+            }
             true
         };
         if !prepare(first) {

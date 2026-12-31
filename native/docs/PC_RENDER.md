@@ -1817,6 +1817,7 @@ as the launcher does, counts as if it had been chosen in F10.
 | `LARP_PC_RENDER_BESIDE=0` | neural rendering and generated pictures are made on the engine's queue, not beside the next frame |
 | `LARP_PC_DLSS_CPU_FAST=0` | what the engine asks its upscaler (where the next picture lies within a pixel) waits again while DLSS or Ray Reconstruction records a picture (about 0.27 ms with an RTX 4080, longer while a feature is made); the answers are the same. While FSR or XeSS is in use it always waits |
 | `LARP_MESH_TRIM=0` | mesh programs hand on what no pixel program reads ("Outputs that nothing reads"); `all`: also those of which the card holds eight and more leave it out |
+| `LARP_PC_RENDER_VERTEX=0`, `=1`, `=<file>.txt` | mesh programs stay mesh programs; are drawn as vertex programs on any card; or all but those the file lists, one hash a line (`corners.rs`). The switch "Shapes as vertex programs" comes first. `LARP_PC_CORNERS_RING_MB=32` halves the memory for it |
 | `LARP_MESH_PACK=0` | mesh programs hand on values of 16 bits in 32 |
 | `LARP_NATIVE_MESHES=0` | the title's mesh programs as translated, none of those written anew (`shaders/native`) |
 | `LARP_PC_MESH_2EE0=1` | opts back into the embedded `2ee026ab4e20bbd5` mesh override (off by default to avoid local light/shadow flickering) |

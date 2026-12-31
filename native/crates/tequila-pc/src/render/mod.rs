@@ -36,6 +36,7 @@ mod cardawake;
 pub(crate) mod clock;
 pub(crate) mod compared;
 pub(crate) mod compiled;
+mod corners;
 mod cpubound;
 mod crash;
 pub(crate) mod cvv;

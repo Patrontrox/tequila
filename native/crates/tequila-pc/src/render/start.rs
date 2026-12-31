@@ -195,7 +195,8 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     let pack = Arc::new(Pack::open(&places.programs)?
         .with_others(std::env::var_os("LARP_PC_RENDER_SWAP").map(Into::into))
         .with_enhanced_gore(&places.programs)
-        .with_profiles(&places.programs));
+        .with_profiles(&places.programs)
+        .with_vertices(super::corners::Vertices::asked()));
     let mapped = Instant::now();
     super::theirs::says(&pack);
     super::hdr::use_pack(&pack);

@@ -400,7 +400,7 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 
 /// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
 /// runs, so those that can change in play do.
-fn native_tests() -> [FileSetting; 14] {
+fn native_tests() -> [FileSetting; 15] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -466,6 +466,13 @@ fn native_tests() -> [FileSetting; 14] {
             "Off: only what the rays find. Light: what is on the screen is mirrored with its real light, like a neon wall in the floor before it. First: rays also look for it on the screen before they are traced, as on the PS5 Pro. Only with Max Ray Tracing. Changes at once, also while you play.",
             MIRROR,
             "light",
+        ),
+        native(
+            "vertex_shapes",
+            "Shapes as vertex programs",
+            "NVIDIA only. The game's shapes are drawn in the way its cards may do faster. The picture should be the same: turn it off if something flickers or is missing. Changes while you play, with some stutter the first time. If the game starts with it off, turning it on needs a restart.",
+            SWITCH,
+            "on",
         ),
         native(
             "rr_water",
