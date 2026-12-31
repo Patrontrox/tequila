@@ -1998,6 +1998,14 @@ So with `usual` a room that no light reaches keeps two thirds of the title's lig
 knows of it. That is the way it was made, not a fault; `real` is for the other look. It costs more, and nobody here has measured how much. Reflections in wet
 floors come from Max Ray Tracing and `mirror_screen`, whatever path tracing is on, unless `traced_mirrors` is.
 
+### Its programs are made beside the game
+
+`render/pt/programs.rs`. The programs of path tracing used to be made by the thread that draws, in the middle of the picture that first wanted one, and all
+over again after path tracing was off for a moment. Now a thread of their own makes them as soon as the choice that needs them is made (mode, light,
+reservoirs, cache, reflections), and they stay. A picture that comes before its program keeps the title's pass, or the title's probes where only the traced
+bounce is missing; the log counts that as `Soon`, and says how long all of them took and which took longest. What this saves in the game was not measured.
+`LARP_PC_PT_AHEAD=0`: as before.
+
 ### Path tracing in reflections
 
 `traced_mirrors` (page Tests, off) needs Full, Max Ray Tracing and Ray Reconstruction. Behind the title's rays, where it traced one, a ray of ours goes from
@@ -2026,6 +2034,9 @@ DLSS's features, the contexts of FSR and XeSS and Ray Reconstruction's surfaces 
 were left, asked each frame and when the engine ends or begins an upscaler. Two things did not (after Mandy, `c14a23fa0`): the texture of a picture that is to be
 sharpened went by the clock, five seconds later whatever the card still did, and stayed for good where the next upscaler needed none; and XeSS's contexts could
 go while its library still worked on the card by itself. The first asks the card now and is left with the upscaler, the second stays five seconds besides.
+
+Another generator of frames, or another number of pictures to a frame, has the same line (`frame generation changed`). What DLSS and Streamline keep to themselves
+is in the card's memory of that line, but nobody here can say when they give it back.
 
 Each change has a line in the log (`render/change.rs`): the card's memory and the PC's that it reads before, at most and after, when the last of the old one went
 back, and how long the frames took. It looks for 5 to 30 seconds and at nothing otherwise.

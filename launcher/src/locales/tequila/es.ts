@@ -3741,6 +3741,8 @@ export default {
   "Debug variable LARP_ATTACHMENT_BONE_GUARD": "=0 quita la protección de lo que cuelga de un objeto que se rompe. Sin ella el juego puede cerrarse.",
   "Debug variable LARP_CCD_PAIR_GUARD": "=0 quita la protección para choques en los que uno de los dos cuerpos ya no existe. Sin ella el juego puede cerrarse.",
   "Debug variable LARP_LEG_IK_GUARD": "=0 quita la protección para personajes cuyo cuerpo físico ha desaparecido, al calcular sus piernas y pies. Sin ella el juego puede cerrarse.",
+  "Debug variable LARP_MISSING_ITEMS_GUARD": "=0 quita la protección para vehículos a los que les falta una pieza interna cuando el juego les pone la suciedad. Sin ella el juego puede cerrarse, por ejemplo en un tiroteo con explosiones.",
+  "Debug variable LARP_PC_PT_AHEAD": "=0 hace que cada programa del Path Tracing se prepare justo cuando una imagen lo pide por primera vez, como antes: esa imagen tiene que esperar y se nota un tirón.",
   "Debug variable LARP_SECMO_COLLIDER_FIX": "=0 deja de rehacer las tablas de pelo, ropa y cadenas cuando cambia aquello a lo que apuntan.",
   "Debug variable LARP_WORLD_CLEAR_FIX": "=0 permite que una zona se vacíe mientras aún se está llenando, como antes.",
   "Debug variable LARP_REFLEX_WITHIN": "=0 hace que Reflex cuente solo fotogramas enteros, no las partes en que se envía cada uno. Manda el interruptor «Reflex dentro del fotograma» de Pruebas.",
