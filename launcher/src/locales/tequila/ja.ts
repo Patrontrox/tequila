@@ -795,4 +795,7 @@ export default {
   "Sparkling or flashing water on your Radeon?": "Radeon で水面がちらついたり点滅したりしますか？",
   "Turn on the Water sparkle workaround. It may reduce performance, and you can turn it off again in Settings > Advanced.": "水面ちらつき回避策を有効にしてください。パフォーマンスが低下する場合があり、「設定 > 詳細」からいつでもオフに戻せます。",
   "Turn on workaround": "回避策を有効にする",
+  "Softer shadow noise": "影のノイズを柔らかく",
+  "Smooths the grain in ray-traced sun shadows under trees. The edges of those shadows get softer than on the PS5 Pro.": "木の下にできるレイトレーシングの太陽の影のざらつきを滑らかにします。影の縁は PS5 Pro より柔らかくなります。",
+  "Ray-traced shadows of the sun. Ultra: twice as many rays as High (native engine only).": "太陽のレイトレーシングによる影。Ultra: High の 2 倍のレイを使います（ネイティブエンジンのみ）。",
 } satisfies Record<string, string>

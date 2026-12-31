@@ -264,6 +264,13 @@ fn native_ray_tracing() -> [FileSetting; 12] {
             "on",
         ),
         native(
+            "softer_shadow_noise",
+            "Softer shadow noise",
+            "Smooths the grain in ray-traced sun shadows under trees. The edges of those shadows get softer than on the PS5 Pro.",
+            SWITCH,
+            "off",
+        ),
+        native(
             "shadow_lift",
             "Gray shadow lift",
             "Makes the dark parts of the finished picture lighter; bright ones and the interface stay. In HDR black stays black as well.",
@@ -2709,6 +2716,7 @@ mod tests {
             ("hw_rt_positions", "on"),
             ("hw_rt_compact", "title"),
             ("water_light", "off"),
+            ("softer_shadow_noise", "on"),
         ]
         .map(|(k, v)| (k.into(), v.into()))
         .into();

@@ -117,6 +117,7 @@ stage of the usual form: `Pack::second(hash, stage, form)`.
 | 81 `RAW_SHADOWS`, the sun's | `ffd9788ba9fec033`, `693d1d787d4a22eb`, `7ec122fc9eedf367`, `c256ba4a5ae07ebe`, `58eaf4a171102e0a` | `LARP_RAW_SHADOWS=sun` or `1`, while Ray Reconstruction upscales |
 | 81 `RAW_SHADOWS`, the lamps' | `96ccb14ef981fd85`, `0e64f14fae060d04`, `002e93a6cc2aa355`, `dbdbf36298727135`, `b1eb5db361c10621`, `c07823591d4c66c0` | `LARP_RAW_SHADOWS=1`, while Ray Reconstruction upscales |
 | 82 `TITLES`, the title's own | all 140 compute and 10 pixel programs of `shaders/replace` that the pack takes, but for the seven named below | see below |
+| 86 `FINER` | `ffd9788ba9fec033`, `a41f0b553a07e79d`, `693d1d787d4a22eb`, `22f3f0f74693bff9`, `7ec122fc9eedf367`, `221925bf9ed4e06e` | "Ray-traced sun shadows" at Ultra |
 | 83 `NATIVE`, 84 `NATIVE_PACKED` | the mesh programs of `shaders/native`, for the place of form 0 and of form 3 | on; `LARP_NATIVE_MESHES=0` |
 
 * **80** is made with the keep mask `0x444`, the classic version's; another one (`LARP_RR_RAW_KEEP`, diagnostics alone) needs another pack. The five go

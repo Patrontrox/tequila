@@ -795,4 +795,7 @@ export default {
   "Sparkling or flashing water on your Radeon?": "هل يظهر وميض أو لمعان في المياه على بطاقة Radeon لديك؟",
   "Turn on the Water sparkle workaround. It may reduce performance, and you can turn it off again in Settings > Advanced.": "فعّل حل وميض المياه البديل. قد يقلل الأداء، ويمكنك إيقافه مجددًا من الإعدادات > متقدم.",
   "Turn on workaround": "تفعيل الحل البديل",
+  "Softer shadow noise": "ضوضاء ظلال أنعم",
+  "Smooths the grain in ray-traced sun shadows under trees. The edges of those shadows get softer than on the PS5 Pro.": "يخفّف الحبيبات في ظلال الشمس بتتبع الأشعة تحت الأشجار. تصبح حواف هذه الظلال أنعم مما هي على PS5 Pro.",
+  "Ray-traced shadows of the sun. Ultra: twice as many rays as High (native engine only).": "ظلال الشمس بتتبع الأشعة. Ultra: ضعف عدد أشعة High (المحرك الأصلي فقط).",
 } satisfies Record<string, string>

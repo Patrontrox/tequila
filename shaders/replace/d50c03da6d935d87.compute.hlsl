@@ -168,7 +168,7 @@ bool site0_commits(float cand_t, uint cand_instance_id, uint cand_contribution, 
         uint b15 = min(b14, 999999u);
         uint b16 = asuint(asfloat(view_shifts.Load<uint>((min((min(b14, 2097151u) << 2u), 2147483584u) >> 2u) * 4 + 0)));
         uint b17 = b9 + b16;
-        b13 = (true && (true && (true && sun_leaf_commits((3u == (7u & asuint(asfloat(heap_ByteAddressBuffer(b15).Load<uint>((min(((b17 < b16) ? b9 : b17), 2147483584u) >> 2u) * 4 + 0))))), b15, b17, a7)))) ? 4294967295u : 0u;
+        b13 = (true && (true && (true && sun_leaf_commits((3u == (7u & asuint(asfloat(heap_ByteAddressBuffer(b15).Load<uint>((min(((b17 < b16) ? b9 : b17), 2147483584u) >> 2u) * 4 + 0))))), b15, b17, _63)))) ? 4294967295u : 0u;
     }
     else
     {
@@ -275,7 +275,7 @@ bool site1_commits(float cand_t, uint cand_instance_id, uint cand_contribution, 
         uint b14 = min(b13, 999999u);
         uint b15 = asuint(asfloat(view_shifts.Load<uint>((min((min(b13, 2097151u) << 2u), 2147483584u) >> 2u) * 4 + 0)));
         uint b16 = b8 + b15;
-        b12 = (true && (true && (true && sun_leaf_commits((3u == (7u & asuint(asfloat(heap_ByteAddressBuffer(b14).Load<uint>((min(((b16 < b15) ? b8 : b16), 2147483584u) >> 2u) * 4 + 0))))), b14, b16, a8)))) ? 4294967295u : 0u;
+        b12 = (true && (true && (true && sun_leaf_commits((3u == (7u & asuint(asfloat(heap_ByteAddressBuffer(b14).Load<uint>((min(((b16 < b15) ? b8 : b16), 2147483584u) >> 2u) * 4 + 0))))), b14, b16, _63)))) ? 4294967295u : 0u;
     }
     else
     {
@@ -383,7 +383,7 @@ bool site2_commits(float cand_t, uint cand_instance_id, uint cand_contribution, 
         uint b15 = min(b14, 999999u);
         uint b16 = asuint(asfloat(view_shifts.Load<uint>((min((min(b14, 2097151u) << 2u), 2147483584u) >> 2u) * 4 + 0)));
         uint b17 = b9 + b16;
-        b13 = (true && (true && (true && sun_leaf_commits((3u == (7u & asuint(asfloat(heap_ByteAddressBuffer(b15).Load<uint>((min(((b17 < b16) ? b9 : b17), 2147483584u) >> 2u) * 4 + 0))))), b15, b17, a7)))) ? 4294967295u : 0u;
+        b13 = (true && (true && (true && sun_leaf_commits((3u == (7u & asuint(asfloat(heap_ByteAddressBuffer(b15).Load<uint>((min(((b17 < b16) ? b9 : b17), 2147483584u) >> 2u) * 4 + 0))))), b15, b17, _63)))) ? 4294967295u : 0u;
     }
     else
     {
@@ -491,7 +491,7 @@ bool site3_commits(float cand_t, uint cand_instance_id, uint cand_contribution, 
         uint b15 = min(b14, 999999u);
         uint b16 = asuint(asfloat(view_shifts.Load<uint>((min((min(b14, 2097151u) << 2u), 2147483584u) >> 2u) * 4 + 0)));
         uint b17 = b9 + b16;
-        b13 = (true && (true && (true && sun_leaf_commits((3u == (7u & asuint(asfloat(heap_ByteAddressBuffer(b15).Load<uint>((min(((b17 < b16) ? b9 : b17), 2147483584u) >> 2u) * 4 + 0))))), b15, b17, a7)))) ? 4294967295u : 0u;
+        b13 = (true && (true && (true && sun_leaf_commits((3u == (7u & asuint(asfloat(heap_ByteAddressBuffer(b15).Load<uint>((min(((b17 < b16) ? b9 : b17), 2147483584u) >> 2u) * 4 + 0))))), b15, b17, _63)))) ? 4294967295u : 0u;
     }
     else
     {
@@ -598,7 +598,7 @@ bool site4_commits(float cand_t, uint cand_instance_id, uint cand_contribution, 
         uint b14 = min(b13, 999999u);
         uint b15 = asuint(asfloat(view_shifts.Load<uint>((min((min(b13, 2097151u) << 2u), 2147483584u) >> 2u) * 4 + 0)));
         uint b16 = b8 + b15;
-        b12 = (true && (true && (true && sun_leaf_commits((3u == (7u & asuint(asfloat(heap_ByteAddressBuffer(b14).Load<uint>((min(((b16 < b15) ? b8 : b16), 2147483584u) >> 2u) * 4 + 0))))), b14, b16, a8)))) ? 4294967295u : 0u;
+        b12 = (true && (true && (true && sun_leaf_commits((3u == (7u & asuint(asfloat(heap_ByteAddressBuffer(b14).Load<uint>((min(((b16 < b15) ? b8 : b16), 2147483584u) >> 2u) * 4 + 0))))), b14, b16, _63)))) ? 4294967295u : 0u;
     }
     else
     {
@@ -706,7 +706,7 @@ bool site5_commits(float cand_t, uint cand_instance_id, uint cand_contribution, 
         uint b15 = min(b14, 999999u);
         uint b16 = asuint(asfloat(view_shifts.Load<uint>((min((min(b14, 2097151u) << 2u), 2147483584u) >> 2u) * 4 + 0)));
         uint b17 = b9 + b16;
-        b13 = (true && (true && (true && sun_leaf_commits((3u == (7u & asuint(asfloat(heap_ByteAddressBuffer(b15).Load<uint>((min(((b17 < b16) ? b9 : b17), 2147483584u) >> 2u) * 4 + 0))))), b15, b17, a7)))) ? 4294967295u : 0u;
+        b13 = (true && (true && (true && sun_leaf_commits((3u == (7u & asuint(asfloat(heap_ByteAddressBuffer(b15).Load<uint>((min(((b17 < b16) ? b9 : b17), 2147483584u) >> 2u) * 4 + 0))))), b15, b17, _63)))) ? 4294967295u : 0u;
     }
     else
     {
@@ -784,6 +784,8 @@ bool site5_commits(float cand_t, uint cand_instance_id, uint cand_contribution, 
 
 void comp_main()
 {
+    sun_leaf_tables = asuint(_58_m0[1u].x);
+    sun_leaf_told(asuint(_58_m0[0u].x));
     uint _89 = WaveReadLaneFirst(gl_LocalInvocationIndex);
     uint _94 = (_89 & 4294967264u) + WaveGetLaneIndex();
     uint _95 = _94 % 8u;
@@ -1291,6 +1293,7 @@ void comp_main()
                     _1724 = asuint(_1683);
                 }
                 float _1744 = asfloat(_1724);
+                sun_leaf_width(_1744);
                 float _1745 = (-0.0f) - _1744;
                 float _1751 = sqrt(mad(_1745, _1744, 1.0f));
                 uint _1758 = asuint(heap_Buffer_float4(min(asuint(asfloat(table_lists.Load<uint>((min((((_164 + 576u) >> 5u) << 2u), 2147483584u) >> 2u) * 4 + 0))), 999999u)).Load(min((((127u & _415) | (114688u & (_226 << 11u))) | (16256u & (_416 << 7u))), 134217727u)).x);
@@ -2852,7 +2855,7 @@ void comp_main()
                                     }
                                     rq_count = rq_count + 1u;
                                     // a non-opaque candidate: the body decides; its commit ends the walk (accept-first)
-                                    if ((rq.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) && sun_leaf_candidate(rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics(), rq.CandidateTriangleFrontFace()) && site0_commits(rq.CandidateTriangleRayT(),
+                                    if ((rq.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) && sun_leaf_candidate(rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics(), rq.CandidateTriangleFrontFace(), rq.CandidateTriangleRayT()) && site0_commits(rq.CandidateTriangleRayT(),
                                         rq.CandidateInstanceID(), rq.CandidateInstanceContributionToHitGroupIndex(), rq.CandidateGeometryIndex(), _164, _1992, _3729, _1990, _3728, _2002, _3730, _64))
                                     {
                                         rq.CommitNonOpaqueTriangleHit();
@@ -3091,7 +3094,7 @@ void comp_main()
                                                     }
                                                     rq_count = rq_count + 1u;
                                                     // a non-opaque candidate: the body decides; its commit ends the walk (accept-first)
-                                                    if ((rq.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) && sun_leaf_candidate(rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics(), rq.CandidateTriangleFrontFace()) && site1_commits(rq.CandidateTriangleRayT(),
+                                                    if ((rq.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) && sun_leaf_candidate(rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics(), rq.CandidateTriangleFrontFace(), rq.CandidateTriangleRayT()) && site1_commits(rq.CandidateTriangleRayT(),
                                                         rq.CandidateInstanceID(), rq.CandidateInstanceContributionToHitGroupIndex(), rq.CandidateGeometryIndex(), _7332, _1992, _7376, _1990, _7415, _164, _2002, _7373, _64))
                                                     {
                                                         rq.CommitNonOpaqueTriangleHit();
@@ -3355,7 +3358,7 @@ void comp_main()
                                                 }
                                                 rq_count = rq_count + 1u;
                                                 // a non-opaque candidate: the body decides; its commit ends the walk (accept-first)
-                                                if ((rq.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) && sun_leaf_candidate(rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics(), rq.CandidateTriangleFrontFace()) && site2_commits(rq.CandidateTriangleRayT(),
+                                                if ((rq.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) && sun_leaf_candidate(rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics(), rq.CandidateTriangleFrontFace(), rq.CandidateTriangleRayT()) && site2_commits(rq.CandidateTriangleRayT(),
                                                     rq.CandidateInstanceID(), rq.CandidateInstanceContributionToHitGroupIndex(), rq.CandidateGeometryIndex(), _164, _1992, _3729, _1990, _3728, _2002, _3730, _64))
                                                 {
                                                     rq.CommitNonOpaqueTriangleHit();
@@ -4027,7 +4030,7 @@ void comp_main()
                     {
                         _15626 = 0u;
                     }
-                    uint _15628 = (_632 || _15321) ? 1065353216u : 1073741824u;
+                    uint _15628 = sun_leaf_count((_632), (_15321), 1073741824u);
                     uint _16289;
                     uint _16290;
                     uint _16291;
@@ -4353,7 +4356,7 @@ void comp_main()
                     uint _16303 = asuint(_16302);
                     float _16312 = asfloat(_15626);
                     float _16313 = _16312 + _16312;
-                    float _16315 = 1.0f / ((((_16303 | 1065353216u) & 2147483647u) == 0u) ? asfloat(_16303 & 1065353216u) : max(_16302, 1.0f));
+                    float _16315 = 1.0f / ((((_16303 | 1065353216u) & 2147483647u) == 0u) ? asfloat(_16303 & 1065353216u) : sun_leaf_blur(_16302));
                     float _16319 = 0.5f + _16301;
                     uint _16320 = (0.000244140625f <= asfloat(_16295)) ? _16295 : 0u;
                     uint _16323 = ((uint(_15325.x != 0u) != 0u) ? ((0u != _1027) || _15530) : _15530) ? asuint(_16313) : _15626;
@@ -7309,7 +7312,7 @@ void comp_main()
                         uint _48290;
                         if (WaveActiveAnyTrue(_23077))
                         {
-                            _48290 = (((WaveActiveAnyTrue(_15321 ? false : _23077)) ? 0u : 1u) != 0u) ? SUN_LEAF_MARK : 0u;
+                            _48290 = (((WaveActiveAnyTrue(_15321 ? false : _23077)) ? 0u : 1u) != 0u) ? sun_leaf_mark() : 0u;
                         }
                         else
                         {
@@ -7721,6 +7724,7 @@ void comp_main()
                     _24304 = asuint(_24263);
                 }
                 float _24320 = asfloat(_24304);
+                sun_leaf_width(_24320);
                 float _24321 = (-0.0f) - _24320;
                 uint _24330 = asuint(heap_Buffer_float4(min(asuint(asfloat(table_lists.Load<uint>((min((((_164 + 576u) >> 5u) << 2u), 2147483584u) >> 2u) * 4 + 0))), 999999u)).Load(min((((127u & _249) | (114688u & (_226 << 11u))) | (16256u & (_250 << 7u))), 134217727u)).x);
                 float _24339 = sqrt(mad(_24321, _24320, 1.0f));
@@ -9312,7 +9316,7 @@ void comp_main()
                                     }
                                     rq_count = rq_count + 1u;
                                     // a non-opaque candidate: the body decides; its commit ends the walk (accept-first)
-                                    if ((rq.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) && sun_leaf_candidate(rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics(), rq.CandidateTriangleFrontFace()) && site3_commits(rq.CandidateTriangleRayT(),
+                                    if ((rq.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) && sun_leaf_candidate(rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics(), rq.CandidateTriangleFrontFace(), rq.CandidateTriangleRayT()) && site3_commits(rq.CandidateTriangleRayT(),
                                         rq.CandidateInstanceID(), rq.CandidateInstanceContributionToHitGroupIndex(), rq.CandidateGeometryIndex(), _164, _24553, _26283, _24562, _26282, _24551, _26281, _64))
                                     {
                                         rq.CommitNonOpaqueTriangleHit();
@@ -9543,7 +9547,7 @@ void comp_main()
                                                     }
                                                     rq_count = rq_count + 1u;
                                                     // a non-opaque candidate: the body decides; its commit ends the walk (accept-first)
-                                                    if ((rq.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) && sun_leaf_candidate(rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics(), rq.CandidateTriangleFrontFace()) && site4_commits(rq.CandidateTriangleRayT(),
+                                                    if ((rq.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) && sun_leaf_candidate(rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics(), rq.CandidateTriangleFrontFace(), rq.CandidateTriangleRayT()) && site4_commits(rq.CandidateTriangleRayT(),
                                                         rq.CandidateInstanceID(), rq.CandidateInstanceContributionToHitGroupIndex(), rq.CandidateGeometryIndex(), _29831, _24553, _29872, _24562, _29875, _24551, _29914, _164, _64))
                                                     {
                                                         rq.CommitNonOpaqueTriangleHit();
@@ -9794,7 +9798,7 @@ void comp_main()
                                                 }
                                                 rq_count = rq_count + 1u;
                                                 // a non-opaque candidate: the body decides; its commit ends the walk (accept-first)
-                                                if ((rq.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) && sun_leaf_candidate(rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics(), rq.CandidateTriangleFrontFace()) && site5_commits(rq.CandidateTriangleRayT(),
+                                                if ((rq.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) && sun_leaf_candidate(rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics(), rq.CandidateTriangleFrontFace(), rq.CandidateTriangleRayT()) && site5_commits(rq.CandidateTriangleRayT(),
                                                     rq.CandidateInstanceID(), rq.CandidateInstanceContributionToHitGroupIndex(), rq.CandidateGeometryIndex(), _164, _24553, _26283, _24562, _26282, _24551, _26281, _64))
                                                 {
                                                     rq.CommitNonOpaqueTriangleHit();
@@ -10450,7 +10454,7 @@ void comp_main()
                     {
                         _38090 = 0u;
                     }
-                    uint _38092 = (_23272 || _37794) ? 1065353216u : 1073741824u;
+                    uint _38092 = sun_leaf_count((_23272), (_37794), 1073741824u);
                     uint _38749;
                     uint _38750;
                     uint _38751;
@@ -10766,7 +10770,7 @@ void comp_main()
                     uint _38761 = asuint(_38760);
                     float _38770 = asfloat(_38090);
                     float _38771 = _38770 + _38770;
-                    float _38773 = 1.0f / ((((_38761 | 1065353216u) & 2147483647u) == 0u) ? asfloat(_38761 & 1065353216u) : max(_38760, 1.0f));
+                    float _38773 = 1.0f / ((((_38761 | 1065353216u) & 2147483647u) == 0u) ? asfloat(_38761 & 1065353216u) : sun_leaf_blur(_38760));
                     float _38776 = 0.5f + _38759;
                     uint _38777 = (0.000244140625f <= asfloat(_38754)) ? _38754 : 0u;
                     uint _38780 = ((uint(_37798.x != 0u) != 0u) ? ((0u != _23647) || _38002) : _38002) ? asuint(_38771) : _38090;
@@ -13702,7 +13706,7 @@ void comp_main()
                         uint _47719;
                         if (WaveActiveAnyTrue(_45521))
                         {
-                            _47719 = (((WaveActiveAnyTrue(_37794 ? false : _45521)) ? 0u : 1u) != 0u) ? SUN_LEAF_MARK : 0u;
+                            _47719 = (((WaveActiveAnyTrue(_37794 ? false : _45521)) ? 0u : 1u) != 0u) ? sun_leaf_mark() : 0u;
                         }
                         else
                         {

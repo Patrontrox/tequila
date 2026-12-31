@@ -68,6 +68,8 @@ pub const TITLES: u8 = 82;
 pub const NATIVE: u8 = 83;
 const NATIVE_PACKED: u8 = 84;
 pub(super) const FINE_HAIR: u8 = 85;
+/// Two rays of the sun for each of the usual one: for its traced shadows at Ultra ([`super::sun_rays`]).
+pub(super) const FINER: u8 = 86;
 pub(super) const STRANDS: u64 = 0x1df9_1ec8_1a67_8fd0;
 pub(super) const HAIR_BLUR: u64 = 0x3c0e_9845_3749_9224;
 /// A mesh program as the vertex program it once was ([`super::corners`]), and its compute program for the numbers of corners. (Written by

@@ -142,6 +142,7 @@ pub(crate) mod programs;
 pub(crate) mod raw;
 mod raw_seen;
 mod raw_shadows;
+pub(crate) mod sun_rays;
 mod raw_screen;
 mod raw_title;
 pub(crate) mod rays;

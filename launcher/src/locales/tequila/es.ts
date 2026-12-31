@@ -3814,4 +3814,8 @@ export default {
   "Debug variable LARP_PC_RT_KEEP_WHOLE": "Las estructuras de ray tracing que se actualizan conservan su tamaño completo en vez de compactarse. En NVIDIA con Linux ya es así.",
   "Debug variable LARP_ROUND_POINT_SAMPLES": "Con 0, las NVIDIA vuelven a leer a veces el píxel de al lado en resoluciones que no son potencia de dos. Con 1 la corrección se usa en cualquier tarjeta. Hay que volver a preparar los shaders.",
   "Debug variable LARP_GATHER_ADDRESS": "Con 0, las texturas que se repiten vuelven a cortarse en el borde cuando se leen cuatro píxeles a la vez. Hay que volver a preparar los shaders.",
+  "Softer shadow noise": "Sombras de hojas con menos grano",
+  "Smooths the grain in ray-traced sun shadows under trees. The edges of those shadows get softer than on the PS5 Pro.": "Suaviza el grano de las sombras del sol con trazado de rayos bajo los árboles. A cambio, los bordes de esas sombras quedan más difuminados que en PS5 Pro.",
+  "Ray-traced shadows of the sun. Ultra: twice as many rays as High (native engine only).": "Sombras del sol con trazado de rayos. En Ultra se trazan el doble de rayos que en Alto (solo en la versión nativa).",
+  "Ray-traced shadows of the sun. Ultra: twice as many rays as High.": "Sombras del sol con trazado de rayos. En Ultra se trazan el doble de rayos que en Alto.",
 } satisfies Record<string, string>

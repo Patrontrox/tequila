@@ -669,6 +669,8 @@ fn tell(o: &Opt) {
     match o.def.target {
         // (The engine counts its time by the field; how long a frame really takes is the renderer's.)
         Target::Field { .. } if o.def.key == "frame_rate" => crate::render::frames::limit(value.map(|v| v.round() as u32)),
+        // (The engine draws Ultra as High: what is more there is ours.)
+        Target::Field { .. } if o.def.key == "rt_directional_shadows" => crate::render::sun_rays::quality(value),
         Target::DisplayMode => crate::system::window::covers(value != Some(0.0)),
         Target::HudPlacement => crate::render::laid::set_radar_at_edge(value == Some(1.0)),
         Target::HudScale => crate::render::laid::set_radar_scale(value.unwrap_or(1.0) as f32),
@@ -785,6 +787,7 @@ fn tell_ours(what: Ours, value: Option<f64>) {
             // (Before the engine is there its code is not known yet: `install` asks again.)
             crate::engine::cutscene_bars::show(value != Some(0.0));
         }
+        Ours::SofterShadows => crate::render::sun_rays::soften(value == Some(1.0)),
         Ours::HdrBrightness => crate::render::hdr::set_brightness(value.unwrap_or(1.0) as f32),
         Ours::DolbyVision => crate::render::hdr::dolby::set(crate::render::hdr::dolby::Mode::of(value)),
         Ours::HdrPeak => crate::render::hdr::set_peak(value.unwrap_or(0.0) as f32),

@@ -77,6 +77,8 @@ fn main() {
         }
     }
     let (mut usual, mut raw, mut native) = (merged.into_iter().collect::<Vec<_>>(), sources(&root.join("raw")), sources(&native));
+    // (A sun with more rays: those of the next finer program, `finer.hlsli`.)
+    let finer: Vec<_> = sources(&native_replace.join("finer")).into_iter().filter(|(name, _)| usual.iter().any(|(there, _)| there == name)).collect();
     // Only mesh programs with a declared pack interface provide forms 83/84.
     // Sources that already ship as verified form-0 native_overrides in tequila-pc are excluded here.
     let native_overrides = shaders.join("../native/crates/tequila-pc/shaders/native_overrides");
@@ -97,6 +99,7 @@ fn main() {
     let traces = |name: &str| [&native_replace, &root].iter().any(|dir| dir.join(format!("{name}.views")).is_file());
     jobs.extend(usual.iter().filter(|(name, _)| traces(name)).map(|(name, from)| (out.join(format!("{name}.no-rays.dxil")), &**name, &**from, "NO_RAYS")));
     jobs.extend(raw.iter().map(|(name, from)| (out.join(format!("{name}.raw.dxil")), &**name, &**from, "")));
+    jobs.extend(finer.iter().map(|(name, from)| (out.join(format!("{name}.finer.dxil")), &**name, &**from, "")));
     jobs.extend(packed.iter().map(|(name, from)| (out.join(format!("{name}.packed.dxil")), &**name, &**from, "PACKED_HALVES=1")));
     for (name, from) in &native {
         jobs.push((out.join(format!("{name}.native.dxil")), name, from, ""));
@@ -183,7 +186,16 @@ fn main() {
         let hash = name.strip_suffix(".compute").expect("a raw version is of a compute program");
         list += &format!("(0x{hash}, include_bytes!({:?})),\n", out.join(format!("{name}.raw.dxil")));
     }
-    list += "];\npub(crate) static NATIVE: &[Native] = &[\n";
+    list += "];\npub(crate) static FINER: &[(u64, &[u8])] = &[\n";
+    for (name, _) in &finer {
+        let hash = name.strip_suffix(".compute").expect("a finer version is of a compute program");
+        list += &format!("(0x{hash}, include_bytes!({:?})),\n", out.join(format!("{name}.finer.dxil")));
+    }
+    // (Here and not in ours.rs: that file is in the recipe of the packs for cards without rays, which would all be made again.)
+    list += "];\n/// The trace of the sun's shadow `hash` with more rays (`shaders/native-replace/finer`). It binds what the usual one does.\n\
+        pub(crate) fn finer(hash: u64) -> Option<Ours> {\n    let code = FINER.iter().find(|f| f.0 == hash)?.1;\n    \
+        of(hash, HwStage::Cs).map(|o| Ours { code, ..*o })\n}\n";
+    list += "pub(crate) static NATIVE: &[Native] = &[\n";
     for (name, from) in &native {
         let (hash, stage) = name.split_once('.').expect("two parts");
         let text = std::fs::read_to_string(from).expect("a source");

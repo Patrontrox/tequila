@@ -393,7 +393,12 @@ impl Programs {
 
     /// The pipeline of a draw with the title's own programs where the usual ones are ours, if it is there now ([`super::recorder::prove`]).
     pub(super) fn titles(&self, p: &Program) -> Option<Arc<Made>> {
-        let made = self.pipelines.get(&Pipeline { form: super::pack::TITLES, ..p.of.clone() }, false);
+        self.otherwise(p, super::pack::TITLES)
+    }
+
+    /// The pipeline of a draw in another form, if it is there now. It is made from the first call on.
+    pub(super) fn otherwise(&self, p: &Program, form: u8) -> Option<Arc<Made>> {
+        let made = self.pipelines.get(&Pipeline { form, ..p.of.clone() }, false);
         if let Some(why) = made.failed() {
             self.say(why);
         }

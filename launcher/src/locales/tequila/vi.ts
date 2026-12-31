@@ -970,4 +970,7 @@ export default {
   "Sparkling or flashing water on your Radeon?": "Mặt nước bị lấp lánh hoặc nhấp nháy trên card Radeon?",
   "Turn on the Water sparkle workaround. It may reduce performance, and you can turn it off again in Settings > Advanced.": "Bật cách khắc phục nhấp nháy mặt nước. Tùy chọn này có thể làm giảm hiệu năng và bạn có thể tắt lại trong Cài đặt > Nâng cao.",
   "Turn on workaround": "Bật cách khắc phục",
+  "Softer shadow noise": "Nhiễu bóng đổ mềm hơn",
+  "Smooths the grain in ray-traced sun shadows under trees. The edges of those shadows get softer than on the PS5 Pro.": "Làm mịn hạt nhiễu trong bóng đổ mặt trời ray tracing dưới tán cây. Viền của các bóng này mềm hơn so với PS5 Pro.",
+  "Ray-traced shadows of the sun. Ultra: twice as many rays as High (native engine only).": "Bóng đổ ray tracing của mặt trời. Ultra: số tia gấp đôi High (chỉ engine gốc).",
 } satisfies Record<string, string>

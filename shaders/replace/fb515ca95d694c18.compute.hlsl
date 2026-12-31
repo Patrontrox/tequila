@@ -221,8 +221,8 @@ bool shadowCommits(inout ShadowQuery rq, ShadowView materials, ShadowView instan
     uint2 header = material.Load2(record);
     if ((header.y & 32u) == 0u)
     {
-        sun_leaf_candidate(rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics(), rq.CandidateTriangleFrontFace());
-        return sun_leaf_commits((header.x & 7u) == 3u, materials >> 4u, record, _68);
+        sun_leaf_candidate(rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics(), rq.CandidateTriangleFrontFace(), rq.CandidateTriangleRayT());
+        return sun_leaf_commits((header.x & 7u) == 3u, materials >> 4u, record, _67);
     }
 
     uint id = rq.CandidateInstanceID();
@@ -281,6 +281,8 @@ uint shadowCandidates(inout ShadowQuery rq, uint tableBase)
 
 void comp_main()
 {
+    sun_leaf_tables = asuint(_62_m0[1u].x);
+    sun_leaf_told(asuint(_62_m0[0u].x));
     // A group is one 32-lane wave. The population of the lower lane mask
     // is the lane index, even when only some lanes are active.
     uint4 _85 = asuint(_62_m0[1u]);
@@ -847,6 +849,7 @@ void comp_main()
                             _1677 = _1640;
                         }
                         float _1681 = asfloat(_1677);
+                        sun_leaf_width(_1681);
                         float _1682 = (-0.0f) - _1681;
                         float _1683 = _1682 * _1681;
                         float _1684 = _1683 + 1.0f;
@@ -6152,6 +6155,7 @@ void comp_main()
                                         _29033 = _28997;
                                     }
                                     float _29044 = asfloat(_29033);
+                                    sun_leaf_width(_29044);
                                     float _29045 = (-0.0f) - _29044;
                                     float _29046 = _29045 * _29044;
                                     float _29047 = _29046 + 1.0f;
@@ -11283,7 +11287,7 @@ void comp_main()
                                         uint _179564;
                                         if (countbits(WaveActiveBallot(_316 ? false : (_318 ? false : (_320 ? false : (_321 ? false : _54392)))).x) != 0u)
                                         {
-                                            _179564 = (_316 ? false : (_318 ? false : (_320 ? false : (_321 ? false : (((countbits(WaveActiveBallot(_316 ? false : (_318 ? false : (_320 ? false : (_321 ? false : (_28066 ? false : _54392))))).x) != 0u) ? 0u : 1u) != 0u))))) ? SUN_LEAF_MARK : 0u;
+                                            _179564 = (_316 ? false : (_318 ? false : (_320 ? false : (_321 ? false : (((countbits(WaveActiveBallot(_316 ? false : (_318 ? false : (_320 ? false : (_321 ? false : (_28066 ? false : _54392))))).x) != 0u) ? 0u : 1u) != 0u))))) ? sun_leaf_mark() : 0u;
                                         }
                                         else
                                         {
@@ -11835,6 +11839,7 @@ void comp_main()
                             _55599 = _55563;
                         }
                         float _55602 = asfloat(_55599);
+                        sun_leaf_width(_55602);
                         float _55603 = (-0.0f) - _55602;
                         float _55604 = _55603 * _55602;
                         float _55605 = _55604 + 1.0f;
@@ -17059,6 +17064,7 @@ void comp_main()
                                         _82697 = _82661;
                                     }
                                     float _82708 = asfloat(_82697);
+                                    sun_leaf_width(_82708);
                                     float _82709 = (-0.0f) - _82708;
                                     float _82710 = _82709 * _82708;
                                     float _82711 = _82710 + 1.0f;
@@ -22123,7 +22129,7 @@ void comp_main()
                                         uint _176749;
                                         if (countbits(WaveActiveBallot(_316 ? false : (_318 ? false : (_320 ? false : (_321 ? false : _108200)))).x) != 0u)
                                         {
-                                            _176749 = (_316 ? false : (_318 ? false : (_320 ? false : (_321 ? false : (((countbits(WaveActiveBallot(_316 ? false : (_318 ? false : (_320 ? false : (_321 ? false : (_81736 ? false : _108200))))).x) != 0u) ? 0u : 1u) != 0u))))) ? SUN_LEAF_MARK : 0u;
+                                            _176749 = (_316 ? false : (_318 ? false : (_320 ? false : (_321 ? false : (((countbits(WaveActiveBallot(_316 ? false : (_318 ? false : (_320 ? false : (_321 ? false : (_81736 ? false : _108200))))).x) != 0u) ? 0u : 1u) != 0u))))) ? sun_leaf_mark() : 0u;
                                         }
                                         else
                                         {
@@ -22654,6 +22660,7 @@ void comp_main()
                     }
                     uint _109365 = 127u & _282;
                     float _109366 = asfloat(_109363);
+                    sun_leaf_width(_109366);
                     float _109367 = (-0.0f) - _109366;
                     float _109368 = _109367 * _109366;
                     float _109369 = _109368 + 1.0f;
@@ -27669,6 +27676,7 @@ void comp_main()
                                     _136414 = _136378;
                                 }
                                 float _136423 = asfloat(_136414);
+                                sun_leaf_width(_136423);
                                 float _136424 = (-0.0f) - _136423;
                                 float _136425 = _136424 * _136423;
                                 float _136426 = _136425 + 1.0f;
@@ -32507,7 +32515,7 @@ void comp_main()
                                     uint _174121;
                                     if (countbits(WaveActiveBallot(_316 ? false : (_318 ? false : (_320 ? false : (_321 ? false : _161530)))).x) != 0u)
                                     {
-                                        _174121 = (_316 ? false : (_318 ? false : (_320 ? false : (_321 ? false : (((countbits(WaveActiveBallot(_316 ? false : (_318 ? false : (_320 ? false : (_321 ? false : (_135454 ? false : _161530))))).x) != 0u) ? 0u : 1u) != 0u))))) ? SUN_LEAF_MARK : 0u;
+                                        _174121 = (_316 ? false : (_318 ? false : (_320 ? false : (_321 ? false : (((countbits(WaveActiveBallot(_316 ? false : (_318 ? false : (_320 ? false : (_321 ? false : (_135454 ? false : _161530))))).x) != 0u) ? 0u : 1u) != 0u))))) ? sun_leaf_mark() : 0u;
                                     }
                                     else
                                     {

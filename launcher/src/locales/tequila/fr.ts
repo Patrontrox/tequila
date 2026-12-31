@@ -795,4 +795,7 @@ export default {
   "Sparkling or flashing water on your Radeon?": "Eau scintillante ou clignotante sur votre Radeon ?",
   "Turn on the Water sparkle workaround. It may reduce performance, and you can turn it off again in Settings > Advanced.": "Activez la solution de contournement pour le scintillement de l'eau. Cela peut réduire les performances et vous pouvez la désactiver dans Paramètres > Avancé.",
   "Turn on workaround": "Activer la solution",
+  "Softer shadow noise": "Bruit d’ombre adouci",
+  "Smooths the grain in ray-traced sun shadows under trees. The edges of those shadows get softer than on the PS5 Pro.": "Lisse le grain des ombres du soleil en ray tracing sous les arbres. Les bords de ces ombres sont plus doux que sur PS5 Pro.",
+  "Ray-traced shadows of the sun. Ultra: twice as many rays as High (native engine only).": "Ombres du soleil en ray tracing. Ultra : deux fois plus de rayons que High (moteur natif uniquement).",
 } satisfies Record<string, string>

@@ -49,6 +49,7 @@ use super::rays::Rays;
 use super::raw;
 use super::raw_seen;
 use super::raw_shadows::{self, Does};
+use super::sun_rays;
 use super::pack;
 use super::rr;
 use super::records::{self, Says, Words};
@@ -2482,6 +2483,19 @@ impl Recorder {
                     None => self.first_word = None,
                 }
             }
+            // (Raw traces are told something else, and have no finer form.)
+            let finer;
+            if self.first_word.is_none()
+                && let Some(hash) = self.hashes()[0]
+            {
+                self.first_word = sun_rays::word(hash);
+                if sun_rays::finer(hash) && self.program.as_ref().is_some_and(|(_, p)| p.is_usual(made)) {
+                    finer = self.program.as_ref().and_then(|(_, p)| r.programs.otherwise(p, pack::FINER));
+                    if let Some(finer) = &finer {
+                        made = finer;
+                    }
+                }
+            }
             let held = if self.opt2 { None } else { self.list() };
             let list = held.as_ref();
             if trail::on()
@@ -4441,6 +4455,14 @@ impl Recorder {
                 if let Some(to) = words.get_mut(i as usize) {
                     *to = word;
                 }
+            }
+            // (No program of the sun's names its first word where it binds things: the title never gives it one.)
+            if pipe != Pipe::Graphics
+                && let Some(word) = self.first_word
+                && !w.from.iter().any(|&(i, from)| i == 0 && !matches!(from, Source::Zero))
+                && let Some(first) = words.first_mut()
+            {
+                *first = word;
             }
             if self.for_corners && stage.stage == super::desc::Stage::Vertex {
                 for (to, from) in self.first_words.iter_mut().zip(&*words) {

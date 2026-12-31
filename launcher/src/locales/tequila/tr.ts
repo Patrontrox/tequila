@@ -795,4 +795,7 @@ export default {
   "Sparkling or flashing water on your Radeon?": "Radeon kartınızda suda parıltı veya yanıp sönme mi var?",
   "Turn on the Water sparkle workaround. It may reduce performance, and you can turn it off again in Settings > Advanced.": "Su parıltısı geçici çözümünü açın. Performansı azaltabilir ve Ayarlar > Gelişmiş bölümünden yeniden kapatabilirsiniz.",
   "Turn on workaround": "Geçici çözümü aç",
+  "Softer shadow noise": "Daha yumuşak gölge gürültüsü",
+  "Smooths the grain in ray-traced sun shadows under trees. The edges of those shadows get softer than on the PS5 Pro.": "Ağaçların altındaki ışın izlemeli güneş gölgelerindeki kumlanmayı yumuşatır. Bu gölgelerin kenarları PS5 Pro'dakinden daha yumuşak olur.",
+  "Ray-traced shadows of the sun. Ultra: twice as many rays as High (native engine only).": "Işın izlemeli güneş gölgeleri. Ultra: High'ın iki katı ışın (yalnızca yerel motor).",
 } satisfies Record<string, string>

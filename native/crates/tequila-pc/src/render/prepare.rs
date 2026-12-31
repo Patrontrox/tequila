@@ -742,7 +742,7 @@ const SECONDS: &str = "LARP_PC_RENDER_SECONDS";
 
 fn seconds() -> String {
     let all = if raw::wanted() { raw::forms() } else { Vec::new() };
-    let all: Vec<String> = all.into_iter().chain(raw_shadows::wanted()).map(|(hash, form)| format!("{hash:016x}:{form}")).collect();
+    let all: Vec<String> = all.into_iter().chain(raw_shadows::wanted()).chain(super::sun_rays::wanted()).map(|(hash, form)| format!("{hash:016x}:{form}")).collect();
     all.join(",")
 }
 
