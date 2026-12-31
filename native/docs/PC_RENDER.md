@@ -2011,7 +2011,7 @@ with neon and wet ground, a room lit through a window, and a shaded side street 
 | C | on | full | usual | off | sun shadows and contact; light should look nearly as in B |
 | D | on | full | real | off | the real bounce, and signs (`traced_glow` on and off) |
 | E | on | full | max | off | whether earlier frames calm it, and what stays behind when something moves |
-| C2 | on | full | real | on | as C, at the sea, a pool and a canal, with `traced_water` on and off |
+| D2 | on | full | real | on | as D, at the sea, a pool and a canal, with `traced_water` on and off |
 | D3 | on | full | real | off | as D, with `traced_bounces` 1, 2 and 3: rooms and roofed streets |
 | F | on | full | max | on | reflections |
 
