@@ -48,7 +48,7 @@ No clone failed. The changes of the day before were compared with `experimental`
 | `Ememas07/tequila#102` | taken. #104 to #106 are tools for finding flicker: to look at |
 | r3d `340a3b4c`, `6b547ce0`, `173a6399` | here already |
 | WingVIn `fbc70cfd` (full card: textures come back sooner) | Vulkan and AMD alone, one commit for everything: read by its notes, nothing taken. `um/resting.rs` and `um/allowance.rs` to look at for ideas |
-| Shiraz `957a49d2`, `7d422230` | not taken: ours waits 8 ms a frame, not 250. Its list of 578 pairs that players' draws waited for is to look at for "Prepare Shaders" |
+| Shiraz `957a49d2`, `7d422230` | not taken: ours waits 8 ms a frame, not 250. Its list of 578 pairs that players' draws waited for would change only the order here: our preparation makes everything the engine is known to create |
 | qfv, Valkyrie, Rafx, Miranda, Snap, VIctory-MA, Revive | titles alone, not compared |
 
 New in PortWatch's lists and reached from here: `ball-droid/xbox6pc` (`299fba1`), `Lkxex/LucVIa` (`752ba0d`), `zhu120212-dot/scarlett-larp-nvidia` (`61ea9ab`): none changed since the middle of December, code not read.
