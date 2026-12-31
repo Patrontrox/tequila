@@ -28,5 +28,6 @@ changes named below.
 | `github.com/HellzYeahh/PegasusVI`, `github.com/kaix777/kaixabank`, `git.gtahub.st/proneon/Vertex`, `github.com/motherforge/mothercore`, `github.com/cixxwastaken/larp-rtx` | classic line; to look at with the next classic work |
 | `git.gtahub.st/Canigia/ViceBar`, `github.com/nebulabeta/NebulaLauncher` | Tequila's engine with a launcher of their own |
 | `FaelSemW/Rafx-Nvidia`, `MrEikka/jaxe`, `BvtterFvcker/VIcious-Cycle`, `RicerBoy/DropItLikeItsHot`, `OBERON-gg/miranda`, `ScikuVRC/project-luna`, `MasterProgramX/valkyrie`, `fauxn9/Project-Echidna`, `ImTaneax/VIctory-RTX3050-4gb`, `lmaoroflexe/victory-lowmem` | nothing taken from their lists |
+| `apex-compute/ANR` | neural upscaling, ray reconstruction and frame generation for all cards, 0.2.0. No licence in it and the network is closed: its files must not be in our repository or releases |
 | `ReVIctory`, `VIctory-xmem`, `foxhound`, `hyphen`, `MiniXS`, GitHub's `larp` | taken down |
 | OceanDrive, ReVIve, GIMZZY, CNF, mythical-larp, Whiplash | not read: their hosts are not reached from here, or there is no source listed |

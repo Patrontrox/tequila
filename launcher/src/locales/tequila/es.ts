@@ -1395,6 +1395,7 @@ export default {
   "Debug variable LARP_RESIDENCY_PRIORITY": "Windows deja para lo último sacar de la VRAM las imágenes que se dibujan en cada fotograma. Con 0 no distingue.",
   "Debug variable LARP_RESIDENCY_RECLAIM": "Devuelve a la VRAM lo que Windows sacó de ella cuando vuelve a haber sitio. Con 0 se queda en la RAM.",
   "Debug variable LARP_REUSE_OPT": "Optimización del traductor de shaders: aprovecha lecturas ya hechas en otra parte del mismo shader. Con 0 se quita. Al cambiarla, los shaders se traducen otra vez.",
+  "Debug variable LARP_LAYER_GRADIENTS": "En tarjetas NVIDIA quita el brillo con grano de carreteras, piel y ropa. Con 0 vuelve a leer las texturas como antes.",
   "Debug variable LARP_ROAD_GRADIENTS": "Con 1 cambia cómo se filtran las texturas de la carretera. Apagado hasta comparar la imagen y lo que cuesta.",
   "Debug variable LARP_ROOT_BUDGET_GUARD": "Evita que un shader reciba más datos de los que admite la tarjeta. Con 0 se quita la protección. Al cambiarla, los shaders se traducen otra vez.",
   "Debug variable LARP_RRB": "Con poca VRAM, lleva texturas y otros datos a la RAM para que la tarjeta no se llene. Apagado por defecto; con espacio de sobra no mueve nada. Es «Reverse ReBAR» del menú F1.",

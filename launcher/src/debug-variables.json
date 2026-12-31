@@ -545,6 +545,7 @@
 {"name": "LARP_LASTING_WAIT_S", "in": "classic", "about": "LARP_LASTING_WAIT_S: the seconds work that is written once and read for long (Pending::blocks_draw: a dispatch, a decoration bake, a cached shadow) waits for its pipeline in play before it is left out."},
 {"name": "LARP_LATEWARP_PATH", "in": "native+classic", "about": "Frame Warp's library may lie in a folder of its own, as in Tequila: LARP_LATEWARP_PATH names it or the file, else reflex2 beside the program, or where NVIDIA's own programs leave it."},
 {"name": "LARP_LATE_MOST", "in": "classic"},
+{"name": "LARP_LAYER_GRADIENTS", "in": "classic", "about": "LARP_LAYER_GRADIENTS: a texture read behind a branch only some pixels of a quad take reads the level the whole quad asks for."},
 {"name": "LARP_LAZY_DRAWN_REPLAY", "in": "classic", "about": "Compute dispatches are synchronous."},
 {"name": "LARP_LDS_PRELOAD", "in": "classic", "about": "LARP_LDS_PRELOAD (on unless 0, off or false): loop-invariant, group-uniform raw buffer reads staged once into group shared memory."},
 {"name": "LARP_LDS_SCAN", "in": "classic", "about": "LARP_LDS_SCAN (on unless 0, off or false): the wave reductions and prefix sums of scan_blocks go through LDS (larp-more-better v0.6.3)."},
