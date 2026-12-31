@@ -13,6 +13,7 @@ mod async_jobs;
 mod attachments;
 mod ccd_pairs;
 mod going_things;
+mod gone_things;
 mod hair_and_cloth;
 mod leg_ik;
 mod missing_items;
@@ -137,12 +138,21 @@ pub(super) unsafe fn install(build: &str, base: usize) -> Result<(), String> {
             n => tracing::info!("{what}: guarded in {n} of 3 places"),
         }
     }
+    let what = "things that are gone where the engine looks for them";
+    if !super::enabled(gone_things::SWITCH) {
+        tracing::info!("{what}: off ({}=0)", gone_things::SWITCH);
+    } else {
+        // SAFETY: by contract.
+        let n = unsafe { gone_things::install(base) };
+        tracing::info!("{what}: guarded in {n} of {} places", gone_things::HOW_MANY);
+    }
     Ok(())
 }
 
-/// What one of them did since the log last heard of it.
+/// What some of them did since the log last heard of it.
 pub(crate) fn line() -> Option<String> {
-    missing_items::line()
+    let said: Vec<_> = [missing_items::line(), gone_things::line()].into_iter().flatten().collect();
+    (!said.is_empty()).then(|| said.join("; "))
 }
 
 /// `jmp [rip+0]` and the address.

@@ -246,6 +246,7 @@ pub enum Ours {
     TracedWater,
     TracedGlass,
     TracedLamps,
+    LivelyReflections,
     /// What the screen shows, in the reflections of Max Ray Tracing: 0 left out, 1 its light, 2 looked at first too (`render::raw_screen`).
     MirrorScreen,
     /// The title's mesh programs drawn as vertex programs, where the pack has them so (`render::corners`).
@@ -433,7 +434,7 @@ impl Ours {
             Ours::TickPacing => "try",
             Ours::TracedBounces => "1",
             Ours::TexturePacing | Ours::TracedLight => "usual",
-            Ours::TracedView | Ours::TracedMirrors | Ours::TracedLamps => "off",
+            Ours::TracedView | Ours::TracedMirrors | Ours::TracedLamps | Ours::LivelyReflections => "off",
             Ours::MirrorScreen => "light",
             Ours::VertexShapes => "on",
             Ours::PadFirstPerson | Ours::AntiLag2 => "off",
@@ -2512,6 +2513,15 @@ pub const SETTINGS: &[Setting] = &[
         Ours::TracedLamps,
         SWITCH,
         When::Now,
+        None,
+    ),
+    ours(
+        "lively_reflections",
+        "Livelier reflections",
+        "What rays see moves and shines as on the street: lamps are lit, wheels turn, people move in every frame, and houses one can enter and cranes are right. In ray-traced reflections and path tracing. More work for processor and card.",
+        Ours::LivelyReflections,
+        SWITCH,
+        When::Start("it changes the title's code before it starts"),
         None,
     ),
     ours(

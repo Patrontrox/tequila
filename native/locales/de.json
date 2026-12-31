@@ -2071,6 +2071,8 @@
         "setting.vertex_shapes.label": "Formen als Vertex-Programme",
         "setting.traced_glass.about": "Mit Path Tracing in Spiegelungen bekommt auch, was Fenster, Schaufenster und Autoscheiben spiegeln, so sein Licht. Aus: Glas behält die Spiegelungen des Spiels.",
         "setting.traced_glass.label": "Path Tracing in Glas",
+        "setting.lively_reflections.about": "What rays see moves and shines as on the street: lamps are lit, wheels turn, people move in every frame, and houses one can enter and cranes are right. In ray-traced reflections and path tracing. More work for processor and card.",
+        "setting.lively_reflections.label": "Livelier reflections",
         "setting.traced_lamps.about": "Mit vollem Path Tracing schickt jedes Pixel einen Strahl zu jeder Lampe, die Schatten wirft, auf eine Stelle nach ihrer Größe: weiche Schatten, scharf wo sich Dinge berühren. Braucht Ray Reconstruction und lokale Raytracing-Schatten über Niedrig.",
         "setting.traced_lamps.label": "Path Tracing für Lampen",
         "setting.traced_light.about": "usual: gespeichertes Licht des Spiels. real: echte Flächen und Lampen. max: auch frühere Bilder helfen, bis 0,5 GB mehr Speicher.",

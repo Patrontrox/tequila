@@ -2070,6 +2070,8 @@
         "setting.vertex_shapes.label": "Формы как вершинные программы",
         "setting.traced_glass.about": "С трассировкой пути в отражениях так же освещается то, что отражают окна, витрины и стёкла машин. Выкл.: у стекла остаются отражения игры.",
         "setting.traced_glass.label": "Трассировка пути в стекле",
+        "setting.lively_reflections.about": "What rays see moves and shines as on the street: lamps are lit, wheels turn, people move in every frame, and houses one can enter and cranes are right. In ray-traced reflections and path tracing. More work for processor and card.",
+        "setting.lively_reflections.label": "Livelier reflections",
         "setting.traced_lamps.about": "При полной трассировке пути каждый пиксель посылает луч к каждой лампе с тенями, в точку по её размеру: мягкие тени, чёткие там, где предметы касаются. Нужны Ray Reconstruction и локальные тени трассировкой лучей выше «Низко».",
         "setting.traced_lamps.label": "Трассировка пути для ламп",
         "setting.traced_light.about": "usual: сохранённый свет игры. real: настоящие поверхности и лампы. max: помогают и прошлые кадры, до 0,5 ГБ больше памяти.",

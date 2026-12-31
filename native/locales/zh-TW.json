@@ -2070,6 +2070,8 @@
         "setting.vertex_shapes.label": "以頂點程式繪製形狀",
         "setting.traced_glass.about": "開啟反射中的路徑追蹤時，窗戶、櫥窗和車窗所反射的景物也以同樣方式受光。關閉：玻璃保留遊戲自己的反射。",
         "setting.traced_glass.label": "玻璃中的路徑追蹤",
+        "setting.lively_reflections.about": "What rays see moves and shines as on the street: lamps are lit, wheels turn, people move in every frame, and houses one can enter and cranes are right. In ray-traced reflections and path tracing. More work for processor and card.",
+        "setting.lively_reflections.label": "Livelier reflections",
         "setting.traced_lamps.about": "完整路徑追蹤下，每個像素向每盞投射陰影的燈發出一條光線，落點按燈的大小選取：陰影柔和，物體接觸處清晰。需要光線重建，並且局部光線追蹤陰影高於「低」。",
         "setting.traced_lamps.label": "燈光的路徑追蹤",
         "setting.traced_light.about": "usual：使用遊戲儲存的光照。real：讀取真實表面和燈光。max：還利用先前的影格，最多多佔 0.5 GB 顯示記憶體。",

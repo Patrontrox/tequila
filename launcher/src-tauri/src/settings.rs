@@ -400,7 +400,7 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 
 /// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
 /// runs, so those that can change in play do.
-fn native_tests() -> [FileSetting; 23] {
+fn native_tests() -> [FileSetting; 24] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -487,6 +487,13 @@ fn native_tests() -> [FileSetting; 23] {
             "traced_lamps",
             "Path tracing of lamps",
             "On: every pixel sends a ray to each lamp that casts shadows, to a place on it by its size, and Ray Reconstruction cleans the grain: shadows that are soft far from what casts them and sharp where things touch. Costs frame rate. Only with Path Tracing on Full, Ray Reconstruction and Ray-traced local shadows above Low (that one counts from the next start). Changes at once, also while you play.",
+            SWITCH,
+            "off",
+        ),
+        native(
+            "lively_reflections",
+            "Livelier reflections",
+            "Off: the game leaves out much of what only a mirror shows. On: what rays see moves and shines as on the street: lamps are lit, the wheels of cars behind you turn, people move in every frame, and houses one can enter and cranes are right. In ray-traced reflections and path tracing. More work for processor and card, so frame rate can fall. Applies at the next launch.",
             SWITCH,
             "off",
         ),

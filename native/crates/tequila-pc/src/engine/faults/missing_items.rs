@@ -45,7 +45,7 @@ static ZEROS: Zeros = Zeros([0; 8]);
 static GUARDED: OnceLock<Vec<(usize, u64)>> = OnceLock::new();
 static TIMES: AtomicU32 = AtomicU32::new(0);
 
-fn fnv1a(bytes: &[u8]) -> u64 {
+pub(super) fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &b| (hash ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3))
 }
 

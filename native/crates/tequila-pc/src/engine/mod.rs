@@ -26,6 +26,7 @@ pub mod crowds;
 mod csm_tuning;
 pub mod cutscene_bars;
 mod depth_copy;
+mod detail_points;
 pub mod draw_distance;
 mod early;
 pub mod effects;
@@ -103,6 +104,7 @@ mod repairguard;
 mod requests;
 mod rt_gather;
 pub mod shapes;
+mod reflected;
 mod shared_pages;
 mod slots;
 mod small;
@@ -115,6 +117,7 @@ mod streamed_geom_eh;
 mod tables;
 pub(crate) mod texture_distance;
 mod temporal_mask;
+mod texture_sets;
 mod textures;
 mod tick_96f50;
 pub mod threads;
@@ -124,6 +127,7 @@ mod tick_4dcd;
 mod tick_63cd0;
 mod title_code;
 mod tree_change;
+mod turns;
 mod title_perf_eh;
 mod street_lamps;
 #[cfg(test)]
@@ -281,6 +285,8 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         object_room::install(base)?;
         list_room::install(base)?;
         job_room::install(base)?;
+        texture_sets::install(base);
+        detail_points::install(base);
         distance_start = draw_distance::install(base, hooks)?;
         view_watch::install(base);
         // Check the ordered loop before order::install redirects its wait for deferred wakes.
@@ -399,6 +405,12 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     // (Only on AMD processors from Zen to Zen 4, and not with `LARP_MASKED_STORES=0`.)
     // SAFETY: by contract.
     unsafe { masked_stores::install(base) };
+    // (Whoever waits for his turn in a queue gives way, on unless `LARP_QUEUE_TURNS=0`; and what mirrors and path tracing see of the world, by a switch.)
+    // SAFETY: by contract.
+    unsafe {
+        turns::install(base);
+        reflected::install(base);
+    }
     // (Last: what one of these finds changed by ours above, it leaves as it is.)
     // SAFETY: by contract.
     unsafe { faults::install(crate::title::BUILD, base) }
