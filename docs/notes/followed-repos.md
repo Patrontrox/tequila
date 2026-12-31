@@ -42,7 +42,7 @@ No clone failed. The changes of the day before were compared with `experimental`
 | Mandy `83be7a891` (no clear of the effects' target), `97b593342` (small layouts without the heap), `3206d9627` (no camera from before a cut), `8b9539278` | here already in another form: `engine/wide_clear.rs`, `Layouts::Few`, `streamline.rs`, layer gradients |
 | Mandy `ba649c01c` (no wait between two reads of a buffer) | not taken: it holds where each wait is for everything behind it. Ours name who waits (`Wait::of`), so a second reader may still need its own |
 | Mandy `98e566deb`, `edeebaca2` (views once a frame) | put off: `recorder.rs`, which `wip-corners` changes as well |
-| Mandy `c14a23fa0` (what an upscaler leaves goes back once the card is through) | to do: video memory after a change of upscaler; 14 files. We go by five seconds |
+| Mandy `c14a23fa0` (what an upscaler leaves goes back once the card is through) | two gaps closed in `claude/scaler-and-tracing`. What stood here, that we go by five seconds, was wrong: DLSS, FSR, XeSS and Ray Reconstruction asked the card already |
 | Mandy `474c4bf23`, `38f5fd37f` (DLSS models J and K) | to look at: picture alone, needs comparing in the game |
 | vilocity `db951db7` | two of three taken; the third is `engine/view_guard.rs`. `2f589f2b` was here in classic |
 | `Ememas07/tequila#102` | taken. #104 to #106 are tools for finding flicker: to look at |
@@ -55,3 +55,13 @@ New in PortWatch's lists and reached from here: `ball-droid/xbox6pc` (`299fba1`)
 `boykopovar/anyps5` (`ca4ab39e`) is a PlayStation 5 emulator: another machine. Asked for and refused, gone or private: `ivall/xcl`, `brcly/tuxbox`, `fxceless/victory-fork`,
 `marvisak/victory`, `belobug/victory-belobug-amd`, `codefloe.com/x2win-scarlett`. OceanDrive, ReVIve's own host, GIMZZY, CNF, mythical-larp and Whiplash are still not reached. activity.wtf builds its list in the
 browser: its newest entries were not read this time.
+
+### Later the same day (227 clones, by titles; nothing taken)
+
+| Source | To look at |
+|---|---|
+| Mandy `8aa5ec8e3` | a crash where a part of a car is missing; not seen working in the game |
+| Mandy `b59ebd0b9`, `71f852943` | lighter decoding of the game's sound; a switch of its own for the part of the simulation that leaves nothing out |
+| `Ememas07/tequila#109` (`c3da98c8`) | cards of 8 GB or less: the new buffers after a change of upscaler land in the PC's memory and stay |
+| Omega-VI 4.1.0, vcrr 0.7.6, larp-nomesh-patch, VI-AIO | titles alone |
+| `sanzaru-js/Bedrock` (`420813ba`), `dagorhir` (`0c936088`) | new to these notes, not read |
