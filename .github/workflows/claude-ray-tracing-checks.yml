@@ -1,0 +1,56 @@
+# Validation only: publishes nothing. The runners' own software card has no ray tracing, so the tests that trace passed by without a word.
+# Microsoft's current one (WARP, a public package) has it: here they run, and it is an error if they do not.
+name: Ray tracing on a software card
+
+on:
+  pull_request:
+    branches: [experimental]
+    paths:
+      - 'native/crates/tequila-pc/src/render/**'
+      - 'native/crates/tequila-pc/shaders/**'
+      - '.github/workflows/claude-ray-tracing-checks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ray-tracing-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  traced:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: native
+    env:
+      WARP: 1.0.23
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native -> target
+      - name: Build the tests
+        run: cargo test --locked -p tequila-pc --lib --target x86_64-pc-windows-msvc --no-run
+      - name: Put the current WARP beside them
+        run: |
+          $to = "target/x86_64-pc-windows-msvc/debug/deps"
+          Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.warp/$env:WARP/microsoft.direct3d.warp.$env:WARP.nupkg" -OutFile warp.zip
+          Expand-Archive warp.zip warp
+          Copy-Item warp/build/native/bin/x64/d3d10warp.dll $to
+          (Get-Item "$to/d3d10warp.dll").VersionInfo.FileVersion
+      - name: Trace
+        run: |
+          cargo test --locked -p tequila-pc --lib --target x86_64-pc-windows-msvc -- --nocapture --test-threads=1 render::pt::gpu 2>&1 | Tee-Object traced.txt
+          $code = $LASTEXITCODE
+          $text = Get-Content traced.txt -Raw
+          foreach ($line in "each frame anew", "reflections, sun: mean") {
+            if (-not $text.Contains($line)) { Write-Error "nothing was traced: '$line' is not there"; exit 1 }
+          }
+          exit $code
