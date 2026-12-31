@@ -10,6 +10,10 @@
 //! has 550 on both consoles; at most 380 were seen in use, while a world loads, and they go again. It has 1,100 places now (2.1 MiB more). What the engine
 //! keeps beside it grows with the number in use; its number is handed on in 16 bits. (From Mandy, `53c24a03e` by OreoFR, GPL-3.0-or-later.)
 //!
+//! A fourth ends at +0x5248f91: 55,000 objects of 192 bytes that the engine's worker threads take. A player's game ended there after an hour and 24
+//! minutes, with 55,000 of 55,000 in use and four workers at the empty pool at once. It has 100,000 now (8.4 MiB more), and all who use it go by its own
+//! number. The log says how many are in use. (From clancy-larp, `d89b16b` by ka1qux, GPL-3.0-or-later.)
+//!
 //! Adapted from Darner (trustno1-coder, GPL-3.0-or-later), commit bc59b57d.
 
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
@@ -30,10 +34,16 @@ const LARGE_AT: usize = 0x05D3_F7E7;
 const LARGE_ASKS: [u8; 5] = [0xE8, 0x54, 0xF7, 0x38, 0xFF]; // call +0x50cef40
 const LARGE_PLACES: u32 = 1_100;
 
+/// Where the engine asks for the fourth pool's, and how many there are now. (A place has 17 bits, too.)
+const TASKS_AT: usize = 0x05AB_B940;
+const TASKS_ASKS: [u8; 5] = [0xE8, 0xFB, 0x35, 0x61, 0xFF]; // call +0x50cef40
+const TASKS_PLACES: u32 = 100_000;
+
 /// Where the engine has the pools' addresses, and in a pool: how many places there are, and how many are in use.
 const POOL: usize = 0x098F_1478;
 const NAMED_POOL: usize = 0x098D_26A0;
 const LARGE_POOL: usize = 0x0800_A290;
+const TASKS_POOL: usize = 0x098F_14D0;
 const COUNT: usize = 0xC;
 const USED: usize = 0x10;
 
@@ -46,6 +56,9 @@ static NAMED_EVER: AtomicU32 = AtomicU32::new(0);
 /// Of the third: in use at the start of the last frame, how many places there are, and the most in use in all. (The engine gives this one back when
 /// a session ends, on the thread that begins its frames: only that one looks into it.)
 static LARGE: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
+
+/// Of the fourth, in all.
+static TASKS_EVER: AtomicU32 = AtomicU32::new(0);
 
 /// How many places are in use in the pool whose address is at `pool`, and how many there are; none before the engine has made it.
 ///
@@ -76,6 +89,10 @@ pub(super) fn look() {
         NAMED_EVER.fetch_max(used, Relaxed);
     }
     // SAFETY: as above.
+    if let Some((used, _)) = unsafe { used(base, TASKS_POOL) } {
+        TASKS_EVER.fetch_max(used, Relaxed);
+    }
+    // SAFETY: as above.
     if let Some((used, of)) = unsafe { used(base, LARGE_POOL) } {
         LARGE[0].store(used, Relaxed);
         LARGE[1].store(of, Relaxed);
@@ -96,7 +113,9 @@ pub(crate) fn line() -> Option<String> {
     let named = unsafe { used(base, NAMED_POOL) }.map_or_else(String::new, |(now, of)| format!("; things by name: {now} of {of}, at most {}", NAMED_EVER.load(Relaxed).max(now)));
     let [large, places, ever] = [0, 1, 2].map(|n: usize| LARGE[n].load(Relaxed));
     let large = if places == 0 { String::new() } else { format!("; entries of 3,984 bytes: {large} of {places}, at most {ever}") };
-    Some(format!("the world's objects there in full: {now} of {of}, at most {most} since the last line and {} in all{named}{large}", EVER.load(Relaxed).max(most)))
+    // SAFETY: as above.
+    let tasks = unsafe { used(base, TASKS_POOL) }.map_or_else(String::new, |(now, of)| format!("; the workers' objects: {now} of {of}, at most {}", TASKS_EVER.load(Relaxed).max(now)));
+    Some(format!("the world's objects there in full: {now} of {of}, at most {most} since the last line and {} in all{named}{large}{tasks}", EVER.load(Relaxed).max(most)))
 }
 
 /// The answer instead of the question.
@@ -114,6 +133,8 @@ pub(super) unsafe fn install(base: usize) -> Result<(), String> {
     unsafe { super::change(base, NAMED_AT, &NAMED_ASKS, &says(NAMED_PLACES), "room for things by name") }?;
     // SAFETY: as above.
     unsafe { super::change(base, LARGE_AT, &LARGE_ASKS, &says(LARGE_PLACES), "room for the entries of 3,984 bytes") }?;
+    // SAFETY: as above.
+    unsafe { super::change(base, TASKS_AT, &TASKS_ASKS, &says(TASKS_PLACES), "room for the workers' objects") }?;
     BASE.store(base, Relaxed);
     Ok(())
 }
@@ -137,6 +158,11 @@ mod tests {
         const { assert!(super::LARGE_PLACES > 550 && super::LARGE_PLACES < 0xFFFF) };
         let by = i32::from_le_bytes(super::LARGE_ASKS[1..].try_into().unwrap());
         assert_eq!((super::LARGE_AT + 5).wrapping_add_signed(by as isize), 0x050C_EF40);
+        // The fourth's.
+        assert_eq!(super::says(super::TASKS_PLACES), [0xB8, 0xA0, 0x86, 0x01, 0]);
+        const { assert!(super::TASKS_PLACES > 55_000 && super::TASKS_PLACES < 0x1_FFFE) };
+        let by = i32::from_le_bytes(super::TASKS_ASKS[1..].try_into().unwrap());
+        assert_eq!((super::TASKS_AT + 5).wrapping_add_signed(by as isize), 0x050C_EF40);
     }
 
     #[test]
