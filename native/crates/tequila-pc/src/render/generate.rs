@@ -704,6 +704,29 @@ pub(super) fn take_for_streamline() -> (Option<Inputs>, bool) {
 /// Copies left long ago go. (Once a frame.)
 pub(super) fn sweep() {
     held(&LEFT).retain(|(since, _)| !super::dlss::retired(*since));
+    static BEFORE: AtomicU32 = AtomicU32::new(u32::MAX);
+    if another(&BEFORE, ASKED.load(Relaxed), WHO.load(Relaxed)) {
+        super::change::begins("frame generation");
+    }
+}
+
+/// Whether so many of this one's pictures are another choice than before. (Not the first.)
+fn another(before: &AtomicU32, count: u32, who: u32) -> bool {
+    let now = who << 8 | count;
+    let last = before.swap(now, Relaxed);
+    last != u32::MAX && last != now
+}
+
+/// How many copies nobody makes any more are still there.
+pub(super) fn left() -> usize {
+    held(&LEFT).len()
+}
+
+#[test]
+fn another_choice_of_generated_frames_is_one_change() {
+    let before = AtomicU32::new(u32::MAX);
+    let all = [(1, 0), (1, 0), (2, 0), (2, 0), (2, 1), (0, 1)].map(|(count, who)| another(&before, count, who));
+    assert_eq!(all, [false, false, true, false, true, true]);
 }
 
 /// Nobody wants any more pictures.

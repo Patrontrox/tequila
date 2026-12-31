@@ -481,7 +481,7 @@ fn leave(feature: Option<Feature>) {
 pub(super) fn sweep(through: impl Fn(Instant) -> bool) {
     sweep_with(&LEFT_OTHERS, NGX.get(), &through, Other::rested);
     sharpen::sweep(&through);
-    super::change::frame(|| held(&LEFT).len() + held(&LEFT_OTHERS).len() + sharpen::left());
+    super::change::frame(|| held(&LEFT).len() + held(&LEFT_OTHERS).len() + sharpen::left() + super::generate::left());
 }
 
 impl Other {
