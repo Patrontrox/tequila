@@ -238,6 +238,8 @@ pub enum Ours {
     TracedLight,
     /// What path tracing changes, beside the picture without it.
     TracedView,
+    /// What glows in the picture lights what is around it, in path tracing (`pt_glow.hlsli`).
+    TracedGlow,
     /// Reflections of Max Ray Tracing with the light of path tracing (`render::pt::mirror`).
     TracedMirrors,
     /// What the screen shows, in the reflections of Max Ray Tracing: 0 left out, 1 its light, 2 looked at first too (`render::raw_screen`).
@@ -423,7 +425,7 @@ impl Ours {
         match self {
             Self::DolbyVision | Self::SteadyLight => "off",
             Ours::SteadyLeaves | Ours::LeafShadows | Ours::EngineFunctions | Ours::LessRam | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog => "off",
-            Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms => "on",
+            Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::TracedGlow => "on",
             Ours::TickPacing => "try",
             Ours::TexturePacing | Ours::TracedLight => "usual",
             Ours::TracedView | Ours::TracedMirrors => "off",
@@ -2477,6 +2479,15 @@ pub const SETTINGS: &[Setting] = &[
         "split: left of the middle the game's own light, right of it path tracing's. sweep: the line between them moves. To see what it changes in one picture.",
         Ours::TracedView,
         &[c("off", 0.0), c("split", 1.0), c("sweep", 2.0)],
+        When::Now,
+        None,
+    ),
+    ours(
+        "traced_glow",
+        "Light of signs in path tracing",
+        "Signs, screens and lit windows in the picture light what is around them. Only with Light in Path Tracing Full on real or max, and Ray Reconstruction.",
+        Ours::TracedGlow,
+        SWITCH,
         When::Now,
         None,
     ),

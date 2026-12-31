@@ -2062,6 +2062,8 @@
         "setting.glass_guard.label": "RTX 50 碎玻璃",
         "setting.mirror_screen.about": "需開啟 Max Ray Tracing。light：螢幕上可見的內容以真實光照反射，例如地板中的霓虹。first：光線先在螢幕上尋找。off：僅用光線。",
         "setting.mirror_screen.label": "反射中的螢幕內容",
+        "setting.traced_glow.about": "畫面中的招牌、螢幕和亮著的窗戶會照亮周圍。僅在 Path Tracing Full 的光照為 real 或 max 且開啟 Ray Reconstruction 時有效。",
+        "setting.traced_glow.label": "路徑追蹤中的招牌光",
         "setting.vertex_shapes.about": "僅限 NVIDIA。以這類顯示卡可能更快的方式繪製遊戲形狀。畫面不變。若啟動遊戲時已關閉,開啟後需重新啟動。",
         "setting.vertex_shapes.label": "以頂點程式繪製形狀",
         "setting.traced_light.about": "usual：使用遊戲儲存的光照。real：讀取真實表面和燈光。max：還利用先前的影格，最多多佔 0.5 GB 顯示記憶體。",

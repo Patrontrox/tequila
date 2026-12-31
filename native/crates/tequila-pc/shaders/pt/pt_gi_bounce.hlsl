@@ -4,7 +4,9 @@
 // Nothing ever turns the counts per material bin on for this pass (pt_diag_enabled), and they are
 // some 300 atomic operations and a test for each.
 #define PT_NO_BIN_DIAG
+#define PT_SEES_PICTURE
 #include "pt_gi_shared.hlsli"
+#include "pt_glow.hlsli"
 
 // The counts of a pixel's rays, eight at most: four bits each. Only a light that a ray cannot tell
 // about has eight, since a ray can meet two. Arrays that are indexed while the shader runs would go
@@ -237,6 +239,8 @@ bool IncomingDiffuse(
             }
         }
 
+        if (full_est) L_out += PtGlow(hit, L_out);
+
         if (all(isfinite(L_out))) {
             sum_rad += max(L_out, 0.0);
             valid_samples += 1u;
@@ -288,4 +292,5 @@ void main(uint3 id : SV_DispatchThreadID) {
         }
     }
     FlushTally(tally, exposed, replaced);
+    PtFlushGlow();
 }

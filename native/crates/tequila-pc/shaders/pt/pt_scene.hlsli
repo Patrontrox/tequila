@@ -134,6 +134,16 @@ cbuffer PtSceneMeta : register(b1, space1) {
     uint   pt_disturbed_count;  uint pt_reuse_flags;
     uint2  pt_prev_offset;
 #endif
+#ifdef PT_SEES_PICTURE
+    // The camera of the picture in slot pt_scene_pad2, and by how much what is seen from ours lies elsewhere from it.
+#ifndef PT_REUSE_META
+    uint4  pt_no_reuse_meta[9];
+#endif
+    float3 pt_seen_x;           uint pt_seen_pad0;
+    float3 pt_seen_y;           uint pt_seen_pad1;
+    float3 pt_seen_z;           uint pt_seen_pad2;
+    float3 pt_seen_step;        uint pt_seen_pad3;
+#endif
 };
 
 static const uint PT_SCENE_FLAG_POSITIONS_NEAR = 1u;

@@ -17,6 +17,8 @@ use std::{
 };
 use windows::Win32::Graphics::{Direct3D12::*, Dxgi::Common::*};
 #[cfg(test)]
+mod glow_tests;
+#[cfg(test)]
 mod mirror_tests;
 #[cfg(test)]
 mod steady_tests;
@@ -278,6 +280,8 @@ pub(super) struct Slot {
     epoch: u64,
     /// `LARP_PC_PT_GPU_OPT` as it was when this flight was made.
     opt: bool,
+    /// A place in the heap for the picture that shows what glows, for the pass that is being laid out.
+    glow: Option<(u32, D3D12_CPU_DESCRIPTOR_HANDLE)>,
 }
 impl Slot {
     fn new(device: &ID3D12Device, lane: Lane, size: [u32; 2]) -> Result<Self, String> {
@@ -304,6 +308,7 @@ impl Slot {
             submitted: None,
             epoch: super::current_epoch(),
             opt: super::gpu_opt_enabled(),
+            glow: None,
         })
     }
     fn scratch(&mut self, device: &ID3D12Device) -> Result<ID3D12Resource, String> {
@@ -325,6 +330,13 @@ impl Slot {
             return Ok(out.clone());
         }
         self.scratch(device)
+    }
+    /// Has the pass see this picture. Its slot, or 0: there is no place for it.
+    pub(super) fn shows_glow(&mut self, device: &ID3D12Device, picture: &ID3D12Resource) -> u32 {
+        let Some((slot, place)) = self.glow.take() else { return 0 };
+        write_srv(device, picture, DXGI_FORMAT_R16G16B16A16_FLOAT, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, place);
+        self.keep.push(picture.clone());
+        slot
     }
     pub fn stats_va(&self) -> u64 {
         unsafe { self.stats.GetGPUVirtualAddress() }
@@ -1123,6 +1135,7 @@ fn prepare(
                 let extra = extra.map(|m| (material, m));
                 bindless[1] = slot.tell_slots(device, &mut pool.reach, meta, |n| !v.there(n as u32, 0), extra)?;
                 bindless[3] = mirror.map_or(exp.map_or(constants, |e| e.1), |m| m.scales);
+                slot.glow = (shader == 8).then(|| (first + 21, v.place(first + 21)));
                 let history = if mirror.is_some() { &mut pool.mirrors } else { &mut pool.history };
                 work = history[viewport].prepare(device, frame, cb, slot, mode, split)?;
                 bindless[2] = slot.lights.as_ref().map_or(constants, |m| m.va);
@@ -1974,7 +1987,7 @@ mod tests {
                 let copied = slot.counts.as_ref().unwrap().take().expect("a pass that ended has its counts");
                 assert!(slot.counts.as_ref().unwrap().take().is_none(), "they count once");
                 if lane == Lane::Indirect {
-                    let counts = gpu.read_buffer(&slot.stats, 0, 64);
+                    let counts = gpu.read_buffer(&slot.stats, 0, 4 * evidence::WORDS as u64);
                     let words: Vec<_> = counts.chunks_exact(4).map(|w| u32::from_le_bytes(w.try_into().unwrap())).collect();
                     assert_eq!(copied[..], words[..], "shader {shader}: what is read is what the card counted");
                     assert_eq!(

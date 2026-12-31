@@ -2059,6 +2059,8 @@
         "setting.glass_guard.label": "Rozbité sklo na RTX 50",
         "setting.mirror_screen.about": "S Max Ray Tracing. light: co je na obrazovce, zrcadlí se se skutečným světlem, třeba neon v podlaze. first: paprsky hledají nejdřív tam. off: jen paprsky.",
         "setting.mirror_screen.label": "Obrazovka v odrazech",
+        "setting.traced_glow.about": "Reklamy, obrazovky a rozsvícená okna v obraze osvětlují své okolí. Jen se světlem Path Tracing Full na real nebo max a Ray Reconstruction.",
+        "setting.traced_glow.label": "Světlo reklam v path tracingu",
         "setting.vertex_shapes.about": "Jen NVIDIA. Kreslí tvary hry způsobem, který tyto karty mohou zvládat rychleji. Obraz je stejný. Pokud hra začne s vypnutým, zapnutí vyžaduje restart.",
         "setting.vertex_shapes.label": "Tvary jako vertexové programy",
         "setting.traced_light.about": "usual: světlo uložené hrou. real: skutečné povrchy a lampy. max: pomáhají i dřívější snímky, až o 0,5 GB víc.",

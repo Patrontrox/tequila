@@ -400,7 +400,7 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 
 /// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
 /// runs, so those that can change in play do.
-fn native_tests() -> [FileSetting; 18] {
+fn native_tests() -> [FileSetting; 19] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -467,6 +467,13 @@ fn native_tests() -> [FileSetting; 18] {
             "Split: left of the middle is the game's own light, right of it path tracing's, in the same picture. Sweep: the line between them moves. To see what path tracing changes. Changes at once, also while you play.",
             COMPARED,
             "off",
+        ),
+        native(
+            "traced_glow",
+            "Light of signs in path tracing",
+            "Signs, screens and lit windows that are in the picture light what is around them, by path tracing's own rays. Costs little. Only with Light in Path Tracing Full on Real or Max, and Ray Reconstruction. Changes at once, also while you play.",
+            SWITCH,
+            "on",
         ),
         native(
             "traced_mirrors",

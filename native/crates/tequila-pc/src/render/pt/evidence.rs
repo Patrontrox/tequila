@@ -1,7 +1,7 @@
 //! What path tracing did, in the log. The switch says what was asked for, and fewer pictures a second that something was done, but not what.
 //!
 //! One line with each report counts the passes that were recorded, what lit the bounce, and what was refused. With the detailed log the card's own
-//! counts of rays come along: the programs have always counted one pixel of 256 into a buffer nobody read. The copy of 64 bytes a pass is made for those
+//! counts of rays come along: the programs have always counted one pixel of 256 into a buffer nobody read. The copy of 160 bytes a pass is made for those
 //! who ask for it alone, and read once the card is through with the pass.
 use super::{Lane, frontdoor, reservoir};
 use std::cell::Cell;
@@ -26,7 +26,9 @@ pub(super) enum Did {
     Mirror,
 }
 const KINDS: usize = 7;
-const WORDS: usize = 16;
+pub(super) const WORDS: usize = 40;
+/// `STAT_GLOWS`.
+const GLOWS: usize = 38;
 /// A menu, a loading screen or a pause has no passes for so long.
 const SOME: u64 = 300;
 
@@ -161,12 +163,13 @@ impl Seen {
         let real = of(Did::Real);
         if real[6] != 0 {
             line += &format!(
-                "; of the rays to real surfaces {}% met one, {}% the sky, {}% something that cannot be read; {}% of them were in the sun, {}% by a lamp",
+                "; of the rays to real surfaces {}% met one, {}% the sky, {}% something that cannot be read; {}% of them were in the sun, {}% by a lamp, {}% met what glows by itself",
                 share(real[0], real[6]),
                 share(real[1], real[6]),
                 share(real[2] + real[10], real[6]),
                 share(real[4], real[6]),
-                share(real[5], real[6])
+                share(real[5], real[6]),
+                share(real[GLOWS], real[6])
             );
         }
         // (pt_mirror.hlsl, which counts every ray.)
@@ -251,6 +254,7 @@ mod tests {
         let mut s = seen(2, 600, [(Did::Sun, 600), (Did::Real, 500), (Did::Stored, 100)]);
         s.refused = vec![(frontdoor::Refusal::TlasUnready, 7)];
         s.counts[Did::Real as usize][..7].copy_from_slice(&[600, 300, 50, 0, 200, 400, 1000]);
+        s.counts[Did::Real as usize][GLOWS] = 30;
         s.counts[Did::Stored as usize][..3].copy_from_slice(&[25, 75, 100]);
         s.counts[Did::Stored as usize][13..15].copy_from_slice(&[200, 150]);
         assert!(!s.line().contains("reflections"), "nobody asked");
@@ -258,7 +262,7 @@ mod tests {
         s.no_mirror = 10;
         s.counts[Did::Mirror as usize][..10].copy_from_slice(&[700, 250, 50, 300, 100, 200, 1000, 0, 350, 20]);
         let line = s.line();
-        for part in ["590 for reflections (10 stayed", "70% met something, 25% the sky", "35% have our light (10% in the sun, 20% by a lamp), 30% met what the picture shows and 2% what glows", "path tracing full: in 600 frames 600 passes", "500 from the real", "100 from the light", "TlasUnready 7", "60% met one, 30% the sky, 5% something", "20% of them were in the sun, 40% by a lamp", "25% met something near", "at 75% of the game's"] {
+        for part in ["590 for reflections (10 stayed", "70% met something, 25% the sky", "35% have our light (10% in the sun, 20% by a lamp), 30% met what the picture shows and 2% what glows", "path tracing full: in 600 frames 600 passes", "500 from the real", "100 from the light", "TlasUnready 7", "60% met one, 30% the sky, 5% something", "20% of them were in the sun, 40% by a lamp, 3% met what glows", "25% met something near", "at 75% of the game's"] {
             assert!(line.contains(part), "{part}: {line}");
         }
     }
@@ -278,6 +282,8 @@ mod tests {
             is(near, n, at);
         }
         let real = include_str!("../../../shaders/pt/pt_gi_shared.hlsli");
+        let glow = include_str!("../../../shaders/pt/pt_glow.hlsli");
+        assert!(glow.contains("STAT_GLOWS = STAT_REAL_OOB_SUBCASES + PT_OOB_SUBCASES;") && GLOWS == 16 + 13 + 9);
         for (n, at) in [("STAT_REAL_HIT", 0), ("STAT_REAL_MISS", 1), ("STAT_REAL_UNKNOWN", 2), ("STAT_REAL_SUN_LIT", 4), ("STAT_REAL_RIS_LIT", 5), ("STAT_REAL_FALLBACK", 3), ("STAT_REAL_TOTAL", 6), ("STAT_REAL_REPLACED", 8), ("STAT_REAL_NO_EXPOSURE", 9), ("STAT_REAL_INVALID", 10)] {
             is(real, n, at);
         }

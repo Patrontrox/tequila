@@ -1562,7 +1562,9 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
         });
         // A guide allocation can fail before sanitization starts. SR still needs its inputs.
         let clean = clean.unwrap_or_else(standalone);
-        if found.is_some() && raw::goes() && super::raw_screen::used() && !said.vectors_jittered && area == render {
+        // (Path tracing finds in it what glows: `pt_glow.hlsli`.)
+        let glow = super::pt::glow_enabled() && raw_seen::make_passes(&renderer.device).is_ok();
+        if found.is_some() && (glow || raw::goes() && super::raw_screen::used()) && !said.vectors_jittered && area == render {
             let seen = |t: &'_ Arc<super::textures::Tex>| dlss_inputs::of_numbers(t.format);
             if let (Some(c), Some(v), Some(d)) = (seen(&color), seen(&vectors), depth.view_format(0, false, 0)) {
                 let drawn = raw_seen::Drawn {
