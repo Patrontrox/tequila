@@ -627,6 +627,7 @@ fn the_straight_build_makes_the_same_light() {
         assert!(most < 1.0e-3, "leaves, material {material}: {most}");
     }
     let apart = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(a, b)| (a - b).abs() / a.abs().max(0.01)).fold(0.0, f32::max);
+    let mut differ = Vec::new();
     for (step, forms) in [0.0, 1.0].into_iter().flat_map(|s| [(s, [ours(), super::LIGHT_STRAIGHT]), (s, [super::LIGHT_LEAVES, super::LIGHT_LEAVES_STRAIGHT])]) {
         for frames in [2, 5, 60] {
             let [old, new] = forms.map(|code| ceiling(&gpu, code, step, frames, dots));
@@ -634,13 +635,25 @@ fn the_straight_build_makes_the_same_light() {
             println!("ceiling, {step} pixels a frame, {frames} frames: {most:?}");
             assert!(new[1].iter().any(|v| *v > 0.1) && most.iter().all(|m| *m < 1.0e-3), "{step} {frames}: {most:?}");
         }
-        let mut walls = forms.map(|code| Wall::new(&gpu, code, 4, step));
+        // The old build a second time as well: what it differs by from itself is the card's doing.
+        let mut walls = [forms[0], forms[0], forms[1]].map(|code| Wall::new(&gpu, code, 4, step));
+        let leaves = std::ptr::eq(forms[0], super::LIGHT_LEAVES);
         for n in 0..40 {
-            let [old, new] = walls.each_mut().map(|wall| wall.draw(&grain(SIZE, n, 1.0)));
-            let most = [0, 1, 2].map(|l| apart(&old[l], &new[l]));
-            assert!(most.iter().all(|m| *m < 1.0e-3), "wall, {step} pixels a frame, frame {n}: {most:?}");
+            let [old, again, new] = walls.each_mut().map(|wall| wall.draw(&grain(SIZE, n, 1.0)));
+            for (who, other) in [("itself", &again), ("the straight build", &new)] {
+                for l in 0..3 {
+                    let most = apart(&old[l], &other[l]);
+                    if most >= 1.0e-3 {
+                        let many = old[l].iter().zip(&other[l]).filter(|(a, b)| (*a - *b).abs() / a.abs().max(0.01) >= 1.0e-3).count();
+                        let level = (mean(&old[l]), mean(&other[l]));
+                        differ.push(format!("wall, leaves {leaves}, {step} pixels a frame, frame {n}, light {l}, against {who}: {most} at most, {many} of {} pixels, means {level:?}", old[l].len()));
+                    }
+                }
+            }
         }
     }
+    differ.iter().for_each(|d| println!("{d}"));
+    assert!(differ.is_empty(), "{} pictures differ", differ.len());
 }
 
 /// How it does with a ceiling (with `TEQUILA_LIGHT_PROGRAMS`: a list of files too), and with `TEQUILA_LIGHT_COST` what it costs on this card.
