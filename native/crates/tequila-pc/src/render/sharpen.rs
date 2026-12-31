@@ -3,7 +3,7 @@
 //! sharpening any more. It writes into a texture of ours then, and the program from that into the engine's. From Darner (GPL-3.0-or-later).
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering::*};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
@@ -182,7 +182,6 @@ pub(super) fn between(device: &ID3D12Device, out: &Tex, size: [u32; 2], hdr: boo
 
 impl All {
     fn between(&mut self, device: &ID3D12Device, format: DXGI_FORMAT, size: [u32; 2], choice: Choice) -> Option<Prepared> {
-        self.left.retain(|(since, _)| since.elapsed() < Duration::from_secs(5));
         // Do not redirect the upscaler unless the selected program can actually write the real output.
         if choice.strength > 0.0 && !self.broken && self.passes[choice.program].is_none() {
             match new_pass(device, choice) {
@@ -192,7 +191,7 @@ impl All {
         }
         let wanted = choice.strength > 0.0 && !self.broken;
         if self.between.as_ref().is_some_and(|b| !wanted || b.size != size || b.format != format.0) {
-            self.left.extend(self.between.take().map(|b| (Instant::now(), b.texture)));
+            self.leave();
         }
         if wanted && self.between.is_none() {
             match texture(device, size, format) {
@@ -201,6 +200,16 @@ impl All {
             }
         }
         self.between.as_ref().map(|b| Prepared { texture: b.texture.clone(), choice, size, format })
+    }
+
+    /// Nobody records with the texture any more. Lists on their way may still use it.
+    fn leave(&mut self) {
+        self.left.extend(self.between.take().map(|b| (Instant::now(), b.texture)));
+    }
+
+    /// Those the card is through with.
+    fn done(&mut self, through: impl Fn(Instant) -> bool) -> Vec<(Instant, ID3D12Resource)> {
+        self.left.extract_if(.., |(since, _)| through(*since)).collect()
     }
 
     fn fails(&mut self, why: &str) {
@@ -222,6 +231,28 @@ impl All {
         }
         turn_batch(list, &[(from, Is::Read, Is::Home), (out, Is::Written, Is::Home)]);
     }
+}
+
+/// The upscaler that made the picture ended. The next may need none, and then nobody asked for this one's texture again: it stayed for good. (After
+/// Mandy, `c14a23fa0`.)
+pub(super) fn leave() {
+    if let Some(all) = ALL.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        all.leave();
+    }
+}
+
+/// Once a frame: what the card is through with goes back. It went five seconds later by the clock, also where a list took longer.
+pub(super) fn sweep(through: impl Fn(Instant) -> bool) {
+    // (Whoever records has it. Then it is for the next frame.)
+    let Ok(mut all) = ALL.try_lock() else { return };
+    let done = all.as_mut().map(|all| all.done(through));
+    drop(all);
+    drop(done);
+}
+
+/// How many textures lists may still use.
+pub(super) fn left() -> usize {
+    ALL.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |all| all.left.len())
 }
 
 /// Makes the program for pictures of this kind before one needs it.

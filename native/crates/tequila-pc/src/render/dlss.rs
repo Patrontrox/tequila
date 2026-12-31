@@ -479,14 +479,24 @@ fn leave(feature: Option<Feature>) {
 /// Run even if the next picture is FSR or plain. Never wait for NGX creation here.
 /// The context lock excludes new recordings with a feature once leave takes it.
 pub(super) fn sweep(through: impl Fn(Instant) -> bool) {
-    sweep_with(&LEFT_OTHERS, NGX.get(), through);
+    sweep_with(&LEFT_OTHERS, NGX.get(), &through, Other::rested);
+    sharpen::sweep(&through);
+    super::change::frame(|| held(&LEFT).len() + held(&LEFT_OTHERS).len() + sharpen::left());
 }
 
-fn sweep_with<T>(others: &Mutex<Vec<(Instant, T)>>, ngx: Option<&Ngx>, through: impl Fn(Instant) -> bool) {
+impl Other {
+    /// Intel's library works on the card by itself while it makes a context, in lists nobody here can ask about: its contexts stay by the clock as
+    /// well. (After Mandy, `c14a23fa0`.)
+    fn rested(&self, since: Instant) -> bool {
+        !matches!(self, Other::Xess(_)) || since.elapsed() >= GONE
+    }
+}
+
+fn sweep_with<T>(others: &Mutex<Vec<(Instant, T)>>, ngx: Option<&Ngx>, through: impl Fn(Instant) -> bool, rested: impl Fn(&T, Instant) -> bool) {
     // The other contexts do not need NGX, and their destruction may call back into the renderer.
     let done: Vec<_> = {
         let mut retired = held_here(others);
-        retired.extract_if(.., |(since, _)| through(*since)).collect()
+        retired.extract_if(.., |(since, other)| rested(other, *since) && through(*since)).collect()
     };
     drop(done);
 
@@ -603,6 +613,8 @@ extern "system" fn destroy(context: *mut usize, _memory: usize) -> u32 {
     }
     // SAFETY: the engine's place for what `create` gave it.
     let name = unsafe { context.replace(0) };
+    // (Before anything of it goes: this is how much there was.)
+    super::change::begins("the upscaler");
     match held(&CONTEXTS).get_or_insert_default().remove(&name) {
         Some(asked) => {
             if asked.other.is_none() {
@@ -613,6 +625,8 @@ extern "system" fn destroy(context: *mut usize, _memory: usize) -> u32 {
             leave(asked.feature);
             leave(asked.rays);
             held(&LEFT_OTHERS).extend(asked.other.map(|context| (Instant::now(), context)));
+            // (Whoever records a picture has the contexts, so nobody is about to use it.)
+            sharpen::leave();
         }
         None => return WRONG,
     }
@@ -1965,7 +1979,7 @@ mod tests {
         let releases = retired_probe(&others, Instant::now());
         let poll = || {
             if let Some(lists) = lists.get() {
-                sweep_with(&others, None, |_| lists.load(Acquire));
+                sweep_with(&others, None, |_| lists.load(Acquire), |_, _| true);
             }
         };
 
@@ -1996,10 +2010,10 @@ mod tests {
         let at = Instant::now();
         let releases = retired_probe(&others, at);
 
-        sweep_with(&others, None, |when| when == at);
+        sweep_with(&others, None, |when| when == at, |_, _| true);
         assert_eq!(releases.load(Relaxed), 1);
         assert!(held_here(&others).is_empty());
-        sweep_with(&others, None, |_| true);
+        sweep_with(&others, None, |_| true, |_, _| true);
         assert_eq!(releases.load(Relaxed), 1);
     }
 
@@ -2011,16 +2025,16 @@ mod tests {
         let pending = retired_probe(&others, old);
         let complete = retired_probe(&others, recent);
 
-        sweep_with(&others, None, |_| false);
+        sweep_with(&others, None, |_| false, |_, _| true);
         assert_eq!(pending.load(Relaxed), 0);
         assert_eq!(complete.load(Relaxed), 0);
 
-        sweep_with(&others, None, |when| when == recent);
+        sweep_with(&others, None, |when| when == recent, |_, _| true);
         assert_eq!(pending.load(Relaxed), 0);
         assert_eq!(complete.load(Relaxed), 1);
         assert_eq!(held_here(&others).len(), 1);
 
-        sweep_with(&others, None, |_| true);
+        sweep_with(&others, None, |_| true, |_, _| true);
         assert_eq!(pending.load(Relaxed), 1);
         assert!(held_here(&others).is_empty());
     }
