@@ -134,7 +134,10 @@ fn driving(of: &Pipeline, guard: bool) -> bool {
         (0xc5d4530b9f0131c8, 0xb7b8a8b5d708beba)
     )) || (guard && matches!(of.mesh.zip(of.pixel), Some(
         // RC3 disk hits on first draw: 196 ms and 21 ms. Both used the ordinary pixel stage.
-        (0x00fbb3129528954a, 0xb1562aaf361bf3d5) | (0x564f01913edd3343, 0x2f713af317cbcab7)
+        (0x00fbb3129528954a, 0xb1562aaf361bf3d5) | (0x564f01913edd3343, 0x2f713af317cbcab7) |
+        // Three stops of 134 to 180 ms for the disk, measured by duvalbr (SrWick190202, `884a3e1`, GPL-3.0-or-later).
+        (0x4212796ebece9dc0, 0x149e9a1203ecddb3) | (0x46b46ab93a6a860d, 0x8d122d5cf671569a) |
+        (0x2cfee8b170a0c2a6, 0xd864ccf932d3345d) | (0x589d875e0fa1e75e, 0x6e9e6af077418e4b)
     )))
 }
 
