@@ -1990,7 +1990,7 @@ Asked for what the owner sees less of than in other games (Cyberpunk 2077's path
 | Light | Lite | Full, `traced_light = usual` | Full, `real` or `max` |
 | --- | --- | --- | --- |
 | Sun shadows | the title's | traced, 2 rays a pixel | the same |
-| Light that bounces | the title's, with contact shadows | the title's; within 8 m of a surface part of it comes from the title's stored light where the ray ends | one bounce off the real surface: the sun and the lamps; behind that the title's stored light. Not what glows by itself: which surfaces do is in no record we know |
+| Light that bounces | the title's, with contact shadows | the title's; within 8 m of a surface part of it comes from the title's stored light where the ray ends | one bounce off the real surface: the sun and the lamps; behind that the title's stored light. Of what glows by itself, what the picture shows (`traced_glow`, below) |
 | How dark a corner can get | 60% of the title's light | 68% of it (`CONTACT_FLOOR`) | nothing holds it |
 | Reflections | the title's, or Max Ray Tracing's | the same, or with `traced_mirrors` | the same, or with `traced_mirrors` |
 | Glass, water | the title's, or Max Ray Tracing's | the same | the same |
@@ -1998,6 +1998,25 @@ Asked for what the owner sees less of than in other games (Cyberpunk 2077's path
 So with `usual` a room that no light reaches keeps two thirds of the title's light, and a neon sign lights a face only as far as the title's stored light
 knows of it. That is the way it was made, not a fault; `real` is for the other look. It costs more, and nobody here has measured how much. Reflections in wet
 floors come from Max Ray Tracing and `mirror_screen`, whatever path tracing is on, unless `traced_mirrors` is.
+
+### How to compare it
+
+One save, one place, the same hour, weather, camera and exposure; the same resolution, preset, upscaler and quality; frame generation off for the times. Wait ten
+seconds after each change. `traced_view = split` has the title's light and ours in one picture, and so leaves out all of that. Three places: a street at night
+with neon and wet ground, a room lit through a window, and a shaded side street by day.
+
+| | Ray tracing | `path_tracing` | `traced_light` | `traced_mirrors` | What it answers |
+| --- | --- | --- | --- | --- | --- |
+| A | off | off | | | what the title does without rays |
+| B | on | off | | | what its own rays add |
+| C | on | full | usual | off | sun shadows and contact; light should look nearly as in B |
+| D | on | full | real | off | the real bounce, and signs (`traced_glow` on and off) |
+| E | on | full | max | off | whether earlier frames calm it, and what stays behind when something moves |
+| F | on | full | max | on | reflections |
+
+For each: a capture, the card's time of a frame (median and 99th percentile of a minute), the card's memory, and what flickers, smears or stays behind. With
+`detailed_log` the counts come along. A choice of the upscaler that changes the size of the picture starts what `max` remembers anew (`Past::reset_for`); so do a
+cut of the camera, a loaded save and a sun that jumps. None of this table was filled in by anybody yet.
 
 ### Its programs are made beside the game
 
