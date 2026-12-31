@@ -327,7 +327,7 @@ impl Spot<'_> {
     }
 }
 
-/// `LARP_PC_COPY_FIT` (on; `0` off): a copy between textures is cut to what it goes into ([`what_fits`]).
+/// `LARP_PC_COPY_FIT=0`: a copy between textures is no longer cut to the level it goes into ([`what_fits`]).
 fn cuts() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| super::super::dlss_inputs::says("LARP_PC_COPY_FIT"))

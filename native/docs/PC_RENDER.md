@@ -1983,7 +1983,7 @@ The setting `traced_lamps` (page Tests, off) does it for the lamps alone, at onc
 shape and size. A tile of 8 x 8 pixels traces 32 of them, and the other 32 unless all agree; where a shadow moves, up to four rays a pixel. Switched on in play,
 the six programs are made beside the game, and until they are there the usual ones run. Left as it is: lamps the title gives no shadow, those its packed trace
 (`07c93bfb77fecebb`) does, and the light itself with its programs. The line on path tracing in the log says how often the chain began raw and how often not; none at
-all is a warning: at `rt_local_shadows` Low the title traces no lamps. Tests hold the order of the chain, the pack's forms and the setting; no ray of it was
+all is a warning (hair casts in these shadows if the setting is on when the game starts, `LARP_PC_LAMP_HAIR`): at `rt_local_shadows` Low the title traces no lamps. Tests hold the order of the chain, the pack's forms and the setting; no ray of it was
 followed on a card by us.
 
 ## Not done yet
