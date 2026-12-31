@@ -97,6 +97,7 @@ pub fn sources() -> &'static [&'static str] {
         include_str!("emit/bitcode/opt/mesh_fold_v2.rs"),
         include_str!("emit/bitcode/opt/pressure.rs"),
         include_str!("emit/bitcode/opt/promoted_rows.rs"),
+        include_str!("emit/bitcode/opt/quad_gradients.rs"),
         include_str!("emit/bitcode/opt/trial.rs"),
         include_str!("emit/bitcode/opt/widen.rs"),
         // A single-wave compute group with a divergent loop barrier can need
@@ -325,6 +326,8 @@ pub const SWITCHES: &[&str] = &[
     // larp-more-better v0.6.3 CS_SortRayTiles: LDS scan behind lane loops, limits at loop exits
     "LARP_LDS_SCAN",
     "LARP_GUARD_EXITS",
+    // Mandy ea03306b2: a read behind a branch at the level of the whole quad
+    "LARP_LAYER_GRADIENTS",
 ];
 
 /// Keep the paired-code allocator fallback and the three paired shadow routes

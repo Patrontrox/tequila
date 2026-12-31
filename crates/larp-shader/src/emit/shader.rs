@@ -1252,6 +1252,10 @@ impl Shader {
             {
                 self.m.share_texture_handles(view_heap_limit());
             }
+            // Behind the passes, which know nothing of where a quad's changes are to be taken.
+            if self.pixel && super::layer_gradients() {
+                self.m.layer_gradients();
+            }
             static METADATA: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
             if *METADATA.get_or_init(|| std::env::var("LARP_PASS_METADATA").is_ok_and(|v| v == "1")) {
                 self.m.report_pass(self.lds_dwords * 4);

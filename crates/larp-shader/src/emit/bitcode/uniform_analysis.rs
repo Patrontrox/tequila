@@ -317,7 +317,7 @@ impl Module {
     }
 
     /// A pointer into a constant table: an initialised global nothing writes.
-    fn is_const_global_ptr(&self, mut ptr: V) -> bool {
+    pub(super) fn is_const_global_ptr(&self, mut ptr: V) -> bool {
         for _ in 0..8 {
             match ptr {
                 V::Global(g) => {

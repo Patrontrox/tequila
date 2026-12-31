@@ -99,6 +99,32 @@
 mod abi;
 mod alike;
 mod bitcode;
+/// `LARP_LAYER_GRADIENTS` (on with an NVIDIA card, off with others; `0`, `off` or `false`: off, `1`, `on`,
+/// `true` or `yes`: on): a pixel program's texture read behind a branch that only some pixels of a quad take
+/// asks for the level of the whole quad (`bitcode/opt/quad_gradients.rs`). NVIDIA's cards read the finest level
+/// there, and layers of roads, skin and cloth glitter along the edges of such branches. (From Mandy, `ea03306b2`.)
+pub(crate) fn layer_gradients() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_LAYER_GRADIENTS.get() {
+        return on;
+    }
+    static SAID: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+    let said = *SAID.get_or_init(|| {
+        let value = std::env::var("LARP_LAYER_GRADIENTS").ok()?;
+        if lower::opt_in_value(Some(&value)) {
+            return Some(true);
+        }
+        (!lower::env_switch_value(Some(&value))).then_some(false)
+    });
+    said.unwrap_or_else(host_nvidia)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// [`layer_gradients`] on this thread, whatever the card and the environment say.
+    pub(crate) static TEST_LAYER_GRADIENTS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
 /// The wave-wide retry of SCC joined behind a per-lane skip, by thread-group size.
 #[cfg(test)]
 mod widen_tests;
