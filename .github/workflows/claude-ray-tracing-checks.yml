@@ -55,6 +55,7 @@ jobs:
           }
           exit $code
       - name: A frame of the full path tracer
+        if: ${{ !cancelled() }}
         run: |
           cargo test --locked -p tequila-pc --lib --target x86_64-pc-windows-msvc -- --ignored --nocapture --test-threads=1 full_pt::tests::a_frame_on_the_card 2>&1 | Tee-Object paths.txt
           $code = $LASTEXITCODE

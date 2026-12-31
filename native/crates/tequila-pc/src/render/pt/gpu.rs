@@ -548,6 +548,14 @@ impl Pool {
             return Ok(pass);
         }
         if programs::ahead() {
+            // (A test records once and looks at what came of it: it waits for the thread that makes the program, where a picture would keep the title's pass.)
+            #[cfg(test)]
+            {
+                let since = std::time::Instant::now();
+                while programs::get(device, (name, code)).is_err_and(|why| why == programs::SOON) && since.elapsed().as_secs() < 60 {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+            }
             return programs::get(device, (name, code));
         }
         if let Some(pass) = self.programs.get(name) {
