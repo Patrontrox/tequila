@@ -110,7 +110,32 @@ struct Alone<T>(T);
 /// How often a worker looks at its word again before it goes to the system: half a microsecond to one. (It has looked for work already, `jobs.rs`.)
 const GLANCES: u32 = 32;
 
+/// The card's lists are being recorded, and the workers that have nothing to do leave the processor to who records: none looks on
+/// (`jobs.rs`, `job_wake.rs`) nor glances before it sleeps.
+static GIVE_WAY: AtomicBool = AtomicBool::new(false);
+
+/// The lists of a frame are about to be recorded, or are (`threads.rs`). "Workers make room" on the Tests page, else `LARP_PC_JOB_YIELD=1`, off as
+/// usual; asked once a frame. After PPDzero-QA (recompdev/tequila 577, GPL-3.0-or-later).
+pub(super) fn recording(now: bool) {
+    static ASKED: OnceLock<bool> = OnceLock::new();
+    let wanted = now
+        && crate::settings::trials::on(larp_game::settings::Ours::WorkersYield, || {
+            *ASKED.get_or_init(|| std::env::var("LARP_PC_JOB_YIELD").is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes")))
+        });
+    // (Every worker reads it: written only where it changes.)
+    if GIVE_WAY.load(Ordering::Relaxed) != wanted {
+        GIVE_WAY.store(wanted, Ordering::Relaxed);
+    }
+}
+
+pub(super) fn gives_way() -> bool {
+    GIVE_WAY.load(Ordering::Relaxed)
+}
+
 fn futex_glances() -> u32 {
+    if gives_way() {
+        return 0;
+    }
     static COUNT: OnceLock<u32> = OnceLock::new();
     *COUNT.get_or_init(|| {
         std::env::var("LARP_JOB_FUTEX_GLANCES")

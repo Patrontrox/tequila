@@ -19,7 +19,8 @@
 //! - `LARP_BG_ECORES`: `0` leaves the work nobody waits for anywhere, `1` moves it even with `LARP_CORES=free`.
 //! - `LARP_JOB_CORES=all`: the engine's workers may use the slower ones too.
 //! - `LARP_PC_PLACEMENT_OPT` (Intel hybrid with SMT, auto mode): prefer the recording pool for main and queue threads where the game is unbound.
-//!   `0` restores the old placement. `1` also experiments with distinct ideal processors for draw and recording threads.
+//!   `0` restores the old placement. `1` also experiments with distinct ideal processors for draw and recording threads, on processors with one kind
+//!   of cores too (there "Drawing threads on cores of their own" on the Tests page comes first).
 //! - `LARP_DISABLE_ECOQOS=0`: the threads do not each ask for full speed (the program as a whole does, `system::threads`).
 //! - `LARP_TITLE_PRIORITY_MAX`: how high a thread may stand (`off`: as high as it likes); 1 where there are twelve processors or fewer.
 //!
@@ -176,6 +177,23 @@ fn frame_placement(mut at: Placement, cores: &[(u8, u64)], mode: Mode, maker: &[
     at
 }
 
+/// On processors with one kind of cores and two threads on each ("Drawing threads on cores of their own", else `LARP_PC_PLACEMENT_OPT=1`): the thread
+/// that draws and those that record each have a core of their own in mind, where there are six or more. Windows may still put them elsewhere.
+/// After PPDzero-QA (recompdev/tequila 577, GPL-3.0-or-later).
+fn apart(mut at: Placement, cores: &[(u8, u64)], allowed: usize, mode: Mode, asked: bool) -> Placement {
+    let there = || cores.iter().filter(|c| c.1 as usize & allowed != 0);
+    let alike = there().map(|c| c.0).min() == there().map(|c| c.0).max();
+    if !asked || mode != Mode::Auto || at.slower || !alike {
+        return at;
+    }
+    let pool = at.bound.or(at.recording).unwrap_or(usize::MAX) & allowed;
+    let ones = there().map(|c| c.1 as usize & pool).fold(0, |all, c| all | c & c.wrapping_neg());
+    if ones.count_ones() >= 6 && there().any(|c| (c.1 as usize & pool).count_ones() > 1) {
+        at.ideals = ones;
+    }
+    at
+}
+
 /// The first core for drawing, then one per recording worker. Surplus workers have no individual hint.
 fn ideal(mut mask: usize, index: u32) -> Option<u32> {
     if index >= mask.count_ones() {
@@ -297,7 +315,10 @@ fn placement() -> Placement {
         }
         let (cores, caches) = topology();
         let at = wanted(select(&cores, &caches, allowed as u64, mode), mode, std::env::var("LARP_BG_ECORES").ok().as_deref());
-        let chosen = frame_placement(at, &cores, mode, &maker(), std::env::var("LARP_PC_PLACEMENT_OPT").ok().as_deref());
+        let opt = std::env::var("LARP_PC_PLACEMENT_OPT").ok();
+        let chosen = frame_placement(at, &cores, mode, &maker(), opt.as_deref());
+        let asked = crate::settings::trials::on(larp_game::settings::Ours::CoresApart, || opt.as_deref().map(str::trim) == Some("1"));
+        let chosen = apart(chosen, &cores, allowed, mode, asked);
         tracing::info!(
             ?mode,
             game = listed(chosen.bound.or(chosen.better)),
@@ -628,6 +649,28 @@ mod tests {
         assert_eq!(slower_ones(&cores(0, 0, 10, 2), whole, INTEL), None);
         assert_eq!(slower_ones(&laptop, whole, b"AuthenticAMD"), None);
         assert_eq!(slower_ones(&[], whole, INTEL), None);
+    }
+
+    #[test]
+    fn threads_that_draw_have_cores_of_their_own_where_all_are_alike() {
+        for (n, ideals) in [(6, 0x555usize), (8, 0x5555)] {
+            let parts = cores(0, 0, n, 2);
+            let allowed = (1usize << (n * 2)) - 1;
+            let at = select(&parts, &[(32, allowed as u64)], allowed as u64, Mode::Auto);
+            let with = apart(at, &parts, allowed, Mode::Auto, true);
+            assert_eq!(with, Placement { ideals, ..at });
+            assert_eq!([0, 1, 2].map(|i| ideal(with.ideals, i)), [Some(0), Some(2), Some(4)]);
+            assert_eq!(apart(at, &parts, allowed, Mode::Auto, false), at);
+            assert_eq!(apart(at, &parts, allowed, Mode::Free, true), at);
+            // Only some of the cores are the game's.
+            assert_eq!(apart(at, &parts, 0xFF, Mode::Auto, true), at);
+        }
+        let single = cores(0, 0, 8, 1);
+        let at = Placement::default();
+        assert_eq!(apart(at, &single, 0xFF, Mode::Auto, true), at, "one thread on each core: nothing to choose");
+        let mut two = cores(0, 0, 8, 2);
+        two[7].0 = 1;
+        assert_eq!(apart(at, &two, 0xFFFF, Mode::Auto, true), at, "two kinds");
     }
 
     #[test]

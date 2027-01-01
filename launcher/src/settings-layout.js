@@ -101,7 +101,7 @@ export const settingsLayout = {
     },
     {
       title: 'Smoothness & Speed',
-      keys: ['tick_pacing', 'reflex_within', 'texture_pacing', 'memory_guard', 'engine_functions', 'lighting_parts', 'workers_look', 'side_by_side', 'less_ram', 'detailed_log'],
+      keys: ['tick_pacing', 'reflex_within', 'texture_pacing', 'memory_guard', 'engine_functions', 'lighting_parts', 'workers_look', 'lights_first', 'workers_yield', 'cores_apart', 'side_by_side', 'less_ram', 'detailed_log'],
       owns: ['memoryGovernor', 'smoothTurns'],
     },
   ],

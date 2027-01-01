@@ -4,6 +4,7 @@
 
 ### New
 - **Cars and people are in reflections from much farther away (Classic and Native, off by default):** they came in all at once at about 100 m for a car, or 150 m with Far RT Reflections, which one saw on wet roads. With "Cars and people in far reflections" on the Tests page (Native, at once; in Classic `LARP_RT_FARTHER_OBJECTS=1`) it is about 300 m. It costs some FPS. By **freshdyn0**.
+- **Three switches for the processor (Native, Tests page, off):** "Lighting work goes first", "Workers make room" and "Drawing threads on cores of their own". After recompdev/tequila 577 by PPDzero-QA. Not measured in the game yet.
 - **More switches on the Tests page (Native):** "Lighting work in parallel", "Workers wait awake" and "Graphics work side by side" were variables of the Debug tab. What was typed there moves into them. What each does by itself is as before.
 
 ### Fixes

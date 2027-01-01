@@ -86,7 +86,7 @@ fn look(awake: &AtomicU32, running: &AtomicU32, start: Instant, budget: Duration
             }
         }
         let elapsed = start.elapsed();
-        if elapsed >= budget || running.load(Ordering::Acquire) == 0 {
+        if elapsed >= budget || running.load(Ordering::Acquire) == 0 || futex::gives_way() {
             return elapsed;
         }
     }
@@ -127,6 +127,7 @@ unsafe fn before_wait(pool: usize, slot: usize, frame: u64) {
     let limit = allowance(number, index);
     if limit.is_zero()
         || frame == 0
+        || futex::gives_way()
         || awake.load(Ordering::Acquire) != 0
         || running.load(Ordering::Acquire) == 0
     {

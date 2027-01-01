@@ -591,7 +591,7 @@ unsafe fn look_on(state: &State, look: Look, pool: &Pool, take: Take, count: imp
             }
             local = Some(pool);
             let gone = ticks().saturating_sub(begun);
-            if found != 0 || pool.runs.load(Relaxed) == 0 {
+            if found != 0 || pool.runs.load(Relaxed) == 0 || super::futex::gives_way() {
                 break gone;
             }
             if gone >= most {

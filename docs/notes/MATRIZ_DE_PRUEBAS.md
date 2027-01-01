@@ -16,6 +16,9 @@ Clases de prueba, de menos a más: **código** (solo leído), **sintética** (pr
 | `farther_reflections` | no | sintética | ms de gráfica y vídeo en carretera mojada con tráfico, sí y no; cambia al momento |
 | `lighting_parts` | auto: sí en un 9700X con gráfica dedicada | sintética | ms de procesador en calle llena, sí y no |
 | `workers_look` | sí | sintética | fps medios y percentil 99 en calle llena, sí y no |
+| `lights_first` | no | sintética | percentil 99 en calle llena de noche, no y sí (cambia al momento) |
+| `workers_yield` | no | sintética | fps medios y percentil 99 en calle llena, no y sí (cambia al momento) |
+| `cores_apart` | no | sintética | percentil 99 en la misma ruta, no y sí (al reiniciar) |
 | `side_by_side` | auto: sí en NVIDIA | sintética | ms de gráfica de noche con farolas, sí y no |
 | `reflex_within` | sí | sintética | latencia con Reflex |
 | `glass_guard` | sí | código | nada: evita un cierre conocido |

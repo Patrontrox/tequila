@@ -276,6 +276,12 @@ pub enum Ours {
     LightingParts,
     /// The engine's workers look for the next job before they sleep (`engine/jobs.rs`).
     WorkersLook,
+    /// The lighting's first part has the weight of those that wait for it (`engine/split.rs`).
+    LightsFirst,
+    /// Idle workers sleep at once while the lists are recorded (`engine/futex.rs`).
+    WorkersYield,
+    /// Each thread that records has a core in mind (`engine/placement.rs`).
+    CoresApart,
     /// Dispatches nothing waits between run side by side (`render/parts.rs`).
     SideBySide,
     /// Functions of the engine in a version of ours (`engine::hot_functions`).
@@ -466,7 +472,7 @@ impl Ours {
     pub const fn usual(self) -> &'static str {
         match self {
             Self::DolbyVision | Self::SteadyLight | Self::SofterShadows => "off",
-            Ours::SteadyLeaves | Ours::LeafShadows | Ours::EngineFunctions | Ours::LessRam | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog | Ours::FartherReflections => "off",
+            Ours::SteadyLeaves | Ours::LeafShadows | Ours::EngineFunctions | Ours::LessRam | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog | Ours::FartherReflections | Ours::LightsFirst | Ours::WorkersYield | Ours::CoresApart => "off",
             Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::FineReflections | Ours::WorkersLook | Ours::TracedGlow | Ours::TracedWater | Ours::TracedGlass => "on",
             Ours::TickPacing => "try",
             Ours::LightingParts | Ours::SideBySide => "auto",
@@ -2821,6 +2827,33 @@ pub const SETTINGS: &[Setting] = &[
         Ours::WorkersLook,
         SWITCH,
         When::Start("the title's code is patched for it once, before it runs"),
+        None,
+    ),
+    ours(
+        "lights_first",
+        "Lighting work goes first",
+        "The first part of the lighting starts as early as the parts that wait for it. Fewer long frames where the processor is the limit. Needs Lighting work in parallel.",
+        Ours::LightsFirst,
+        SWITCH,
+        When::Now,
+        None,
+    ),
+    ours(
+        "workers_yield",
+        "Workers make room",
+        "While the graphics work of a frame is prepared, threads with nothing to do sleep at once and leave the processor to those that prepare it. Steadier frames in the city if the processor is the limit.",
+        Ours::WorkersYield,
+        SWITCH,
+        When::Now,
+        None,
+    ),
+    ours(
+        "cores_apart",
+        "Drawing threads on cores of their own",
+        "The threads that prepare the graphics work each get a core of their own, not two on one core. For processors with six or more equal cores and two threads on each, such as Ryzen.",
+        Ours::CoresApart,
+        SWITCH,
+        When::Start("a thread gets its core as it begins"),
         None,
     ),
     ours(
