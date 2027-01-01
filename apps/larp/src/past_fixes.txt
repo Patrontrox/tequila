@@ -230,6 +230,7 @@ on native LARP_MOD_COMPAT
 on native LARP_MOD_COMPAT_PATH
 on native LARP_OVERLAY_HIDDEN_SKIP
 on native LARP_PAIRED_GROUPS
+on native LARP_PC_GDEFLATE_CACHE
 on native LARP_PC_HITCH_CHAIN
 on native LARP_PC_JOB_ORDER
 on native LARP_PC_MESH_TWINS
@@ -544,6 +545,7 @@ start apps/larp/src/run.rs dlss::prepare
 start apps/larp/src/run.rs dlss::rr_at_start
 start apps/larp/src/run.rs dlss::wanted
 start apps/larp/src/run.rs gi_ultra::full_reflections
+start apps/larp/src/run.rs larp_backups::make
 start apps/larp/src/run.rs larp_core::large_pages::init
 start apps/larp/src/run.rs larp_core::pgo::write_profile
 start apps/larp/src/run.rs larp_core::thread_policy::apply_background_thread
@@ -553,9 +555,12 @@ start apps/larp/src/run.rs larp_game::hooks::hooks
 start apps/larp/src/run.rs larp_game::identify
 start apps/larp/src/run.rs larp_game::prompts::hook::install
 start apps/larp/src/run.rs larp_game::prompts::use_bound_keys
+start apps/larp/src/run.rs larp_gpu::hdr::wanted
 start apps/larp/src/run.rs larp_gpu::make_device_ahead
 start apps/larp/src/run.rs larp_gpu::on_background_thread
 start apps/larp/src/run.rs larp_gpu::require_gameplay_device
+start apps/larp/src/run.rs larp_hdr::begin
+start apps/larp/src/run.rs larp_hdr::end
 start apps/larp/src/run.rs larp_hle::cardmem::ask
 start apps/larp/src/run.rs larp_hle::color_filter::install
 start apps/larp/src/run.rs larp_hle::console::current
@@ -614,6 +619,7 @@ start apps/larp/src/run.rs larp_hle::vehicle::install_for
 start apps/larp/src/run.rs larp_hle::viewwatch::install
 start apps/larp/src/run.rs larp_hle::water_order::install
 start apps/larp/src/run.rs larp_hle::xess::prepare
+start apps/larp/src/run.rs larp_loader::before_a_crash_ends_it
 start apps/larp/src/run.rs larp_loader::dump_stacks_on_schedule
 start apps/larp/src/run.rs larp_loader::enable_parachute_guard
 start apps/larp/src/run.rs larp_loader::enable_script_guard
@@ -675,6 +681,7 @@ start native/crates/tequila-pc/src/engine/mod.rs fade_in::install
 start native/crates/tequila-pc/src/engine/mod.rs far_objects::install
 start native/crates/tequila-pc/src/engine/mod.rs finer::install
 start native/crates/tequila-pc/src/engine/mod.rs first_person::install
+start native/crates/tequila-pc/src/engine/mod.rs gdeflate_mod_guard::start
 start native/crates/tequila-pc/src/engine/mod.rs gradient::install
 start native/crates/tequila-pc/src/engine/mod.rs guards::install
 start native/crates/tequila-pc/src/engine/mod.rs hair::install
@@ -686,7 +693,6 @@ start native/crates/tequila-pc/src/engine/mod.rs interior_bounds::install
 start native/crates/tequila-pc/src/engine/mod.rs job_room::install
 start native/crates/tequila-pc/src/engine/mod.rs job_wake::install
 start native/crates/tequila-pc/src/engine/mod.rs job_wake::requested
-start native/crates/tequila-pc/src/engine/mod.rs jobpool::install
 start native/crates/tequila-pc/src/engine/mod.rs jobs::install
 start native/crates/tequila-pc/src/engine/mod.rs joinwake::install
 start native/crates/tequila-pc/src/engine/mod.rs junctionguard::install
@@ -699,6 +705,7 @@ start native/crates/tequila-pc/src/engine/mod.rs larp_loader::title_tls_index
 start native/crates/tequila-pc/src/engine/mod.rs larp_modman::env_off
 start native/crates/tequila-pc/src/engine/mod.rs larp_rays::install
 start native/crates/tequila-pc/src/engine/mod.rs lock_retry::install
+start native/crates/tequila-pc/src/engine/mod.rs long_session_pools::install
 start native/crates/tequila-pc/src/engine/mod.rs map_instances_eh::install
 start native/crates/tequila-pc/src/engine/mod.rs masked_stores::install
 start native/crates/tequila-pc/src/engine/mod.rs model_check::install
@@ -726,6 +733,8 @@ start native/crates/tequila-pc/src/engine/mod.rs release_lists::install
 start native/crates/tequila-pc/src/engine/mod.rs repairguard::install
 start native/crates/tequila-pc/src/engine/mod.rs requests::install
 start native/crates/tequila-pc/src/engine/mod.rs rt_gather::install
+start native/crates/tequila-pc/src/engine/mod.rs script_fixes::install
+start native/crates/tequila-pc/src/engine/mod.rs script_time::install
 start native/crates/tequila-pc/src/engine/mod.rs shared_pages::install
 start native/crates/tequila-pc/src/engine/mod.rs small::install
 start native/crates/tequila-pc/src/engine/mod.rs sound_flags::install
@@ -789,11 +798,13 @@ start native/crates/tequila-pc/src/start.rs engine::install_exit_game
 start native/crates/tequila-pc/src/start.rs engine::install_weather
 start native/crates/tequila-pc/src/start.rs engine::threads::recording_threads
 start native/crates/tequila-pc/src/start.rs impulse::install
+start native/crates/tequila-pc/src/start.rs larp_backups::make
 start native/crates/tequila-pc/src/start.rs larp_core::i18n::initialize
 start native/crates/tequila-pc/src/start.rs larp_core::logging::init
 start native/crates/tequila-pc/src/start.rs larp_core::logging::write_behind
 start native/crates/tequila-pc/src/start.rs larp_core::text::read
 start native/crates/tequila-pc/src/start.rs larp_game::hooks::hooks
+start native/crates/tequila-pc/src/start.rs larp_hdr::begin
 start native/crates/tequila-pc/src/start.rs larp_loader::answer_gone_objects
 start native/crates/tequila-pc/src/start.rs larp_loader::enable_parachute_guard
 start native/crates/tequila-pc/src/start.rs larp_loader::locate
@@ -822,11 +833,13 @@ start native/crates/tequila-pc/src/start.rs render::choose_card
 start native/crates/tequila-pc/src/start.rs render::compile_everything
 start native/crates/tequila-pc/src/start.rs render::cvv::ask
 start native/crates/tequila-pc/src/start.rs render::cvv::options
+start native/crates/tequila-pc/src/start.rs render::hdr::wanted
 start native/crates/tequila-pc/src/start.rs render::install
 start native/crates/tequila-pc/src/start.rs render::keep_room
 start native/crates/tequila-pc/src/start.rs render::only_compiles
 start native/crates/tequila-pc/src/start.rs render::reflex::install
 start native/crates/tequila-pc/src/start.rs render::space::reserve_low_addresses_early
+start native/crates/tequila-pc/src/start.rs render::start_gdeflate_cache
 start native/crates/tequila-pc/src/start.rs render::upscaler::install
 start native/crates/tequila-pc/src/start.rs render::watch_scene_bars
 start native/crates/tequila-pc/src/start.rs rows::begins
@@ -841,6 +854,7 @@ start native/crates/tequila-pc/src/start.rs system::after_the_one_before
 start native/crates/tequila-pc/src/start.rs system::alone
 start native/crates/tequila-pc/src/start.rs system::census::install
 start native/crates/tequila-pc/src/start.rs system::ends_with_its_start
+start native/crates/tequila-pc/src/start.rs system::first_screens_name
 start native/crates/tequila-pc/src/start.rs system::gone
 start native/crates/tequila-pc/src/start.rs system::install
 start native/crates/tequila-pc/src/start.rs system::libraries
@@ -863,6 +877,7 @@ start native/crates/tequila-pc/src/system/ending.rs crate::panels::set_by_rows
 start native/crates/tequila-pc/src/system/ending.rs crate::render::crashed
 start native/crates/tequila-pc/src/system/ending.rs larp_core::logging::written
 start native/crates/tequila-pc/src/system/ending.rs larp_core::pgo::write_profile
+start native/crates/tequila-pc/src/system/ending.rs larp_hdr::end
 start native/crates/tequila-pc/src/system/ending.rs larp_loader::before_a_crash_ends_it
 start native/crates/tequila-pc/src/system/ending.rs larp_loader::dump_stacks
 start native/crates/tequila-pc/src/system/ending.rs larp_loader::locate

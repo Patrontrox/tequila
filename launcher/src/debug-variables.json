@@ -1584,6 +1584,7 @@
 {"name": "LARP_SEND_AS_PREPARED_MIN_WEIGHT", "in": "classic", "about": "A call below this weight (steps and 64 KiB units of bytes) is not split (LARP_SEND_AS_PREPARED_MIN_WEIGHT)."},
 {"name": "LARP_SEND_AS_PREPARED_PARTS", "in": "classic", "about": "Set it to 0 or off to disable splitting, or report to time proposed cuts in a single submission. LARP_SEND_AS_PREPARED_PARTS allows two to four groups."},
 {"name": "LARP_SHADER_KIN", "in": "native+classic", "about": "From LarpSandwich Native (render/kin.rs, GPL-3.0-or-later), whose guesses in play this has. LARP_SHADER_KIN=0 turns it off.", "value": "0"},
+{"name": "LARP_SHADER_KIN_LOW_RAM", "in": "classic", "about": "LARP_SHADER_KIN_LOW_RAM=0: no guesses while RAM is short, as before.", "value": "0"},
 {"name": "LARP_SHADER_LOOP_LIMIT", "in": "classic", "about": "With the diagnostics feature, LARP_SHADER_LOOP_LIMIT (decimal or 0x hex, at least 1) sets it instead."},
 {"name": "LARP_SHADER_NAMES", "in": "classic", "about": "A program's name in a mark: the name the names file gives its hash (LARP_SHADER_NAMES: a file of lines hash<TAB>name, read once), else its stage and hash."},
 {"name": "LARP_SHADER_OPT", "in": "classic", "about": "Which passes run is emit::shader_opt() (LARP_SHADER_OPT), part of the translation and so of the shader cache's key."},

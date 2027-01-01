@@ -1,5 +1,11 @@
 # Changelog — Tequila
 
+## Unreleased
+
+### Fixes
+- **Shaders that Windows loses again are made before play (Native):** Windows' shader cache sometimes drops finished shaders, and each one missing froze the game for 0.1 s and more. Everything was checked once for that, and never again. Now the game writes down which ones it missed, and the next start makes only those. `LARP_PC_STALE_CACHE_REPAIR=0` turns both off. By **freshdyn0**.
+- **Likely shaders are loaded ahead on PCs with 16 GB too (Classic):** it needed 4 GB of free memory, which such a PC rarely has while it plays. Up to 128 in a run are loaded now with 768 MB of it free, and 1 GB with the page file. `LARP_SHADER_KIN_LOW_RAM=0` turns this off. By **freshdyn0**.
+
 ## v1.2.0-rc2 (2027-01-01)
 
 ### Experimental channel of Patrontrox/tequila

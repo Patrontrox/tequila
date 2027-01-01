@@ -1799,7 +1799,7 @@ impl Shared {
             tracing::info!("PC renderer: {}: a draw waited {:.0} ms for it ({from}); its thread was at work for {:.0} % of that", recipe.programs, micros as f64 / 1000.0, at_work.share());
         }
         // Only what a draw waited for: many threads at the driver at once are slower for other reasons.
-        let work = (!ahead && matches!(result, Ok((_, true)))).then(|| worked(micros, at_work.share()));
+        let work = (!ahead && matches!(result, Ok((_, true)))).then(|| (hit.name, worked(micros, at_work.share())));
         match &result {
             Ok((_, false)) => slow::spent(On::Compiled, began.elapsed()),
             Ok(_) if began.elapsed() >= LONG && at_work.share() < 50.0 => slow::spent(On::Stood, began.elapsed()),
@@ -1854,8 +1854,8 @@ impl Shared {
             compiled.put(name, blob);
         }
         // (Behind the draw's back: this may write a file.)
-        if let Some(work) = work {
-            super::finished::loaded(work);
+        if let Some((name, work)) = work {
+            super::finished::loaded(name, work);
         }
     }
 }
@@ -1869,6 +1869,8 @@ fn worked(micros: u64, share: f64) -> Duration {
 /// Count phases only for accepted blobs. A refused blob and the ensuing compile still count as a miss.
 #[derive(Default)]
 struct Hit {
+    /// What the blob is kept as.
+    name: super::compiled::Name,
     read: u64,
     driver: u64,
     bytes: u64,
@@ -2355,6 +2357,7 @@ impl Recipe {
             let timed = || shared.options.timing.then(Instant::now);
             let read = timed();
             if let Some(blob) = compiled.get(name) {
+                hit.name = name;
                 if let Some(start) = read {
                     hit.read = start.elapsed().as_micros() as u64;
                     hit.bytes = blob.len() as u64;

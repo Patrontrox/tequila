@@ -776,6 +776,8 @@ stuttered for half a minute. So, as other games of the PC do it, everything is c
   more of the driver's work, for pipelines from disk. The game counts those; six in one run, and the next step before play goes through all names once more.
   What Windows has is loaded in a millisecond or two, what it lacks is made from its first half. That is done once for each of Windows' files, and the log
   says when it did not help. Why Windows lacks them is not known.
+  A run that misses six or more after that writes down which ones it missed (`missed-<number>.bin`), up to 256, and the next step before play makes those alone.
+  Where it misses more, Windows keeps next to nothing, and nothing is made.
 * **With AMD's cards it is with the driver.** There a blob is less than a KiB (2 MiB for 3,072 of them in the log of an RX 7600, 12-28; NVIDIA's have
   32 KiB each), and what it stands for is in files of the driver's own, `AMD\DxcCache\<number>.*.parc` in the user's `AppData\Local`. The number is made
   of the name of the program's file alone, wherever it lies: `34b286d2` is `tequila.exe` (FNV-1a over its UTF-16). Whoever empties that folder, as AMD's
