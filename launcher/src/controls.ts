@@ -195,6 +195,10 @@ export const nativeOnlyFields: string[] = [
   'fine_hair',
   'facade_programs',
   'fine_reflections',
+  'farther_reflections',
+  'lighting_parts',
+  'workers_look',
+  'side_by_side',
   'traced_light',
   'traced_view',
   'traced_glow',
@@ -227,6 +231,9 @@ export const nativeBadgeKeys: ReadonlySet<string> = new Set([
   'vipt',
   'vipt_profile',
   'vipt_split',
+  'water_steady',
+  'water_brightness',
+  'water_sharpness',
 ])
 
 export const launchFields: LaunchFieldMeta[] = [

@@ -187,7 +187,7 @@ pub(super) fn requested(base: usize) -> bool {
         || !super::enabled("LARP_PC_FUTEX_OPT")
         || !super::enabled("LARP_SYSDEP_LINKED_RECHECK")
         || !jobs::job_opt_enabled()
-        || std::env::var_os("LARP_PC_JOB_LOOK").is_some()
+        || jobs::look_asked().is_some()
         || std::env::var_os("LARP_PC_JOB_ADAPTIVE").is_some()
         || placement::shared_behind()
         || !room(

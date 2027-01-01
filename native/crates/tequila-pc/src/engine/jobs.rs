@@ -511,7 +511,8 @@ pub(crate) fn frame(took: Duration) {
     LAST_SHOWN.store(now_millis(), Relaxed);
     super::draw_distance::frame();
     super::ultra::frame();
-    larp_rays::frame(crate::settings::trials::said(larp_game::settings::Ours::FineReflections).map(|v| v != 0));
+    let chosen = |what| crate::settings::trials::said(what).map(|v| v != 0);
+    larp_rays::frame(chosen(larp_game::settings::Ours::FineReflections), chosen(larp_game::settings::Ours::FartherReflections));
     super::jobpool::say_waits();
     super::view_guard::flipped();
     if let Some(state) = STATE.get() {
@@ -684,10 +685,19 @@ unsafe extern "system" fn wake(event: usize) -> i32 {
     woke(event, || unsafe { std::mem::transmute::<usize, unsafe extern "system" fn(usize) -> i32>(WAKE.load(Relaxed))(event) })
 }
 
+/// What is asked of the looking: `0` where the switch says off, else the variable's. (Where the switch says on the variable still counts, as it is set
+/// to `0` while a mod is loaded that has to do with that code.)
+pub(super) fn look_asked() -> Option<String> {
+    if crate::settings::trials::said(larp_game::settings::Ours::WorkersLook) == Some(0) {
+        return Some("0".to_owned());
+    }
+    std::env::var("LARP_PC_JOB_LOOK").ok()
+}
+
 /// # Safety
 /// See [`super::install`].
 pub(super) unsafe fn install(base: usize) -> Result<(), String> {
-    let asked = std::env::var("LARP_PC_JOB_LOOK").ok();
+    let asked = look_asked();
     let looks = asked.as_deref().and_then(looks).unwrap_or_else(|| {
         if let Some(asked) = &asked {
             tracing::warn!("the engine: LARP_PC_JOB_LOOK={asked} says nothing: microseconds[xworkers], up to {MOST} of them");

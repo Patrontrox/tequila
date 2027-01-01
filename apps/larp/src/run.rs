@@ -471,7 +471,7 @@ pub fn run(
         unsafe { larp_rays::install(image.base()) };
         let started = std::thread::Builder::new().name("larp-rt-ultra".to_owned()).spawn(|| loop {
             larp_hle::rtultra::frame();
-            larp_rays::frame(None);
+            larp_rays::frame(None, None);
             crate::jobpool::say_waits();
             std::thread::sleep(std::time::Duration::from_millis(250));
         });

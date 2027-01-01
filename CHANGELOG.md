@@ -3,9 +3,12 @@
 ## Unreleased
 
 ### New
-- **Cars and people are in reflections from much farther away (Classic and Native, off by default):** they came in all at once at about 100 m for a car, or 150 m with Far RT Reflections, which one saw on wet roads. With `LARP_RT_FARTHER_OBJECTS=1` it is about 300 m. It costs some FPS. By **freshdyn0**.
+- **Cars and people are in reflections from much farther away (Classic and Native, off by default):** they came in all at once at about 100 m for a car, or 150 m with Far RT Reflections, which one saw on wet roads. With "Cars and people in far reflections" on the Tests page (Native, at once; in Classic `LARP_RT_FARTHER_OBJECTS=1`) it is about 300 m. It costs some FPS. By **freshdyn0**.
+- **More switches on the Tests page (Native):** "Lighting work in parallel", "Workers wait awake" and "Graphics work side by side" were variables of the Debug tab. What was typed there moves into them. What each does by itself is as before.
 
 ### Fixes
+- **A full memory does not end the game at once (Native, by albiiced):** where the card has no memory for a block of buffers, blocks nobody uses any more are given back and it is tried again, twice at most.
+- **Crash logs say what Windows wrote of the display driver (Native, by albiiced):** its events of the last 15 seconds stand in the log, without the PC's name.
 - **Shaders that Windows loses again are made before play (Native):** Windows' shader cache sometimes drops finished shaders, and each one missing froze the game for 0.1 s and more. Everything was checked once for that, and never again. Now the game writes down which ones it missed, and the next start makes only those. `LARP_PC_STALE_CACHE_REPAIR=0` turns both off. By **freshdyn0**.
 - **Likely shaders are loaded ahead on PCs with 16 GB too (Classic):** it needed 4 GB of free memory, which such a PC rarely has while it plays. Up to 128 in a run are loaded now with 768 MB of it free, and 1 GB with the page file. `LARP_SHADER_KIN_LOW_RAM=0` turns this off. By **freshdyn0**.
 

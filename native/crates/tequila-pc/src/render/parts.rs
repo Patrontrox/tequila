@@ -241,11 +241,11 @@ pub(super) const TOGETHER: usize = 8;
 /// asked for (`1`): on Radeon cards the lamps' traces stopped the card once when a wait was missing, and nobody has tried this there.
 pub(super) fn at_once() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| match std::env::var("LARP_PC_ROWS_AT_ONCE").ok().map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+    *ON.get_or_init(|| crate::settings::trials::forced(larp_game::settings::Ours::SideBySide).unwrap_or_else(|| match std::env::var("LARP_PC_ROWS_AT_ONCE").ok().map(|v| v.trim().to_ascii_lowercase()).as_deref() {
         Some("0" | "off" | "false" | "no") => false,
         Some("1" | "on" | "true" | "yes") => true,
         _ => super::is_nvidia(),
-    })
+    }))
 }
 
 /// Dispatches one behind the other whose numbers of groups are cut, and between which the engine sets no wait: it has the card run them at once, as the

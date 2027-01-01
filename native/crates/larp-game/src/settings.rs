@@ -270,6 +270,14 @@ pub enum Ours {
     FacadePrograms,
     /// Holes in leaves for every reflected ray, and finer people and cars for them (`larp-rays`).
     FineReflections,
+    /// Cars and people are in reflections from half a degree on (`larp_rays`).
+    FartherReflections,
+    /// The lighting's recording job in parts (`engine/split.rs`).
+    LightingParts,
+    /// The engine's workers look for the next job before they sleep (`engine/jobs.rs`).
+    WorkersLook,
+    /// Dispatches nothing waits between run side by side (`render/parts.rs`).
+    SideBySide,
     /// Functions of the engine in a version of ours (`engine::hot_functions`).
     EngineFunctions,
     /// The heaps only the processor uses come into memory as they are used.
@@ -458,9 +466,10 @@ impl Ours {
     pub const fn usual(self) -> &'static str {
         match self {
             Self::DolbyVision | Self::SteadyLight | Self::SofterShadows => "off",
-            Ours::SteadyLeaves | Ours::LeafShadows | Ours::EngineFunctions | Ours::LessRam | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog => "off",
-            Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::FineReflections | Ours::TracedGlow | Ours::TracedWater | Ours::TracedGlass => "on",
+            Ours::SteadyLeaves | Ours::LeafShadows | Ours::EngineFunctions | Ours::LessRam | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog | Ours::FartherReflections => "off",
+            Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::FineReflections | Ours::WorkersLook | Ours::TracedGlow | Ours::TracedWater | Ours::TracedGlass => "on",
             Ours::TickPacing => "try",
+            Ours::LightingParts | Ours::SideBySide => "auto",
             Ours::TracedBounces => "1",
             Ours::TexturePacing | Ours::TracedLight => "usual",
             Ours::TracedView | Ours::TracedMirrors | Ours::TracedLamps | Ours::FullPaths | Ours::LivelyReflections => "off",
@@ -784,6 +793,8 @@ const WATER_BRIGHTNESS: &[Choice] = &[
     c("400%", 4.0),
 ];
 const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
+/// What is settled by the PC unless the player says.
+const AUTO_ON_OFF: &[Choice] = &[c("auto", 0.0), c("on", 1.0), c("off", 2.0)];
 /// Depth of field: also in cutscenes alone. (Off stays first and on last, as in a switch.)
 const DEPTH_OF_FIELD: &[Choice] = &[c("off", 0.0), c("cutscenes", 2.0), c("on", 1.0)];
 /// Ray Reconstruction that is never paused for low memory (`LARP_RR_FORCE=1`).
@@ -2783,6 +2794,42 @@ pub const SETTINGS: &[Setting] = &[
         Ours::FineReflections,
         SWITCH,
         When::Now,
+        None,
+    ),
+    ours(
+        "farther_reflections",
+        "Cars and people in far reflections",
+        "Cars and people are in ray-traced reflections from about 300 m, not from 100 to 150 m. You see it on wet roads and in windows. Costs some FPS.",
+        Ours::FartherReflections,
+        SWITCH,
+        When::Now,
+        None,
+    ),
+    ours(
+        "lighting_parts",
+        "Lighting work in parallel",
+        "Several processor threads prepare the lighting at the same time. auto: on with at least 16 threads and a graphics card of its own. May give more FPS in the city if the processor is the limit.",
+        Ours::LightingParts,
+        AUTO_ON_OFF,
+        When::Start("the title's code is patched for it once, before it runs"),
+        None,
+    ),
+    ours(
+        "workers_look",
+        "Workers wait awake",
+        "The engine's threads look for new work for a moment before they sleep. It saves wake-ups, but keeps the processor busy. Try it off if the FPS drop in the city.",
+        Ours::WorkersLook,
+        SWITCH,
+        When::Start("the title's code is patched for it once, before it runs"),
+        None,
+    ),
+    ours(
+        "side_by_side",
+        "Graphics work side by side",
+        "The card runs ray tracing work at once where the game does not ask it to wait. auto: on NVIDIA cards only. Turn it off if lamps or their shadows flicker.",
+        Ours::SideBySide,
+        AUTO_ON_OFF,
+        When::Start("the order of the card's work is settled as the renderer starts"),
         None,
     ),
     ours(

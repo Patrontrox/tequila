@@ -13,6 +13,10 @@ Clases de prueba, de menos a más: **código** (solo leído), **sintética** (pr
 | `fine_hair` | sí | código | captura de un primer plano |
 | `facade_programs` | sí | sintética | capturas de fachadas; paredes negras |
 | `fine_reflections` | sí | sintética | ms de gráfica con rayos en Ultra, sí y no, en calle mojada con palmeras |
+| `farther_reflections` | no | sintética | ms de gráfica y vídeo en carretera mojada con tráfico, sí y no; cambia al momento |
+| `lighting_parts` | auto: sí en un 9700X con gráfica dedicada | sintética | ms de procesador en calle llena, sí y no |
+| `workers_look` | sí | sintética | fps medios y percentil 99 en calle llena, sí y no |
+| `side_by_side` | auto: sí en NVIDIA | sintética | ms de gráfica de noche con farolas, sí y no |
 | `reflex_within` | sí | sintética | latencia con Reflex |
 | `glass_guard` | sí | código | nada: evita un cierre conocido |
 | `traced_light`, `traced_view`, `traced_glow`, `traced_bounces` | normal, no, sí, 1 | sintética | capturas y ms por nivel |

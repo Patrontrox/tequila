@@ -23,7 +23,7 @@ The strict stop makes faults easy to find and the game easy to end: three entrie
 
 - Programs that took the colour of a ray nobody traced (`render/untraced_rays_opt.rs`, credited).
 - Workers that look for their next job before they sleep (`engine/job_wake.rs`, credited). EngineHook has now turned it off during play, as it slowed 6-core
-  processors. Ours shares the looking out over a frame (200 µs at most for each worker), and `LARP_PC_JOB_LOOK=0` turns it off to compare.
+  processors. Ours shares the looking out over a frame (200 µs at most for each worker), and "Workers wait awake" on the Tests page (or `LARP_PC_JOB_LOOK=0`) turns it off to compare.
 - A frame limit that counts generated pictures; wide screens; raw reflections; a list of pipelines made before play; frame times at 50, 95 and 99 % in the log.
 
 ## Worth doing, at most three

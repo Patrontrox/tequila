@@ -171,8 +171,8 @@ fn asked(said: Option<&str>) -> bool {
 }
 
 /// Now and then while the game runs: a few reads, and writes only where the engine has made its settings anew. `said`: what the player chose for both,
-/// which may change while it runs; else the variables say.
-pub fn frame(said: Option<bool>) {
+/// which may change while it runs, and `far`, what he chose for [`farther`]; else the variables say.
+pub fn frame(said: Option<bool>, far: Option<bool>) {
     static WANTED: OnceLock<[bool; 2]> = OnceLock::new();
     static SAID: [Said; 3] = [const { Said(AtomicU8::new(0), AtomicU32::new(0)) }; 3];
     static FARTHER: OnceLock<bool> = OnceLock::new();
@@ -183,11 +183,16 @@ pub fn frame(said: Option<bool>) {
     }
     let [bodies, holes] = *WANTED.get_or_init(|| ["LARP_RAY_BODIES", "LARP_RAY_CUTOUTS"].map(|name| wanted(std::env::var(name).ok().as_deref())));
     let [bodies, holes] = [bodies, holes].map(|usual| said.unwrap_or(usual));
-    let far = *FARTHER.get_or_init(|| asked(std::env::var("LARP_RT_FARTHER_OBJECTS").ok().as_deref()));
+    let far = far.unwrap_or_else(|| *FARTHER.get_or_init(|| asked(std::env::var("LARP_RT_FARTHER_OBJECTS").ok().as_deref())));
     // SAFETY: the program of this build is mapped there.
     unsafe {
-        if far && let Some(at) = structure(base) {
-            SAID[2].tell(farther(at, true, &OWN), "cars and people are in the reflections from half a degree on");
+        // (Off and never on: the engine's numbers are not even looked at.)
+        let was = OWN.iter().any(|own| own.load(Relaxed) != 0);
+        if (far || was) && let Some(at) = structure(base) {
+            let took = farther(at, far, &OWN);
+            if far {
+                SAID[2].tell(took, "cars and people are in the reflections from half a degree on");
+            }
         }
         if let Some(at) = numbers(base) {
             let took = takes(at, &BODIES, bodies);

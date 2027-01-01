@@ -25,6 +25,10 @@ pub(super) fn active() -> bool {
 }
 
 pub(super) fn wanted() -> bool {
+    // (The switch first, then the variable, then the PC.)
+    if let Some(on) = crate::settings::trials::forced(larp_game::settings::Ours::LightingParts) {
+        return on;
+    }
     asked_for(std::env::var("LARP_LIGHTING_SPLIT").ok().as_deref(), super::threads::discrete_lending_workers())
 }
 

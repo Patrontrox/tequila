@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicI8, Ordering::Relaxed};
 use larp_game::settings::{Ours, SETTINGS, Target};
 
 const UNSAID: i8 = -1;
-const KNOWN: [Ours; 27] = [
+const KNOWN: [Ours; 31] = [
     Ours::SteadyLight,
     Ours::SteadyLeaves,
     Ours::TickPacing,
@@ -31,6 +31,10 @@ const KNOWN: [Ours; 27] = [
     Ours::LeafShadows,
     Ours::FacadePrograms,
     Ours::FineReflections,
+    Ours::FartherReflections,
+    Ours::LightingParts,
+    Ours::WorkersLook,
+    Ours::SideBySide,
     Ours::EngineFunctions,
     Ours::LessRam,
     Ours::FineHair,
@@ -57,6 +61,15 @@ pub(crate) fn said(what: Ours) -> Option<u8> {
 /// Whether `what` is on: as chosen, else as `otherwise` says.
 pub(crate) fn on(what: Ours, otherwise: impl FnOnce() -> bool) -> bool {
     said(what).map_or_else(otherwise, |v| v != 0)
+}
+
+/// What `auto`, `on` and `off` of `what` stand for, as its variable would say it: `None` leaves it to the variable or to the PC.
+pub(crate) fn forced(what: Ours) -> Option<bool> {
+    match said(what) {
+        Some(1) => Some(true),
+        Some(2) => Some(false),
+        _ => None,
+    }
 }
 
 /// For a process that only compiles, and so has no settings: these alone, from the text of the file. (It has to choose the programs the game will.)

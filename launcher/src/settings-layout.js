@@ -41,7 +41,7 @@ export const settingsLayout = {
       // (Of `vipt` and `path_tracing` one is on at most: each row puts the other off.)
       keys: ['ray_tracing', 'vipt', 'vipt_profile', 'vipt_split', 'path_tracing', 'full_reflections', 'rtFarObjects', 'distant_rt_shadows', 'softer_shadow_noise', 'steadyLight', 'standalone_rtao'],
     },
-    { title: 'Ray Reconstruction', keys: ['ray_reconstruction', 'rr_preset', 'beer_rr', 'rrWater'], owns: ['rrPreset'] },
+    { title: 'Ray Reconstruction', keys: ['ray_reconstruction', 'rr_preset', 'beer_rr', 'rrWater', 'water_steady', 'water_brightness', 'water_sharpness'], owns: ['rrPreset'] },
     {
       title: 'Fallback Lighting (RT Off)',
       keys: ['light_estimate', 'neutral_probe', 'reflection_estimate', 'mirror_light', 'fog_cap', 'water_light', 'shadow_lift'],
@@ -93,7 +93,7 @@ export const settingsLayout = {
     {
       title: 'Picture',
       keys: [
-        'steady_leaves', 'leaf_shadows', 'fine_hair', 'facade_programs', 'fine_reflections', 'traced_light', 'traced_view', 'traced_glow',
+        'steady_leaves', 'leaf_shadows', 'fine_hair', 'facade_programs', 'fine_reflections', 'farther_reflections', 'traced_light', 'traced_view', 'traced_glow',
         'traced_bounces', 'traced_lamps', 'full_paths', 'lively_reflections', 'traced_mirrors', 'traced_water', 'traced_glass', 'mirror_screen',
         'vertex_shapes', 'rr_water', 'glass_guard',
       ],
@@ -101,7 +101,7 @@ export const settingsLayout = {
     },
     {
       title: 'Smoothness & Speed',
-      keys: ['tick_pacing', 'reflex_within', 'texture_pacing', 'memory_guard', 'engine_functions', 'less_ram', 'detailed_log'],
+      keys: ['tick_pacing', 'reflex_within', 'texture_pacing', 'memory_guard', 'engine_functions', 'lighting_parts', 'workers_look', 'side_by_side', 'less_ram', 'detailed_log'],
       owns: ['memoryGovernor', 'smoothTurns'],
     },
   ],

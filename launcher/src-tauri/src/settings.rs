@@ -249,7 +249,7 @@ fn native_upscaling() -> [FileSetting; 5] {
 }
 
 /// Ray tracing & fallback lighting rows that only the native version keeps.
-fn native_ray_tracing() -> [FileSetting; 13] {
+fn native_ray_tracing() -> [FileSetting; 16] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -266,7 +266,34 @@ fn native_ray_tracing() -> [FileSetting; 13] {
     const NEUTRAL_PROBE: &[Choice] = &[c("off", 0.0), c("on", 0.3)];
     const FOG_CAP: &[Choice] = &[c("1", 1.0), c("0.5", 0.5), c("0.6", 0.6), c("0.75", 0.75), c("1.5", 1.5), c("2", 2.0), c("no cap", 0.0)];
     const MIRROR_LIGHT: &[Choice] = &[c("1", 1.0), c("off", 0.0), c("2", 2.0), c("4", 4.0)];
+    const WATER_STEADY: &[Choice] = &[c("off", 0.0), c("low", 1.0), c("medium", 2.0), c("high", 3.0)];
+    const WATER_BRIGHTNESS: &[Choice] = &[
+        c("100%", 1.0), c("125%", 1.25), c("150%", 1.5), c("175%", 1.75), c("200%", 2.0), c("225%", 2.25), c("250%", 2.5),
+        c("275%", 2.75), c("300%", 3.0), c("325%", 3.25), c("350%", 3.5), c("375%", 3.75), c("400%", 4.0),
+    ];
+    const WATER_SHARPNESS: &[Choice] = &[c("softest", 0.0), c("soft", 1.0), c("normal", 2.0), c("sharp", 3.0), c("sharpest", 4.0)];
     [
+        native(
+            "water_steady",
+            "Steady water lights",
+            "Lamps and signs mirrored in water do not flicker. Higher is calmer. Needs Max Ray Tracing and Water in Ray Reconstruction. Changes at once, also while you play.",
+            WATER_STEADY,
+            "off",
+        ),
+        native(
+            "water_brightness",
+            "Water light brightness",
+            "How bright lamps and signs are in water. 100% is as the rays found them. Needs Steady water lights. Changes at once, also while you play.",
+            WATER_BRIGHTNESS,
+            "100%",
+        ),
+        native(
+            "water_sharpness",
+            "Water sharpness",
+            "Sharper keeps lamps in water small and shaped by the waves, but can show spots. Softer hides spots. Needs Steady water lights. Changes at once, also while you play.",
+            WATER_SHARPNESS,
+            "normal",
+        ),
         native(
             "hw_rt_host",
             "RT build (hardware)",
@@ -439,12 +466,13 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 
 /// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
 /// runs, so those that can change in play do.
-fn native_tests() -> [FileSetting; 26] {
+fn native_tests() -> [FileSetting; 30] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
     }
     const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
+    const AUTO: &[Choice] = &[c("auto", 0.0), c("on", 1.0), c("off", 2.0)];
     const TICKS: &[Choice] = &[c("try", 0.0), c("driver", 1.0), c("tequila", 2.0)];
     const TEXTURES: &[Choice] = &[c("usual", 0.0), c("patient", 1.0), c("strict", 2.0)];
     const MIRROR: &[Choice] = &[c("off", 0.0), c("light", 1.0), c("first", 2.0)];
@@ -487,6 +515,34 @@ fn native_tests() -> [FileSetting; 26] {
             "Reflections see through the holes in leaves and fences. With ray tracing on Ultra, people and cars in them keep their detail farther away. Costs some of the card's time.",
             SWITCH,
             "on",
+        ),
+        native(
+            "farther_reflections",
+            "Cars and people in far reflections",
+            "Cars and people are in ray-traced reflections from about 300 m, not from 100 to 150 m. You see it on wet roads and in windows. Costs some FPS. Changes at once, also while you play.",
+            SWITCH,
+            "off",
+        ),
+        native(
+            "lighting_parts",
+            "Lighting work in parallel",
+            "Several processor threads prepare the lighting at the same time. Auto: on with at least 16 threads and a graphics card of its own. May give more FPS in the city if the processor is the limit. Applies at the next launch.",
+            AUTO,
+            "auto",
+        ),
+        native(
+            "workers_look",
+            "Workers wait awake",
+            "The engine's threads look for new work for a moment before they sleep. It saves wake-ups, but keeps the processor busy. Try it off if the FPS drop in the city. Applies at the next launch.",
+            SWITCH,
+            "on",
+        ),
+        native(
+            "side_by_side",
+            "Graphics work side by side",
+            "The card runs ray tracing work at once where the game does not ask it to wait. Auto: on NVIDIA cards only. Turn it off if lamps or their shadows flicker. Applies at the next launch.",
+            AUTO,
+            "auto",
         ),
         native(
             "reflex_within",
@@ -649,6 +705,10 @@ const TESTS_WERE: &[(&str, &str, &[(&str, &str)])] = &[
     ("LARP_PC_TURN_SMOOTH", "texture_pacing", &[("0", "patient"), ("off", "patient"), ("1", "strict"), ("on", "strict")]),
     ("LARP_MEMORY_GOVERNOR", "memory_guard", OFF_ON),
     ("LARP_PC_HOT_FUNCTIONS", "engine_functions", OFF_ON),
+    ("LARP_RT_FARTHER_OBJECTS", "farther_reflections", OFF_ON),
+    ("LARP_LIGHTING_SPLIT", "lighting_parts", OFF_ON),
+    ("LARP_PC_JOB_LOOK", "workers_look", &[("0", "off")]),
+    ("LARP_PC_ROWS_AT_ONCE", "side_by_side", OFF_ON),
 ];
 const OFF_ON: &[(&str, &str)] = &[("0", "off"), ("off", "off"), ("1", "on"), ("on", "on")];
 
