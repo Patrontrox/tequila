@@ -1594,7 +1594,7 @@ mod tests {
         const TICK: u32 = 10; // (below 4 the empty buffer says there are leaves everywhere)
         // `TEQUILA_PT_PANES`: 0 leaves the glass and the water out (Microsoft's software card, 1.0.23, finds nothing in the one
         // and goes in the middle of the other's rays; vkd3d-proton 3.2 on llvmpipe has the glass right), 1 does them alone.
-        // `TEQUILA_PT_WATER=0`: no water, whose program llvmpipe is at for very long.
+        // `TEQUILA_PT_WATER=0`: no water, whose program llvmpipe compiles for ten minutes (and has right).
         let said = |name: &str| std::env::var(name).unwrap_or_default();
         let (panes, glazed) = (said("TEQUILA_PT_PANES") == "1", said("TEQUILA_PT_PANES") != "0");
         let water = glazed && said("TEQUILA_PT_WATER") != "0";

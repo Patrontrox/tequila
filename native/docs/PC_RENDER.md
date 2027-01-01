@@ -2112,6 +2112,11 @@ bright the bounce is beside the title's.
 lamp tiles, shadow masks, panes and water, and leaves the rest of the frame as it is. Its passes hang on the title's by the hash of the program that is dispatched
 (`pt_before`, `pt_after`, `pt_skips`) and read the title's own views, so no program of the title's is made anew.
 
+What has been run: `full_pt::tests::a_frame_on_the_card` traces a whole frame of a small scene. On Microsoft's software card (1.0.23, in CI) all but the glass and the water; on
+vkd3d-proton 3.2 with llvmpipe all of it: both agree (the wall 0.3412 and 0.3414). Microsoft's card finds nothing in the glass and goes in the middle of the water's rays,
+and llvmpipe is at compiling the water's program for ten minutes (glass 0.17 to 0.5, water 0.5, as they should be). Locally: Wine with `d3d12.dll`, `d3d12core.dll` of vkd3d-proton, `dxgi.dll` of DXVK,
+`VKD3D_CONFIG=dxr11,dxr VKD3D_FEATURE_LEVEL=12_1 TEQUILA_PT_PANES=1` (the glass and the water alone; `TEQUILA_PT_WATER=0` all but the water). Nothing of it was seen in the game. Of VIPT 0.4.x only the size of lamps for their shadows is here; its other corrections are open.
+
 | | paths a pixel | bounces | lamps asked | pixels | cells of light | reach |
 | --- | --- | --- | --- | --- | --- | --- |
 | low | 1 | 3 | 1 | every other | 32,000 | 1200 m |

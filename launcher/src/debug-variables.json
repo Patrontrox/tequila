@@ -984,6 +984,7 @@
 {"name": "LARP_PC_RAYS_CPU_OPT", "in": "native"},
 {"name": "LARP_PC_RAYS_SCOPED_BARRIER", "in": "native", "about": "compute describes the list itself, including builds deferred from a graphics recorder."},
 {"name": "LARP_PC_RAY_SCENE_REST", "in": "native", "about": "There it can change from frame to frame; here it is settled at the start, so it takes no more than seven bytes. LARP_PC_RAY_SCENE_REST=0: the scene is prepared in every frame.", "value": "0"},
+{"name": "LARP_PC_RAY_SCRATCH", "in": "native", "about": "LARP_PC_RAY_SCRATCH=0: it has memory like any other buffer.", "value": "0"},
 {"name": "LARP_PC_READS_SCALE", "in": "native", "about": "Starts the threads."},
 {"name": "LARP_PC_READ_BATCH", "in": "native"},
 {"name": "LARP_PC_READ_PLACES", "in": "native"},

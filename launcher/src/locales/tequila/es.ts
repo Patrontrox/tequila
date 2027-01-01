@@ -995,6 +995,7 @@ export default {
   "Debug variable LARP_PC_SURE_ROW": "0: no se asegura de que los datos de cada fotograma queden en la memoria de la gráfica. Entonces, en algunos arranques se leen de la RAM normal durante toda la partida.",
   "Debug variable LARP_PC_FAST_TARGET_BIND": "0: vuelve a la forma anterior, más lenta para el procesador, de preparar las imágenes en las que se dibuja.",
   "Debug variable LARP_PC_BARRIER_TEX_CACHE": "0: no recuerda el estado de las últimas cuatro texturas usadas; se busca cada vez.",
+  "Debug variable LARP_PC_RAY_SCRATCH": "0: vuelve a dar 64 MiB de memoria de vídeo a un espacio de trabajo de la consola que aquí nadie usa.",
   "Debug variable LARP_PC_RUN_CACHE": "0: vuelve a la tabla anterior, más lenta, para reutilizar grupos de vistas dentro de una lista.",
   "Debug variable LARP_PC_VIEWS_FAST_VACANT": "0: al dejar libre el sitio de una vista se recorre toda la cola, como antes.",
   "Debug variable LARP_PC_VIEWS_WORTH_FAST": "0: en cada lectura se mira si falta una textura por llegar, aunque no se espere ninguna.",
