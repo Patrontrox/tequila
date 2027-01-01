@@ -322,6 +322,7 @@ pub fn set_mod_profile(config: Config, id: String, enabled: bool) -> Reply<ModLi
 pub fn manage_library(state: tauri::State<'_,crate::Launcher>, config: Config, op:String, id:String, value:String, sources:Vec<PathBuf>, overwrite:bool, replace_owned:Option<bool>)->Reply<InstallReport>{
  reply((||{
  let _operation=state.operations.try_lock().map_err(|_|anyhow::anyhow!("Another launcher operation is in progress"))?;
+ ensure!(!crate::native::leaving(),crate::native::LEAVING);
  ensure!(!state.runner.busy() && !crate::native::running(),"Close the game before changing mods");
  let (out,dir)=exclusive(&config,|dir|{
   install::check_writable(dir)?;

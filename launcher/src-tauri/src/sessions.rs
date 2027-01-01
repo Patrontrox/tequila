@@ -292,7 +292,7 @@ impl Session {
         };
         if lost || verdict.contains("graphics card stopped answering") {
             End::DeviceLost
-        } else if verdict.contains("Hang Watchdog") {
+        } else if verdict.contains("Hang Watchdog") || verdict == crate::native::STUCK {
             End::Hang
         } else if verdict.contains("cannot start") || verdict.contains("Unsupported GPU") || verdict.starts_with("Missing ") {
             End::Refused
@@ -593,6 +593,7 @@ mod tests {
             assert_eq!(session.end(), end, "{text}");
             assert_eq!(session.exit_code(), code, "{text}");
         }
+        assert_eq!(session(&format!("[launcher] {}\n", crate::native::STUCK)).end(), End::Hang);
     }
 
     #[test]

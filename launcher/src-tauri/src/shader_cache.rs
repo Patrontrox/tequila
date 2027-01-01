@@ -45,7 +45,7 @@ pub struct Cleared {
 
 /// The caller holds the lock no start gets past, and has seen that the launcher itself runs nothing.
 pub fn clear(config: &Config) -> Result<Cleared> {
-    ensure!(!native::running(), native::RUNNING);
+    native::none_runs()?;
     // (Also a classic game, or its shader preparation, that this launcher did not start.)
     ensure!(game_state::sample(None, None).is_none(), STILL_RUNNING);
     if let Some(folder) = native::folder(&config.paths.larp_exe) {

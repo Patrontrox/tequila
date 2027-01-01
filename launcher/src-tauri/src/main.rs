@@ -628,7 +628,7 @@ fn runtime_operation(
         !state.runner.busy(),
         "Stop the current LARP operation before installing runtimes"
     );
-    ensure!(!native::running(), native::RUNNING);
+    native::none_runs()?;
     let root = process::runtime_dir(exe)?;
     action(&root)?;
     if let Ok(config) = Config::load(&state.base) {
@@ -745,7 +745,7 @@ async fn install_update(
                 !state.runner.busy(),
                 "Stop TEQUILA before installing an update"
             );
-            ensure!(!native::running(), native::RUNNING);
+            native::none_runs()?;
             if let Some(folder) = native::folder(&larp_exe) {
                 native::stop_later(&folder)?;
             }
@@ -784,7 +784,7 @@ async fn install_release(
                 !state.runner.busy(),
                 "Stop TEQUILA before switching versions"
             );
-            ensure!(!native::running(), native::RUNNING);
+            native::none_runs()?;
             if let Some(folder) = native::folder(&larp_exe) {
                 native::stop_later(&folder)?;
             }
@@ -959,7 +959,7 @@ fn with_saves<T>(state: &Launcher, access: SaveAccess, action: impl FnOnce() -> 
     if matches!(access, SaveAccess::Replace) {
         ensure!(!state.runner.busy(), "Stop TEQUILA before replacing saves");
         // (Also one that an earlier launcher started.)
-        ensure!(!native::running(), native::RUNNING);
+        native::none_runs()?;
     }
     action()
 }
