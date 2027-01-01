@@ -321,6 +321,9 @@ impl Here {
         if super::pt::is_active() {
             return Err("Tequila's own Path Tracing is on: turn that off".into());
         }
+        if super::recorder::full_pt::enabled() {
+            return Err("Full path tracing on the Tests page was on at the start: turn that off and start the game again".into());
+        }
         if super::raw_shadows::asked() {
             return Err("Ray Reconstruction makes the shadows: turn raw shadows off".into());
         }
