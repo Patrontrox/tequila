@@ -160,6 +160,8 @@ fn hindered() -> Option<&'static str> {
         Some("The picture has too many pixels before DLSS: choose a lower DLSS mode")
     } else if REFUSED.load(Relaxed) {
         Some("The graphics card refused a step: update its driver")
+    } else if NO_ROOM.load(Relaxed) {
+        Some("Not enough video memory: it needs about 600 MB more")
     } else if OWN.load(Relaxed).is_null() {
         Some("Getting its shaders ready: longer the first time")
     } else if !rr::on() {
@@ -184,9 +186,20 @@ fn whole(c: &Control) -> u32 {
 pub(crate) fn why_not() -> Option<&'static str> {
     enabled().then(hindered).flatten()
 }
+/// The card had no room for what is kept of each pixel ([`WORLD`]).
+static NO_ROOM: AtomicBool = AtomicBool::new(false);
 fn world() -> Option<&'static ID3D12Resource> {
     static BUFFER: OnceLock<Option<ID3D12Resource>> = OnceLock::new();
-    BUFFER.get_or_init(|| own_buffer(&card::get()?.device, WORLD).inspect_err(|why| tracing::warn!("full path tracing: {why}")).ok()).as_ref()
+    BUFFER
+        .get_or_init(|| {
+            own_buffer(&card::get()?.device, WORLD)
+                .inspect_err(|why| {
+                    NO_ROOM.store(true, Relaxed);
+                    tracing::warn!("full path tracing: {why}");
+                })
+                .ok()
+        })
+        .as_ref()
 }
 
 /// What can be changed while the game runs. (`LARP_FULL_PT_SET` sets single values of the full path tracer for the whole run, as `glass=0 water=0`.)
@@ -1057,6 +1070,16 @@ unsafe fn pane_passes(l: &ID3D12GraphicsCommandList7, own: &Own, g: &Panes, wet:
     }
 }
 
+/// The title's own light again, from this list on: without a scene for the rays (the world loads, or is another) there is none of ours, and what it
+/// would have taken the place of must not be left out either.
+fn left_to_the_title() {
+    if WHOLE.swap(0, Relaxed) != 0 {
+        tracing::info!("full path tracing: no scene for the rays, the light is the game's");
+    }
+    CUT.store(0, Relaxed);
+    FOG.store(false, Relaxed);
+}
+
 /// All of a frame's light, before the title's first gather of it.
 fn gather(beside: &Beside, hash: u64) -> bool {
     let &Beside { list, own, world: w, shifts, .. } = beside;
@@ -1069,7 +1092,10 @@ fn gather(beside: &Beside, hash: u64) -> bool {
     }
     let frame = FRAMES.fetch_add(1, Relaxed);
     let c = control();
-    let Some((at, near)) = scenes(list) else { return false };
+    let Some((at, near)) = scenes(list) else {
+        left_to_the_title();
+        return false;
+    };
     let whole = whole(&c);
     if WHOLE.swap(whole, Relaxed) != whole {
         tracing::info!(whole, why = hindered(), "full path tracing: way");
@@ -1578,6 +1604,18 @@ mod tests {
         assert!(shared.contains(&format!("#define PIXELS {PIXELS}u")), "shared.hlsli has another size");
         assert!(shared.contains(&format!("(OFF_GRID + {}u)", 48 * 48 * 12 * 128)), "shared.hlsli has another grid");
         assert!(u64::from(FULL.0) * 8 * u64::from(FULL.1) * 8 >= PIXELS);
+    }
+
+    #[test]
+    fn without_a_scene_the_games_own_light_is_not_left_out() {
+        WHOLE.store(15, Relaxed);
+        CUT.store(31, Relaxed);
+        FOG.store(true, Relaxed);
+        assert!(skips(PROBE_TRACE) && skips(GATHER_A));
+        assert!(!jobs_after(PROBES, 1).is_empty() && !jobs_after(HAZE, 1).is_empty());
+        left_to_the_title();
+        assert!([PROBE_TRACE, GATHER_A, GATHER_B, MOTION, CONES].iter().all(|hash| !skips(*hash)));
+        assert!([PROBES, TILES, HAZE, MOTION, LAMP_TILES, GLEAM_FILTER].iter().all(|hash| jobs_after(*hash, 1).is_empty()));
     }
 
     /// A wall in front of the camera under an even sky, nothing else in the
