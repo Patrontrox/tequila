@@ -37,4 +37,21 @@ jobs:
       - name: Check tequila-pc library
         run: cargo check --locked -p tequila-pc --lib --target x86_64-pc-windows-msvc
       - name: Test benchmark and decommit regressions
-        run: cargo test --locked -p tequila-pc --lib --target x86_64-pc-windows-msvc -- --nocapture
+        run: cargo test --locked -p tequila-pc --lib --target x86_64-pc-windows-msvc -- --nocapture | Tee-Object -FilePath tests.txt
+      # The software card gives up when some thousand tests have devices at once. What failed above runs again with nothing beside it, and the summary
+      # says which of them fail by themselves. The job stays failed either way.
+      - name: What failed, each alone
+        if: failure()
+        run: |
+          $failed = Select-String -Path tests.txt -Pattern '^test (\S+) \.\.\. FAILED|^    (\w+(?:::\w+)+)$' | ForEach-Object { $_.Matches[0].Groups[1].Value + $_.Matches[0].Groups[2].Value } | Sort-Object -Unique
+          $exe = Get-ChildItem target/x86_64-pc-windows-msvc/debug/deps/tequila_pc-*.exe | Sort-Object LastWriteTime | Select-Object -Last 1
+          Set-Location crates/tequila-pc
+          $rows = foreach ($name in $failed) {
+            $said = & $exe.FullName --exact $name --nocapture 2>&1 | Out-String
+            $word = if ($said -match 'test result: ok\. 1 passed') { 'passes alone' } elseif ($said -match ' 0 passed; 0 failed') { 'not a test' } else { 'FAILS ALONE' }
+            $why = if ($word -eq 'FAILS ALONE') { ([regex]::Match($said, "panicked at [^\n]*\n[^\n]*").Value -replace '\s+', ' ') } else { '' }
+            "alone: $word  $name  $why"
+          }
+          $rows
+          $rows | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          exit 0
