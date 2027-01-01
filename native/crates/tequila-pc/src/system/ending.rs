@@ -71,6 +71,7 @@ fn crashed(at: usize) {
         larp_loader::dump_stacks();
     }
     crate::render::crashed(&larp_loader::locate(at));
+    within(REST, log_display_resets);
     within(Duration::from_secs(4), last_things);
 }
 
@@ -163,6 +164,13 @@ fn in_good_order() {
     }
 }
 
+fn log_display_resets() {
+    for line in super::event_log::recent_display_resets() {
+        tracing::error!("display driver: {line}");
+        larp_loader::log_crash(&format!("larp: display driver: {line}"));
+    }
+}
+
 fn last_things() {
     if !within(REST, crate::render::flush_gdeflate_cache) {
         tracing::warn!("Fast-Stream Cache: not flushed in time before exit");
@@ -224,6 +232,7 @@ extern "system" fn given_up() -> ! {
 pub(crate) fn lost(what: &str, code: u32) -> ! {
     tracing::error!("{}: {what}", crate::session::LOST);
     larp_loader::log_crash(&format!("larp: host GPU failure: {what}"));
+    within(REST, log_display_resets);
     last_things();
     gone(code)
 }

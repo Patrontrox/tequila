@@ -344,6 +344,38 @@ const SPILL: D3D12_HEAP_PROPERTIES = cvv::BESIDE;
 /// Ordinary memory in the frame arena must also allow fast CPU reads.
 const WRITE_BACK: D3D12_HEAP_PROPERTIES = D3D12_HEAP_PROPERTIES { CPUPageProperty: D3D12_CPU_PAGE_PROPERTY_WRITE_BACK, ..SPILL };
 
+/// Further tries for a buffer heap that was refused for want of memory.
+const HEAP_RETRIES: u32 = 2;
+
+/// Whether an error made by [`err`] ends in `E_OUTOFMEMORY`. Where one way was tried after another, the last one counts.
+fn out_of_memory(why: &str) -> bool {
+    // (Windows puts the code in brackets, or alone where it has no words for it.)
+    why.trim_end_matches(')').ends_with("0x8007000E")
+}
+
+/// Makes something, and while there is no memory for it has `reclaim` free some and tries again, [`HEAP_RETRIES`] times at most. Any other error
+/// comes back at once, as does a lost device (`removed`), which is then what is said. `reclaim` answers whether another try is worth it.
+fn retry_out_of_memory<T>(
+    mut make: impl FnMut() -> Result<T, String>,
+    mut removed: impl FnMut() -> Result<(), String>,
+    mut reclaim: impl FnMut() -> bool,
+) -> Result<T, String> {
+    let mut made = make();
+    for attempt in 1..=HEAP_RETRIES {
+        let Err(why) = &made else { break };
+        if !out_of_memory(why) {
+            break;
+        }
+        removed()?;
+        if !reclaim() {
+            break;
+        }
+        tracing::warn!(why = %why, attempt, "PC renderer: no memory for a buffer heap, trying again");
+        made = make();
+    }
+    made
+}
+
 struct Heap {
     heap: ID3D12Heap,
     /// Kept: its mapping is where the processor writes.
@@ -2441,17 +2473,17 @@ impl Space {
 
     /// (Under the backing's lock. `instead`: also behind what is shown in place, which it is no longer then.)
     fn back_locked(&self, b: &mut Backing, address: u64, len: u64, instead: bool) -> Result<(), String> {
-        self.back_with(b, address, len, instead, |spill| {
+        self.back_with(b, address, len, instead, |b, spill| {
             if spill {
                 if limit::room_for_tiles(HEAP) {
-                    match self.heap_of(HEAP, SPILL, D3D12_HEAP_FLAG_CREATE_NOT_ZEROED) {
+                    match self.heap_of_in(Some(&mut *b), HEAP, SPILL, D3D12_HEAP_FLAG_CREATE_NOT_ZEROED) {
                         Ok(heap) => return Ok(heap),
                         Err(why) => tracing::warn!(why, "PC renderer: no system heap for buffer tiles, trying the card"),
                     }
                 }
                 self.counts.spill_fallbacks.fetch_add(1, Relaxed);
             }
-            self.heap_to_deal(UPLOAD).inspect(|heap| {
+            self.heap_to_deal_in(Some(b), UPLOAD).inspect(|heap| {
                 if heap.local && !spill {
                     self.stayed();
                 }
@@ -2459,7 +2491,7 @@ impl Space {
         })
     }
 
-    fn back_with(&self, b: &mut Backing, address: u64, len: u64, instead: bool, mut make: impl FnMut(bool) -> Result<Heap, String>) -> Result<(), String> {
+    fn back_with(&self, b: &mut Backing, address: u64, len: u64, instead: bool, mut make: impl FnMut(&mut Backing, bool) -> Result<Heap, String>) -> Result<(), String> {
         if !Self::holds(address, len) || len > STEP {
             self.counts.outside.fetch_add(1, Relaxed);
             return Err(format!("{address:#x} and {len} bytes behind it have no window"));
@@ -2491,7 +2523,7 @@ impl Space {
                     let mut spill = b.free.is_empty() && !b.on_card && self.placement.spill_now(b, self.pressure());
                     if b.free_in(spill).is_empty() {
                         let hurry = std::time::Instant::now();
-                        let heap = make(spill).map_err(|why| undo(b, &fresh, why))?;
+                        let heap = make(b, spill).map_err(|why| undo(b, &fresh, why))?;
                         spill = heap.spill;
                         Self::deal(b, heap);
                         self.counts.at_once.fetch_add(1, Relaxed);
@@ -2934,7 +2966,55 @@ impl Space {
     }
 
     fn heap_of(&self, bytes: u64, properties: D3D12_HEAP_PROPERTIES, flags: D3D12_HEAP_FLAGS) -> Result<Heap, String> {
-        self.make_heap(bytes, properties, flags).inspect_err(|_| card::invalidate_look_cache())
+        self.heap_of_in(None, bytes, properties, flags)
+    }
+
+    /// `held`: the books, where the caller has them locked.
+    fn heap_of_in(&self, mut held: Option<&mut Backing>, bytes: u64, properties: D3D12_HEAP_PROPERTIES, flags: D3D12_HEAP_FLAGS) -> Result<Heap, String> {
+        retry_out_of_memory(|| self.make_heap(bytes, properties, flags), || self.removed(), || self.reclaim_heaps(held.as_deref_mut()))
+            .inspect_err(|_| card::invalidate_look_cache())
+    }
+
+    fn removed(&self) -> Result<(), String> {
+        // SAFETY: a plain query on a live device.
+        unsafe { self.device.GetDeviceRemovedReason() }.map_err(err("the device is gone"))
+    }
+
+    /// Releases at once the heaps that are out of the books and that the mapper is through with. Without `held` it also waits for releases queued
+    /// off this thread. It never waits for the books' lock, which the caller may have. Whether another try is worth it.
+    fn reclaim_heaps(&self, held: Option<&mut Backing>) -> bool {
+        let mut waited = false;
+        let gone = match held {
+            Some(b) => self.past(b),
+            None => {
+                // Queued releases may take locks of their own: only wait for them when the caller holds none of the books'.
+                if let Some(reaper) = &self.reaper && !matches!(self.backing.try_lock(), Err(std::sync::TryLockError::WouldBlock)) {
+                    reaper.flush();
+                    waited = true;
+                }
+                match self.backing.try_lock() {
+                    Ok(mut b) => self.past(&mut b),
+                    Err(std::sync::TryLockError::Poisoned(b)) => self.past(&mut b.into_inner()),
+                    Err(std::sync::TryLockError::WouldBlock) => Vec::new(),
+                }
+            }
+        };
+        let count = gone.len() as u64;
+        let spilled = gone.iter().filter(|heap| heap.spill).count() as u64;
+        let local = gone.iter().filter(|heap| heap.local).count() as u64;
+        drop(gone);
+        if local != 0 && self.staged {
+            self.mapper.retire_copies();
+        }
+        self.counts.spilled.fetch_sub(HEAP * spilled, Relaxed);
+        self.counts.local.fetch_sub(HEAP * local, Relaxed);
+        self.counts.heaps.fetch_sub(HEAP * count, Relaxed);
+        self.counts.heaps_gone.fetch_add(count, Relaxed);
+        card::invalidate_look_cache();
+        // A staged local heap has a second one in ordinary memory.
+        let bytes = HEAP * (count + if self.staged { local } else { 0 });
+        tracing::info!(bytes, heaps = count, waited, "PC renderer: reclaimed buffer heaps");
+        count != 0 || waited
     }
 
     fn make_heap(&self, bytes: u64, properties: D3D12_HEAP_PROPERTIES, flags: D3D12_HEAP_FLAGS) -> Result<Heap, String> {
@@ -2986,7 +3066,11 @@ impl Space {
     /// Only individually dealt heaps get a VRAM mirror. Spills are a deliberate response to memory
     /// pressure. The arena, near mappings and shared readback buffers must remain directly accessible.
     fn heap_to_deal(&self, properties: D3D12_HEAP_PROPERTIES) -> Result<Heap, String> {
-        let own = self.heap_of(HEAP, properties, D3D12_HEAP_FLAG_CREATE_NOT_ZEROED)?;
+        self.heap_to_deal_in(None, properties)
+    }
+
+    fn heap_to_deal_in(&self, mut held: Option<&mut Backing>, properties: D3D12_HEAP_PROPERTIES) -> Result<Heap, String> {
+        let own = self.heap_of_in(held.as_deref_mut(), HEAP, properties, D3D12_HEAP_FLAG_CREATE_NOT_ZEROED)?;
         if !self.staged || own.spill {
             return Ok(own);
         }
@@ -3004,7 +3088,7 @@ impl Space {
             let whole = self.over(&heap, 0, HEAP, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)?;
             Ok((heap, whole))
         };
-        match local() {
+        match retry_out_of_memory(local, || self.removed(), || self.reclaim_heaps(held.as_deref_mut())) {
             Ok((heap, whole)) => {
                 card::stays(&self.device, &heap, false);
                 self.counts.local.fetch_add(HEAP, Relaxed);
@@ -3254,6 +3338,40 @@ mod tests {
 
     use super::*;
     use crate::render::testgpu::Gpu;
+
+    #[test]
+    fn only_a_want_of_memory_is_tried_again_and_not_for_ever() {
+        use windows::Win32::Foundation::{E_INVALIDARG, E_OUTOFMEMORY};
+        use windows::Win32::Graphics::Dxgi::DXGI_ERROR_DEVICE_REMOVED;
+        let said = |code: windows::core::HRESULT| err("a heap")(code.into());
+        // What is made, the tries, and the reclaims.
+        let tries = |errors: &[windows::core::HRESULT], lost: bool, freed: bool| {
+            let (mut n, mut reclaims) = (0, 0);
+            let made = retry_out_of_memory(
+                || {
+                    n += 1;
+                    errors.get(n - 1).map_or(Ok(n), |&e| Err(said(e)))
+                },
+                || if lost { Err(said(DXGI_ERROR_DEVICE_REMOVED)) } else { Ok(()) },
+                || {
+                    reclaims += 1;
+                    freed
+                },
+            );
+            (made, n, reclaims)
+        };
+        let oom = E_OUTOFMEMORY;
+        assert_eq!(tries(&[], false, true), (Ok(1), 1, 0));
+        assert_eq!(tries(&[oom], false, true), (Ok(2), 2, 1));
+        assert_eq!(tries(&[oom, oom], false, true), (Ok(3), 3, 2));
+        assert_eq!(tries(&[oom, oom, oom], false, true), (Err(said(oom)), 3, 2));
+        assert_eq!(tries(&[oom], false, false), (Err(said(oom)), 1, 1));
+        for other in [E_INVALIDARG, DXGI_ERROR_DEVICE_REMOVED] {
+            assert_eq!(tries(&[other], false, true), (Err(said(other)), 1, 0));
+            assert_eq!(tries(&[oom, other], false, true), (Err(said(other)), 2, 1));
+        }
+        assert_eq!(tries(&[oom], true, true), (Err(said(DXGI_ERROR_DEVICE_REMOVED)), 1, 0));
+    }
 
     #[test]
     fn reaper_retries_a_full_queue_without_unaccounting_the_heap_twice() {
@@ -4150,7 +4268,7 @@ mod tests {
         // Inject one new L0 heap at the window seam without changing the process-wide budget for other tests.
         {
             let mut b = space.lock();
-            space.back_with(&mut b, at, 2 * GRANULE, false, |_| space.heap_of(HEAP, SPILL, D3D12_HEAP_FLAG_CREATE_NOT_ZEROED)).unwrap();
+            space.back_with(&mut b, at, 2 * GRANULE, false, |_, _| space.heap_of(HEAP, SPILL, D3D12_HEAP_FLAG_CREATE_NOT_ZEROED)).unwrap();
             let heap = b.heap(b.places[&(seam / GRANULE)].0).unwrap();
             assert!(heap.spill && !heap.gpu_upload);
             // SAFETY: a query on the heap that backs the mapped granule.
@@ -4257,7 +4375,7 @@ mod tests {
         let mut calls = 0;
         let mut b = space.lock();
         let before = b.shown.clone();
-        let made = space.back_with(&mut b, at, 2 * HEAP + GRANULE, false, |_| {
+        let made = space.back_with(&mut b, at, 2 * HEAP + GRANULE, false, |_, _| {
             calls += 1;
             if calls == 2 { return Err("injected failure".into()) }
             space.heap(HEAP)

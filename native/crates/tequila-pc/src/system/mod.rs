@@ -6,6 +6,7 @@ pub mod census;
 mod bars;
 pub(crate) mod comfort;
 pub(crate) mod ending;
+pub(crate) mod event_log;
 mod files;
 pub(crate) use files::has_modded_ttpf;
 mod heap_check;
