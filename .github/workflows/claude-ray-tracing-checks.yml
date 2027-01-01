@@ -61,6 +61,15 @@ jobs:
             if (-not $text.Contains($line)) { Write-Error "nothing was traced: '$line' is not there"; exit 1 }
           }
           exit $code
+      # These fail on the runners' own software card even with nothing beside them (native/docs/KNOWN_TEST_FAILURES.md). Here it is said how they do on the
+      # current one; the result counts for nothing yet.
+      - name: What fails on the older card
+        if: matrix.part == 'probes' && !cancelled()
+        continue-on-error: true
+        run: |
+          cargo test --locked -p tequila-pc --lib --target x86_64-pc-windows-msvc -- --nocapture --test-threads=1 render::buffers::tests render::desc_eh::tests render::kept::tests render::pipelines::tests render::files_card::tests::a_move_put_off 2>&1 | Tee-Object older.txt
+          Select-String -Path older.txt -Pattern '^test result|^failures:|FAILED|panicked at' | ForEach-Object { "older card's: $($_.Line)" }
+          exit 0
       - name: A frame of the full path tracer
         if: matrix.part == 'paths'
         run: |

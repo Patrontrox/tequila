@@ -10,6 +10,7 @@ or first of all.
 | `3DpCode/tequila` (r3d) | light, ray-traced shadows of the sun and lamps | `20bdc408` |
 | `git.larpcity.xyz/larpcity/larp` | classic line, very active: shaders, ray tracing, frame generation pacing | `b2160ffb1`; the code of eleven changes read. Taken: #1674, #1725, #1693, #1778. To look at: rays without a direction (#1722, #1723), light probes at global illumination Ultra (#1657; we hold Ultra at High), reflection distances by the depth texture (#1824), wave-32 mesh fold (#326) |
 | `git.gtahub.st/system/EngineHook-archive` | an archive: order of the engine's lists, shader tunings | `dfd0ad8`, its last state |
+| `git.gtahub.st/SavageCore/EngineHook` | EngineHook as it goes on, 3.5 on 1 January | `9df5432`, read for `ENGINEHOOK_AUDIT.md` |
 | `NVIDIA-RTX/RTXNTC` | neural texture compression | v0.10.1 beta: DirectX 12 needs a preview driver (620.12) and Windows in developer mode. It saves card memory only when textures are decoded while drawing, which costs card time, and every texture would have to be compressed again |
 | KZIOX REAL (`libertycity.net/files/gta-6/252065-kziox-real-3-3-1.html`) | graphics mod: light, wet streets, textures, a small network on the picture | 3.3.1. Its page allows no copies elsewhere and no use of its parts without leave. On 2026-12-31 the owner of this repository reported that the author gave leave to include it here and keep it up to date, with credit. Not included yet: the archive is still to come and to be looked through (nothing made from the game's own art goes into a release). It needs VISE, on Native 1.2.2 (the one we install) |
 | `kingzzim7-create/kziox-lc` | launcher of a build of what may be the same author | `f6132c9`, November 28; no licence |
@@ -65,3 +66,17 @@ browser: its newest entries were not read this time.
 | `Ememas07/tequila#109` (`c3da98c8`) | cards of 8 GB or less: the new buffers after a change of upscaler land in the PC's memory and stay |
 | Omega-VI 4.1.0, vcrr 0.7.6, larp-nomesh-patch, VI-AIO | titles alone |
 | `sanzaru-js/Bedrock` (`420813ba`), `dagorhir` (`0c936088`) | new to these notes, not read |
+
+### 1 January 2027, 13:45 UTC
+
+Read: Mandy `649b2a69a`, `e22a08f7b` (taken), `f459f974d` (there already, and now in two more places), `2a85376f0` (comes with Tequila 1.2.0-rc2), `1fce5be1c`; Revive `e280978`;
+EngineHook. Of everything else titles alone. Pull request 529 of recompdev is in no branch yet.
+
+| Source | To look at |
+|---|---|
+| **Tequila 1.2.0-rc2** (`em/main`, `d0396d1e`) | 236 commits; 71 files where both sides changed; has VIPT 0.4.2 in the place of the older path tracing; prepares all shaders again |
+| `recompdev/tequila#649` (`85875f27`) | no trail of shade beside fast vehicles, with steady indirect light; the same program as in rc2 |
+| Mandy `1fce5be1c` | one picture in double glass (Classic); a pass, no new shaders |
+| Mandy `87d73177d` | three heaps of views, so that none is written over while a list may read it |
+| Mandy `d738d73e3` | twelve shorter compute programs, timed by them on an RTX 4070 Laptop |
+| Revive `e280978` | dark walls on an RTX 3080 Ti; not for other cards |
