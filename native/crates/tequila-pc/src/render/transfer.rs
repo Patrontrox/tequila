@@ -122,17 +122,21 @@ impl Uploads {
             Some(m) => m,
             None if optimized() => {
                 drop(c);
-                let m = Arc::new(Mapped::new(&self.device, CHUNK)?);
+                let made = Mapped::new(&self.device, CHUNK).map(Arc::new);
                 c = lock();
                 // Another recorder may have opened a fresh piece during creation.
                 if let Some(room) = c.room(bytes, align) {
-                    if c.free.len() < KEPT {
+                    if let Ok(m) = made && c.free.len() < KEPT {
                         c.free.push(m);
                     }
                     drop(c);
                     return Ok(room);
                 }
-                m
+                // (Short of memory: what was given back meanwhile serves as well. After Mandy's 1af909131.)
+                match made {
+                    Ok(m) => m,
+                    Err(why) => c.free.pop().ok_or(why)?,
+                }
             }
             None => Arc::new(Mapped::new(&self.device, CHUNK)?),
         };
