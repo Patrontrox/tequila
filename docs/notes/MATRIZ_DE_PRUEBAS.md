@@ -12,6 +12,8 @@ Clases de prueba, de menos a más: **código** (solo leído), **sintética** (pr
 | `leaf_shadows` | no | código | captura de sombra de palmera al mediodía |
 | `fine_hair` | sí | código | captura de un primer plano |
 | `facade_programs` | sí | sintética | capturas de fachadas; paredes negras |
+| `shorter_lights` | no | sintética: ocho formas dibujadas junto a las anteriores con tarjeta por software | ms de gráfica de noche con muchas farolas, no y sí (reinicio) |
+| `shared_rays` | no | sintética | memoria de vídeo y capturas de agua y cristales sin path tracing, no y sí (reinicio) |
 | `fine_reflections` | sí | sintética | ms de gráfica con rayos en Ultra, sí y no, en calle mojada con palmeras |
 | `farther_reflections` | no | sintética | ms de gráfica y vídeo en carretera mojada con tráfico, sí y no; cambia al momento |
 | `lighting_parts` | auto: sí en un 9700X con gráfica dedicada | sintética | ms de procesador en calle llena, sí y no |
