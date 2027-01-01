@@ -1980,6 +1980,35 @@ mod sun_tile_tests;
 mod wave32_patch_tests {
     use super::*;
 
+    /// Four rules by way of Shiraz 4.2: the emitters' loops are bounded and their counts at least 0, the screens'
+    /// emissive has its floor of 1/64 in both ways to it, and a tile of fire is always one of several records on hosts of 32-lane waves.
+    #[test]
+    fn emitters_screens_fire_and_the_last_pass_have_their_rules() {
+        let of = |len: usize, fnv: u64| CODE.iter().filter(move |r| r.len == len && r.fnv == fnv).collect::<Vec<_>>();
+        let emitters = of(1792, 0xab7f_5616_e2ee_8cca);
+        let stretches: Vec<_> = emitters.iter().map(|r| (r.from, r.to)).collect();
+        assert_eq!(stretches, [(0x98, 0xa4), (0x114, 0x118), (0x3a0, 0x3a4), (0x418, 0x41c), (0x55c, 0x560)]);
+        // s_min_u32 s94, s94, 64; and v_max_i32 with 0 of v3, v13, v4.
+        assert_eq!(emitters[0].words[2], 0x83de_c05e);
+        for (rule, register) in emitters[2..].iter().zip([3u32, 13, 4]) {
+            assert_eq!(rule.words, [0x2400_0080 | register << 17 | register << 9]);
+        }
+        let screens = of(7040, 0x9d88_3fda_e7bb_eed0);
+        let stretches: Vec<_> = screens.iter().map(|r| (r.from, r.to)).collect();
+        assert_eq!(stretches, [(0x1638, 0x166c), (0x172c, 0x1734), (0x176c, 0x1798)]);
+        assert_eq!(f32::from_bits(0x3c80_0000), 1.0 / 64.0);
+        assert_eq!(screens.iter().filter(|r| r.words.contains(&0x3c80_0000)).count(), 2);
+        // Nothing is left over in a stretch: no instruction of the title's ends up half replaced.
+        for rule in emitters.iter().chain(&screens) {
+            assert!(rule.every_host && rule.to == rule.from + 4 * rule.words.len());
+        }
+        let fire = of(768, 0xe912_9e71_94fa_7de5);
+        assert!(fire.len() == 1 && !fire[0].every_host && fire[0].words == [0xbe84_0380]);
+        // `v_log_f32` with the sign taken off what goes in, over the short form and a wait.
+        let last = of(5952, 0xd615_4469_48ff_59d1);
+        assert!(last.len() == 1 && last[0].every_host && last[0].to - last[0].from == 8 && last[0].words == [0xd5a7_0000 | 1 << 8 | 12, 256 + 12]);
+    }
+
     #[test]
     fn mesh_glass_and_cascade_patches_fit_and_decode() {
         for (len, fnv) in [

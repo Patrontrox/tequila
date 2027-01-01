@@ -1143,7 +1143,7 @@ impl Menu {
                 continue;
             }
             if flush_row(self.page, list.len()) == Some(top + slot) {
-                let spans = vec![span(LABEL_AT, "Free VRAM now", if selected { Tone::Heading } else { Tone::Text }), span(VALUE_AT, "Press A or Enter", Tone::Later)];
+                let spans = vec![span(LABEL_AT, larp_core::i18n::text("menu.f10.flush.label"), if selected { Tone::Heading } else { Tone::Text }), span(VALUE_AT, larp_core::i18n::text("menu.f10.flush.press"), Tone::Later)];
                 rows.push(row(if selected { Band::Selected } else { Band::Plain }, spans));
                 continue;
             }
@@ -1182,7 +1182,7 @@ impl Menu {
         let button = list.button(at);
         let flush = flush_row(self.page, list.len()) == Some(at);
         let about = match button {
-            None if flush => "Gives back memory of the graphics card that builds up while playing. You stay where you are, with your car and weapons.",
+            None if flush => larp_core::i18n::text("menu.f10.flush.about"),
             Some(Button::ResetReno4) => "Restore RenoDX defaults and automatic peak brightness. HDR mode and locked settings stay unchanged.",
             Some(Button::Streamline(_)) => larp_core::i18n::text("menu.f10.sl.about"),
             None if exit => larp_core::i18n::text("menu.f10.exit.about"),
@@ -1235,7 +1235,7 @@ impl Menu {
             None if button.is_some() => {
                 (larp_core::i18n::text("menu.f10.sl.on").to_owned(), Tone::Later, larp_core::i18n::format("menu.f10.this_run", &[&"off"]))
             }
-            None if flush => ("Press A or Enter. The picture is coarser for some seconds.".into(), Tone::Later, String::new()),
+            None if flush => (larp_core::i18n::text("menu.f10.flush.effect").to_owned(), Tone::Later, String::new()),
             None if exit => {
                 let effect = larp_core::i18n::text(if self.exit_pending { "menu.f10.exit.effect_confirm" } else { "menu.f10.exit.effect_prompt" });
                 (effect.to_owned(), Tone::Later, String::new())
