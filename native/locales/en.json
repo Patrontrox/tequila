@@ -2220,6 +2220,8 @@
         "setting.shadow_particle_shadows.label": "Particle shadows",
         "setting.shadow_soft_shadows.about": "Soft shadows.",
         "setting.shadow_soft_shadows.label": "Soft shadows",
+        "setting.shared_rays.about": "Reflections of solid things, water and glass use the same work textures in turn. Frees 40 to 80 MB of graphics memory. The picture stays the same. Not used with path tracing.",
+        "setting.shared_rays.label": "Less memory for ray-traced reflections",
         "setting.sharpen_intensity.about": "A second sharpening strength, of the advanced part; no reader of it was found.",
         "setting.sharpen_intensity.label": "Sharpening strength (adv.)",
         "setting.sharper_textures.about": "Load up to one finer texture level when upscaling and keep loading detail at high speed. Uses more video memory. Off by default.",

@@ -2217,6 +2217,8 @@
         "setting.shadow_particle_shadows.label": "粒子阴影",
         "setting.shadow_soft_shadows.about": "low 低，medium 中，high 高，ultra 极高。 柔和阴影。",
         "setting.shadow_soft_shadows.label": "软阴影",
+        "setting.shared_rays.about": "固体、水面和玻璃的反射轮流使用同一组工作纹理。可释放 40 至 80 MB 显存。画面不变。路径追踪时不生效。",
+        "setting.shared_rays.label": "反射占用更少显存",
         "setting.sharpen_intensity.about": "高级画质设置中的另一项锐化参数。目前尚未确认它是否生效。",
         "setting.sharpen_intensity.label": "锐化强度 (高级)",
         "setting.sharper_textures.about": "off 关闭（默认），on 开启。 使用超分时最多提高一级纹理细节，高速移动时也会加载，更耗显存。",

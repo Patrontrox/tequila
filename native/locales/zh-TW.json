@@ -2222,6 +2222,8 @@
         "setting.shadow_particle_shadows.label": "粒子陰影",
         "setting.shadow_soft_shadows.about": "柔和陰影。",
         "setting.shadow_soft_shadows.label": "柔陰影",
+        "setting.shared_rays.about": "固體、水面和玻璃的反射輪流使用同一組工作紋理。可釋放 40 至 80 MB 顯示記憶體。畫面不變。路徑追蹤時不生效。",
+        "setting.shared_rays.label": "反射佔用更少顯示記憶體",
         "setting.sharpen_intensity.about": "進階設定中的第二銳化強度，未發現讀取方。",
         "setting.sharpen_intensity.label": "銳化強度 (進階)",
         "setting.sharper_textures.about": "啟用超解析度時最多載入高一級更精細的紋理，並在高速移動時持續載入細節。消耗更多顯示記憶體。預設關閉。",

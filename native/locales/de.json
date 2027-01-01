@@ -2223,6 +2223,8 @@
         "setting.shadow_particle_shadows.label": "Partikelschatten",
         "setting.shadow_soft_shadows.about": "Weiche Schatten.",
         "setting.shadow_soft_shadows.label": "Weiche Schatten",
+        "setting.shared_rays.about": "Spiegelungen von festen Dingen, Wasser und Glas nutzen nacheinander dieselben Arbeitstexturen. Spart 40 bis 80 MB Grafikspeicher. Das Bild bleibt gleich. Nicht mit Path Tracing.",
+        "setting.shared_rays.label": "Weniger Speicher für Raytracing-Spiegelungen",
         "setting.sharpen_intensity.about": "Eine zweite Schärfungsstärke im erweiterten Teil; kein Leser gefunden.",
         "setting.sharpen_intensity.label": "Schärfe (Erweitert)",
         "setting.sharper_textures.about": "Lädt beim Upscaling bis zu eine feinere Texturstufe und lädt auch bei hoher Geschwindigkeit weiter Details nach. Braucht mehr Videospeicher. Standardmäßig aus.",

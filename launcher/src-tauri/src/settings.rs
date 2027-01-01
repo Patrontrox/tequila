@@ -466,7 +466,7 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 
 /// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
 /// runs, so those that can change in play do.
-fn native_tests() -> [FileSetting; 38] {
+fn native_tests() -> [FileSetting; 39] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -513,6 +513,13 @@ fn native_tests() -> [FileSetting; 38] {
             "shorter_lights",
             "Shorter lamp and sun light shaders",
             "Shorter shaders for the light of lamps and the sun on surfaces. They take less of the card's time and draw the same picture. NVIDIA only. Turn it off if lamps look wrong. Applies at the next launch.",
+            SWITCH,
+            "off",
+        ),
+        native(
+            "shared_rays",
+            "Less memory for ray-traced reflections",
+            "Reflections of solid things, water and glass use the same work textures in turn. Frees 40 to 80 MB of graphics memory. The picture stays the same. Not used with path tracing. Applies at the next launch.",
             SWITCH,
             "off",
         ),

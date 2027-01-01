@@ -2220,6 +2220,8 @@
         "setting.shadow_particle_shadows.label": "Ombre delle particelle",
         "setting.shadow_soft_shadows.about": "Ombre morbide.",
         "setting.shadow_soft_shadows.label": "Ombre morbide",
+        "setting.shared_rays.about": "I riflessi di oggetti solidi, acqua e vetro usano a turno le stesse texture di lavoro. Libera da 40 a 80 MB di memoria video. L'immagine resta uguale. Non attivo con il path tracing.",
+        "setting.shared_rays.label": "Riflessi con meno memoria video",
         "setting.sharpen_intensity.about": "Una seconda intensità di nitidezza, della parte avanzata; non è stato trovato nessun lettore.",
         "setting.sharpen_intensity.label": "Intensità nitidezza (avanz.)",
         "setting.sharper_textures.about": "Carica fino a un livello di texture più fine durante l'upscaling e continua a caricare dettagli ad alta velocità. Usa più memoria video. Disattivato per impostazione predefinita.",

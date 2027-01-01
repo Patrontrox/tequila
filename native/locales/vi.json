@@ -2219,6 +2219,8 @@
         "setting.shadow_particle_shadows.label": "Bóng đổ của hạt",
         "setting.shadow_soft_shadows.about": "Bóng đổ mềm.",
         "setting.shadow_soft_shadows.label": "Bóng đổ mềm",
+        "setting.shared_rays.about": "Phản chiếu của vật rắn, nước và kính lần lượt dùng chung texture làm việc. Giải phóng 40 đến 80 MB bộ nhớ đồ họa. Hình ảnh không đổi. Không dùng cùng path tracing.",
+        "setting.shared_rays.label": "Phản chiếu tốn ít bộ nhớ hơn",
         "setting.sharpen_intensity.about": "Độ sắc nét thứ hai, của phần nâng cao; không tìm thấy nơi nào đọc nó.",
         "setting.sharpen_intensity.label": "Độ sắc nét (nâng cao)",
         "setting.sharper_textures.about": "Nạp thêm tối đa một mức texture nét hơn khi upscaling và tiếp tục nạp chi tiết khi di chuyển nhanh. Dùng nhiều bộ nhớ đồ họa hơn. Mặc định tắt.",

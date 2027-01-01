@@ -2213,6 +2213,8 @@
         "setting.shadow_particle_shadows.label": "Sombras de partículas",
         "setting.shadow_soft_shadows.about": "Sombras suaves.",
         "setting.shadow_soft_shadows.label": "Sombras suaves",
+        "setting.shared_rays.about": "Reflexos de objetos sólidos, água e vidro usam as mesmas texturas de trabalho, um de cada vez. Libera de 40 a 80 MB de memória de vídeo. A imagem não muda. Não atua com path tracing.",
+        "setting.shared_rays.label": "Reflexos com menos memória de vídeo",
         "setting.sharpen_intensity.about": "Uma segunda intensidade de nitidez, da parte avançada; não foi encontrado nenhum código que leia esse valor.",
         "setting.sharpen_intensity.label": "Intensidade de nitidez (av.)",
         "setting.sharper_textures.about": "Carrega até um nível mais fino de textura ao usar upscaling e continua carregando detalhes em alta velocidade. Usa mais memória de vídeo. Desligado por padrão.",

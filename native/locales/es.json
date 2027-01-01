@@ -2221,6 +2221,8 @@
     "setting.shadow_particle_shadows.label": "Sombras de partículas",
     "setting.shadow_soft_shadows.about": "Sombras suaves.",
     "setting.shadow_soft_shadows.label": "Sombras suaves",
+    "setting.shared_rays.about": "Los reflejos de objetos sólidos, agua y cristal usan por turnos las mismas texturas de trabajo. Libera entre 40 y 80 MB de memoria de vídeo. La imagen no cambia. No actúa con trazado de caminos (path tracing).",
+    "setting.shared_rays.label": "Reflejos con menos memoria de vídeo",
     "setting.sharpen_intensity.about": "Una segunda fuerza de nitidez, de la parte avanzada; no se encontró quién la lee.",
     "setting.sharpen_intensity.label": "Fuerza de nitidez (avanz.)",
     "setting.sharper_textures.about": "Carga hasta un nivel más fino de texturas al escalar y sigue cargando detalle a alta velocidad. Usa más memoria de vídeo. Desactivado por defecto.",

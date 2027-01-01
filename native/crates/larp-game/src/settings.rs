@@ -270,6 +270,8 @@ pub enum Ours {
     FacadePrograms,
     /// Shorter programs for the light of lamps and the sun (`render::pack`).
     ShorterLights,
+    /// One set of work textures for three passes of reflections (`render::textures::shared`).
+    SharedRays,
     /// Holes in leaves for every reflected ray, and finer people and cars for them (`larp-rays`).
     FineReflections,
     /// Cars and people are in reflections from half a degree on (`larp_rays`).
@@ -482,7 +484,7 @@ impl Ours {
     pub const fn usual(self) -> &'static str {
         match self {
             Self::DolbyVision | Self::SteadyLight | Self::SofterShadows => "off",
-            Ours::SteadyLeaves | Ours::LeafShadows | Ours::ShorterLights | Ours::EngineFunctions | Ours::LessRam | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog | Ours::FartherReflections | Ours::LightsFirst | Ours::WorkersYield | Ours::CoresApart | Ours::CardLoad => "off",
+            Ours::SteadyLeaves | Ours::LeafShadows | Ours::SharedRays | Ours::ShorterLights | Ours::EngineFunctions | Ours::LessRam | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog | Ours::FartherReflections | Ours::LightsFirst | Ours::WorkersYield | Ours::CoresApart | Ours::CardLoad => "off",
             Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::FineReflections | Ours::WorkersLook | Ours::GatesApart | Ours::FastReads | Ours::SeeThroughAhead | Ours::TracedGlow | Ours::TracedWater | Ours::TracedGlass => "on",
             Ours::TickPacing => "try",
             Ours::LightingParts | Ours::SideBySide => "auto",
@@ -2810,6 +2812,15 @@ pub const SETTINGS: &[Setting] = &[
         Ours::ShorterLights,
         SWITCH,
         When::Start("the programs are chosen before the pipelines are made"),
+        None,
+    ),
+    ours(
+        "shared_rays",
+        "Less memory for ray-traced reflections",
+        "Reflections of solid things, water and glass use the same work textures in turn. Frees 40 to 80 MB of graphics memory. The picture stays the same. Not used with path tracing.",
+        Ours::SharedRays,
+        SWITCH,
+        When::Start("the textures are made once"),
         None,
     ),
     ours(

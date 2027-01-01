@@ -2219,6 +2219,8 @@
         "setting.shadow_particle_shadows.label": "Stíny částic",
         "setting.shadow_soft_shadows.about": "Měkké stíny.",
         "setting.shadow_soft_shadows.label": "Měkké stíny",
+        "setting.shared_rays.about": "Odrazy pevných věcí, vody a skla používají postupně stejné pracovní textury. Uvolní 40 až 80 MB grafické paměti. Obraz zůstává stejný. Nepoužije se s path tracingem.",
+        "setting.shared_rays.label": "Odrazy s menší spotřebou paměti",
         "setting.sharpen_intensity.about": "Druhé nastavení síly doostření v pokročilých volbách. Nepodařilo se zjistit, zda ho hra používá.",
         "setting.sharpen_intensity.label": "Síla doostření (pokročilé)",
         "setting.sharper_textures.about": "Při upscalingu načítá až o jednu jemnější úroveň textur a zachovává načítání detailů ve vysoké rychlosti. Používá více videopaměti. Ve výchozím nastavení vypnuto.",

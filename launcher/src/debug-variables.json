@@ -1173,6 +1173,7 @@
 {"name": "LARP_PC_SCRIPT_TIME_TIRING_PROMPT", "in": "native", "about": "EngineHook also leaves uncertain cadences and gameplay difficulty opt-in."},
 {"name": "LARP_PC_SCRIPT_TIME_UNSURE", "in": "native", "about": "EngineHook also leaves uncertain cadences and gameplay difficulty opt-in."},
 {"name": "LARP_PC_SHADER_IR_OPT", "in": "native"},
+{"name": "LARP_PC_SHARED_RAYS", "in": "native", "about": "The switch shared_rays turns it on, else LARP_PC_SHARED_RAYS=1.", "value": "1"},
 {"name": "LARP_PC_SHARPEN_RCAS_TILE", "in": "native"},
 {"name": "LARP_PC_SHORTAGE", "in": "native", "about": "LARP_PC_SHORTAGE=0: as before, all but KEPT of what nobody drew with goes as soon as less than half of ROOMY is free.", "value": "0"},
 {"name": "LARP_PC_SKIP_FIRST_FILM", "in": "native", "about": "LARP_PC_SKIP_FIRST_FILM=0: all that play once and come before the world are left out, as up to 0.7.2, the televisions' among them.", "value": "0"},

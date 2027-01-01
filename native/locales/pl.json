@@ -2219,6 +2219,8 @@
         "setting.shadow_particle_shadows.label": "Cienie cząsteczek",
         "setting.shadow_soft_shadows.about": "Miękkie cienie.",
         "setting.shadow_soft_shadows.label": "Miękkie cienie",
+        "setting.shared_rays.about": "Odbicia brył, wody i szkła używają kolejno tych samych tekstur roboczych. Zwalnia 40–80 MB pamięci karty. Obraz się nie zmienia. Nie działa z path tracingiem.",
+        "setting.shared_rays.label": "Odbicia z mniejszym użyciem pamięci",
         "setting.sharpen_intensity.about": "Druga siła wyostrzania, z części zaawansowanej; nie znaleziono miejsca, w którym jest odczytywana.",
         "setting.sharpen_intensity.label": "Siła wyostrzania (zaaw.)",
         "setting.sharper_textures.about": "Ładuje do jednego ostrzejszego poziomu tekstur podczas skalowania i nadal doczytuje detale przy dużej prędkości. Zużywa więcej pamięci wideo. Domyślnie wyłączone.",

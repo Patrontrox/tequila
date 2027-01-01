@@ -2220,6 +2220,8 @@
         "setting.shadow_particle_shadows.label": "Parçacık gölgeleri",
         "setting.shadow_soft_shadows.about": "Yumuşak gölgeler.",
         "setting.shadow_soft_shadows.label": "Yumuşak gölgeler",
+        "setting.shared_rays.about": "Katı nesnelerin, suyun ve camın yansımaları aynı çalışma dokularını sırayla kullanır. 40-80 MB grafik belleği boşaltır. Görüntü aynı kalır. Path tracing ile kullanılmaz.",
+        "setting.shared_rays.label": "Daha az bellekle yansımalar",
         "setting.sharpen_intensity.about": "Gelişmiş kısımdaki ikinci keskinleştirme gücü; okuyucu bulunamadı.",
         "setting.sharpen_intensity.label": "Keskinleştirme (gel.)",
         "setting.sharper_textures.about": "Ölçekleme sırasında bir kademeye kadar daha keskin doku yükler ve yüksek hızda ayrıntı yüklemeye devam eder. Daha fazla video belleği kullanır. Varsayılan olarak kapalıdır.",

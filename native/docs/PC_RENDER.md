@@ -335,6 +335,17 @@ The log's line `textures:` has how many depth textures have twins, their MiB (`t
 was given up and is held yet. `LARP_PC_LAZY_DEPTH_TWINS=0` makes the twins with their texture, as before; `LARP_PC_IDLE_TEX_EVICT=0` lets nothing go
 for want of memory.
 
+### Work textures of the traced reflections
+
+`textures/shared.rs`. The engine traces reflections three times a frame (what is solid, water, glass), and has a set of five work textures as large as the
+picture for each: how far and where a ray went, what it is for, its colour. The sets are alike, none is used while another is, and none outlives the
+frame. So they lie in the same memory: 39 MiB less at 1968x1104, and 78 once water was in sight. Which textures they are, the programs that write them
+say. Until then each has its own; that goes when no frame on its way can show it (nobody used it for six frames, or the world is not shown), so it can
+take until the next menu or loading screen. They stay textures of their own in all books but two: whoever compares what two lists touch takes them for one, and when shaders are to write one, the
+list being recorded takes the others home first (two passes can share a list, and the engine does not say that the first is over).
+The log says it of each (`work texture tex... lies where tex... does`). The marks of what is solid stay out of it: mirrors read them behind the glass.
+The switch `shared_rays` turns it on for the next start (`LARP_PC_SHARED_RAYS=1` without it); off is as before. Beside VIPT and the other path tracers each has its own.
+
 ### Targets made ahead
 
 The title has a set of shadow maps for its lamps, in a handful of sizes from 128 to 1024 texels with one, three or six slices, and first draws into one
@@ -1777,7 +1788,7 @@ pipeline takes the one that is chosen now when it is set. What one of them left 
 ### The page Tests
 
 What is still being tried has settings of its own, in the launcher's tab Tests and on a page of F10: `steady_leaves`, `tick_pacing`, `texture_pacing`, `memory_guard` and
-`rr_water`, `traced_view`, `traced_mirrors`, `traced_lamps`, `fine_reflections`, `farther_reflections` change at once; `lighting_parts`, `workers_look`, `side_by_side`, `leaf_shadows`, `facade_programs`, `shorter_lights`, `engine_functions`, `less_ram`, `fine_hair`, `lively_reflections` and `detailed_log` at the next start. The line in `settings.ini` has the first
+`rr_water`, `traced_view`, `traced_mirrors`, `traced_lamps`, `fine_reflections`, `farther_reflections` change at once; `lighting_parts`, `workers_look`, `side_by_side`, `leaf_shadows`, `facade_programs`, `shorter_lights`, `shared_rays`, `engine_functions`, `less_ram`, `fine_hair`, `lively_reflections` and `detailed_log` at the next start. The line in `settings.ini` has the first
 word, then the variable there was before (`settings/trials.rs`), then what is usual. `settings/follow.rs` looks at the file twice a second: a line that somebody else changed,
 as the launcher does, counts as if it had been chosen in F10.
 

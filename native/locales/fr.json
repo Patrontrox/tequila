@@ -2223,6 +2223,8 @@
         "setting.shadow_particle_shadows.label": "Ombres particules",
         "setting.shadow_soft_shadows.about": "Ombres douces.",
         "setting.shadow_soft_shadows.label": "Ombres douces",
+        "setting.shared_rays.about": "Les reflets des solides, de l'eau et du verre utilisent tour à tour les mêmes textures de travail. Libère 40 à 80 Mo de mémoire vidéo. L'image reste la même. Inactif avec le path tracing.",
+        "setting.shared_rays.label": "Reflets avec moins de mémoire vidéo",
         "setting.sharpen_intensity.about": "Seconde intensité de netteté dans la section avancée ; aucun lecteur trouvé.",
         "setting.sharpen_intensity.label": "Netteté (avancé)",
         "setting.sharper_textures.about": "Charge jusqu'à un niveau de texture plus fin lors de la mise à l'échelle et continue de charger les détails à grande vitesse. Utilise plus de mémoire vidéo. Désactivé par défaut.",
