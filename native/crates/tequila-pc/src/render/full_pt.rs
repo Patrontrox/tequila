@@ -1666,10 +1666,26 @@ mod tests {
                     NodeMask: 0,
                 })
                 .unwrap();
-            let stages = std::cell::RefCell::new(Vec::new());
+            let stages = std::cell::RefCell::new(Vec::<&str>::new());
             (queue, pool, list, fence, heap, stages)
         };
         gpu.complaints();
+        // What the card began with last, for the case that it goes: the numbers of `stages`, from 1 on.
+        let marks = buffer(4, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST);
+        let mut marked = std::ptr::null_mut();
+        // SAFETY: a buffer that is read back, mapped for as long as it lives.
+        unsafe { marks.Map(0, None, Some(&mut marked)).unwrap() };
+        let mark = |name: &'static str| {
+            let n = { stages.borrow_mut().push(name); stages.borrow().len() as u32 };
+            let word = D3D12_WRITEBUFFERIMMEDIATE_PARAMETER { Dest: unsafe { marks.GetGPUVirtualAddress() }, Value: n };
+            // SAFETY: four bytes of that buffer.
+            unsafe { list.WriteBufferImmediate(1, &word, None) };
+        };
+        let last = || {
+            // SAFETY: as above.
+            let n = unsafe { marked.cast::<u32>().read_volatile() } as usize;
+            format!("{n} of {}: {:?}", stages.borrow().len(), n.checked_sub(1).and_then(|n| stages.borrow().get(n).copied()))
+        };
         // A pane two metres away over the left half, facing the camera, and the
         // even sky as mirrors see it.
         const GLASS: u64 = WORLD - WATERS_SIZE - RISES_SIZE - 4096 - 8192 - PIXELS / 8 - PIXELS * 36 - 256;
@@ -1751,6 +1767,7 @@ mod tests {
         let words = words(&control, 3, 0, true); // (light from around, and the lamps)
         // SAFETY: everything recorded outlives the wait below.
         unsafe {
+            mark("the empty world");
             list.BuildRaytracingAccelerationStructure(
                 &D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC {
                     DestAccelerationStructureData: tree.GetGPUVirtualAddress(),
@@ -1764,6 +1781,7 @@ mod tests {
                 None,
             );
             rays::barrier(&list);
+            mark("the copies");
             list.CopyBufferRegion(&world, 0, &up, 0, size as u64);
             // Leaves in the tile right of the bulb (the first word is the tick): its neighbours count as leaves too.
             list.CopyBufferRegion(&world, LEAF + u64::from(H / 16 * W.div_ceil(8) + W / 16 + 1) * 4, &up, 0, 4);
@@ -1793,14 +1811,16 @@ mod tests {
             list.SetComputeRootShaderResourceView(7, tree.GetGPUVirtualAddress());
             list.SetComputeRoot32BitConstants(0, 16, words.as_ptr().cast(), 0);
             for _ in 0..2 {
-                passes(&list, own, &words, Some(1.0), &|name| stages.borrow_mut().push(name));
+                passes(&list, own, &words, Some(1.0), &mark);
             }
             let mut early = words;
             early[14] |= EARLY;
             list.SetComputeRoot32BitConstants(0, 16, early.as_ptr().cast(), 0);
+            mark("glass");
             pane_passes(&list, own, &own.glass, false, &early);
             early[1] = 2 | 16 << 8;
             list.SetComputeRoot32BitConstants(0, 16, early.as_ptr().cast(), 0);
+            mark("water");
             pane_passes(&list, own, &own.water, true, &early);
             rays::barrier(&list);
             list.CopyBufferRegion(&calm, 0, &world, HELD, 16);
@@ -1810,6 +1830,7 @@ mod tests {
             list.SetComputeRoot32BitConstants(0, 12, views.as_ptr().cast(), 0);
             list.SetComputeRootUnorderedAccessView(1, world.GetGPUVirtualAddress());
             list.SetComputeRootShaderResourceView(2, nothing.GetGPUVirtualAddress());
+            mark("putLight");
             list.SetPipelineState(&own.bound.passes["putLight"]);
             list.Dispatch(W / 8, H / 8, 1);
             rays::barrier(&list);
@@ -1817,14 +1838,15 @@ mod tests {
             list.CopyBufferRegion(&back, 0, &world, LIGHT, light);
             list.CopyBufferRegion(&mirror, 0, &world, FOUND, light);
             list.CopyBufferRegion(&sea_mirror, 0, &world, WET, light);
+            mark("the end");
             list.Close().unwrap_or_else(|e| panic!("{e}: {:#?}", gpu.complaints()));
             queue.ExecuteCommandLists(&[Some(list.cast().unwrap())]);
             let began = std::time::Instant::now();
-            let why = |what: &str| panic!("{what} after {:?}: {:?}; {:#?}", began.elapsed(), device.GetDeviceRemovedReason(), gpu.complaints());
+            let why = |what: &str| panic!("{what} after {:?}, at {}: {:?}; {:#?}", began.elapsed(), last(), device.GetDeviceRemovedReason(), gpu.complaints());
             queue.Signal(&fence, 1).unwrap_or_else(|_| why("no signal"));
             fence.SetEventOnCompletion(1, windows::Win32::Foundation::HANDLE::default()).unwrap_or_else(|_| why("no end"));
             device.GetDeviceRemovedReason().unwrap_or_else(|_| why("the card went"));
-            eprintln!("the frame took {:?}", began.elapsed());
+            eprintln!("the frame took {:?}, and came to {}", began.elapsed(), last());
         }
         drop(pool);
         let said = gpu.complaints();
@@ -1833,7 +1855,7 @@ mod tests {
         // SAFETY: the copy is done; `light` bytes.
         let seen: Vec<u64> = unsafe {
             let mut at = std::ptr::null_mut();
-            back.Map(0, None, Some(&mut at)).unwrap_or_else(|e| panic!("{e}: {:?}", device.GetDeviceRemovedReason()));
+            back.Map(0, None, Some(&mut at)).unwrap_or_else(|e| panic!("{e}, at {}: {:?}", last(), device.GetDeviceRemovedReason()));
             std::slice::from_raw_parts(at.cast::<u64>(), (W * H) as usize).to_vec()
         };
         let real = |v: u64| { let v = v as u32; let (e, m) = ((v >> 10) & 31, v & 1023); if e == 31 { f32::NAN } else if e == 0 { m as f32 / 16_777_216.0 } else { (1.0 + m as f32 / 1024.0) * (e as f32 - 15.0).exp2() } };
