@@ -330,6 +330,8 @@ pub(super) struct Built {
     pub(super) sum: u64,
     /// Made smaller since.
     pub(super) small: bool,
+    /// It is one of instances: the only kind a program can send rays through.
+    pub(super) top: bool,
 }
 
 /// Cached unpacked 16-bit index buffer for an updatable BLAS sub-geometry.
@@ -1429,7 +1431,7 @@ fn recording_workers_share_the_same_built_structure_and_compaction_room() {
     let (a, b) = (r.take(4096).unwrap(), r.take(2048).unwrap());
     assert_eq!(r.known(a + ALIGN), !separate_addresses());
     assert!(r.known(a) && r.compaction(a, b).is_none());
-    let built = Built { flags: ALLOW_COMPACTION, sum: 42, small: false };
+    let built = Built { flags: ALLOW_COMPACTION, sum: 42, small: false, top: false };
     let beside = r.built(a, built, 1024, false);
     std::thread::scope(|scope| {
         for _ in 0..8 {

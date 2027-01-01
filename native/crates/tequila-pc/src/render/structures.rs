@@ -934,6 +934,9 @@ impl Recorder {
         let Some(at) = (unsafe { self.structure_named(n, i, entry) }) else { return r.rays.nothing };
         // Nerr / beef-71 0950df6 (GPL-3.0-or-later). Classify a single snapshot, preserving Tequila's diagnostics.
         match r.rays.traceable(at) {
+            // (An address given out again, or one whose structure of instances could not be built and has an empty one of triangles: a program that gets
+            // such a one for its rays may take the card with it. Darner e4550527, GPL-3.0-or-later, after StayPRO's audit.)
+            Some((_, Some(built))) if !built.top => r.why_of("a structure of triangles where a program wants one of instances", || format!("{at:#x}")),
             Some((_, Some(_))) => return at,
             Some(_) if r.rays.on() => {
                 r.rays.counts.early.fetch_add(1, Relaxed);
@@ -1166,7 +1169,7 @@ impl Recorder {
         let mut build = Build { to: job.to, of: job.of, again, instances, geometries: descriptors, notes: 0, size: None };
         let form = crate::render::renewed::normals::form();
         let kept = if top { 4 * u64::from(job.of.count) } else { 4 * (geometries.len() as u64 + 2) + form.bytes() * u64::from(triangles) };
-        let is = Built { flags: job.of.wanted(), sum, small: again && before.is_some_and(|b| b.small) };
+        let is = Built { flags: job.of.wanted(), sum, small: again && before.is_some_and(|b| b.small), top: job.of.kind == TOP };
         if is.small {
             all.counts.small_updated.fetch_add(1, Relaxed);
         }

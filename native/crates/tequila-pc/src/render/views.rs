@@ -4745,7 +4745,7 @@ mod tests {
         assert_eq!(trace(&[100, 101]), [UNMARKED; 2]);
         build(blas, &bottom);
         build(tlas, &top);
-        let built = crate::render::rays::Built { flags: 0, sum: 1, small: false };
+        let built = crate::render::rays::Built { flags: 0, sum: 1, small: false, top: false };
         rays.built(blas, built, 0, false);
         write(102, blas);
         assert_eq!(trace(&[100, 102]), [UNMARKED; 2], "nobody said that it is built, and one of geometry is nothing to begin in");

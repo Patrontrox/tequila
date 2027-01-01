@@ -692,3 +692,21 @@ fn dynamic_packed_blas_reuses_unpacked_indices_and_update_scratch() {
     s.d.rec.segment();
     s.d.quiet();
 }
+
+/// The engine gives an address out again: its programs still name it, and there are triangles now.
+#[test]
+fn rays_do_not_go_through_a_structure_of_triangles() {
+    let Some(mut s) = Scene::new("triangles") else { return };
+    let plain = HIGH + 0x100;
+    s.d.write(plain, &corners(0.0, 5.0).iter().flatten().map(|f| f.to_bits()).collect::<Vec<_>>());
+    let own = s.geometry([0, 6], [0, 3], 0, 0, plain, 12);
+    let (a, at) = s.record(4, &[own], 0);
+    // SAFETY: a record of the test's.
+    unsafe { s.d.rec.build(&[a], &[at], &[0]) };
+    s.top(&[(0.0, 1, at)]);
+    let want = s.hits();
+    assert!(want[0] != MISS);
+    s.show(at);
+    assert!(s.hits().iter().all(|hit| *hit == MISS));
+    assert!(s.d.r.whys.lock().unwrap().keys().any(|why| why.contains("a structure of triangles")));
+}
