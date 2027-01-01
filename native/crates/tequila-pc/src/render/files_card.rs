@@ -1583,8 +1583,12 @@ impl Card {
     /// Chooses the emptiest heap of either kind to become empty, if much of the heaps is free and the others have room for what is in it. Then all of
     /// its textures are to move.
     fn choose(&self, compact: bool, defer: bool) {
+        self.choose_with_recovery(compact, defer, self.moving());
+    }
+
+    // A snapshot also lets tests exercise recovery without live OS residency telemetry.
+    fn choose_with_recovery(&self, compact: bool, defer: bool, since: Option<Instant>) {
         let short = self.short.load(Relaxed);
-        let since = self.moving();
         let (mut moves, mut priority, mut busy) = (Vec::new(), Vec::new(), false);
         let paced = self.options.pace && !self.urgent();
         for kind in 0..HEAP.len() {
@@ -3706,7 +3710,7 @@ mod tests {
             lock(&card.moves).push_back((Arc::downgrade(&waits), Move::Fragment));
             let since = Instant::now();
             lock(&card.back).0 = Back::Moving(since, OUTSIDE);
-            card.choose(false, true);
+            card.choose_with_recovery(false, true, Some(since));
             let some = || if pace { card.paced_moves(true, &mut MovePace::default()) } else { card.next_moves(true) };
             let came = some();
             assert!(came.iter().any(|(t, kind)| *kind == Move::Recovery(since) && Arc::ptr_eq(t, &tex)), "pace {pace}");
