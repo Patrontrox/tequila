@@ -886,9 +886,9 @@ struct Lane {
     looked: f32,
 }
 
-/// The road beside a lane, further off than a vehicle's own length of shade: how much of a shade of `times` the light is left there, as a share, in the
+/// The road beside a lane, further off than a vehicle's own length of shade: how much of a shade of each of `times` the light is left there, as a share, in the
 /// frames of [`AFTER`] once the vehicle and its shade are gone, and by how much a pixel there changes from frame to frame before it comes.
-fn left_beside(gpu: &Gpu, code: &[u8], lane: &Lane, times: f32) -> ([f32; AFTER.len()], f32) {
+fn left_beside(gpu: &Gpu, code: &[u8], lane: &Lane, times: [f32; 2]) -> ([[f32; AFTER.len()]; 2], f32) {
     const CALM: u32 = 40;
     // A third of a metre a frame: 54 km/h at 45 frames a second.
     const SPEED: f32 = 0.333;
@@ -927,11 +927,14 @@ fn left_beside(gpu: &Gpu, code: &[u8], lane: &Lane, times: f32) -> ([f32; AFTER.
             })
             .collect::<Vec<_>>()
     };
-    let [with, without] = [drive(times), drive(1.0)];
-    let count = with[0].len() as f32;
-    let left = AFTER.map(|after| {
-        let n = (gone + after - 1) as usize;
-        with[n].iter().zip(&without[n]).map(|(a, b)| a - b).sum::<f32>() / count / (times - 1.0)
+    let without = drive(1.0);
+    let count = without[0].len() as f32;
+    let left = times.map(|times| {
+        let with = drive(times);
+        AFTER.map(|after| {
+            let n = (gone + after - 1) as usize;
+            with[n].iter().zip(&without[n]).map(|(a, b)| a - b).sum::<f32>() / count / (times - 1.0)
+        })
     });
     let calm = without[(CALM - 8) as usize..CALM as usize]
         .windows(2)
@@ -947,17 +950,27 @@ const LANES: [(&str, Lane); 2] = [
     ("close", Lane { size: [1536, 512], metre: 120.0, shade: 2.3, looked: 1.6 }),
 ];
 
-#[test]
-fn a_vehicle_leaves_no_trail_beside_its_lane() {
+const SHADES: [f32; 2] = [0.6, 3.0];
+
+/// (Minutes each on a software card: a test of its own for each lane, and a job of their own in the checks.)
+fn no_trail_beside((name, lane): &(&str, Lane)) {
     let Some(gpu) = card() else { return };
-    for (name, lane) in &LANES {
-        for times in [0.6, 3.0] {
-            let (left, calm) = left_beside(&gpu, ours(), lane, times);
-            println!("{name}, light x{times}: {left:.3?}, unrest before {calm:.4}");
-            assert!(left[2] < 0.1 && left[3] < 0.05 && left[4] < 0.03, "{name}, light x{times}: {left:?}");
-            assert!(calm < 0.03, "{name}: {calm}");
-        }
+    let (left, calm) = left_beside(&gpu, ours(), lane, SHADES);
+    println!("{name}, light x{SHADES:?}: {left:.3?}, unrest before {calm:.4}");
+    for (times, left) in SHADES.iter().zip(&left) {
+        assert!(left[2] < 0.1 && left[3] < 0.05 && left[4] < 0.03, "{name}, light x{times}: {left:?}");
     }
+    assert!(calm < 0.03, "{name}: {calm}");
+}
+
+#[test]
+fn a_lane_beside_a_vehicle_has_no_trail() {
+    no_trail_beside(&LANES[0]);
+}
+
+#[test]
+fn a_lane_beside_a_vehicle_has_no_trail_close_to_the_camera() {
+    no_trail_beside(&LANES[1]);
 }
 
 /// (`TEQUILA_LIGHT_PROGRAMS`: a list of files.)
@@ -968,9 +981,7 @@ fn what_a_vehicle_leaves_beside_its_lane_with_others() {
     for file in std::env::var("TEQUILA_LIGHT_PROGRAMS").unwrap_or_default().split(';').filter(|f| !f.is_empty()) {
         let code = std::fs::read(file).unwrap();
         for (name, lane) in &LANES {
-            for times in [0.6, 3.0] {
-                println!("{file}, {name}, light x{times}: {:.3?}", left_beside(&gpu, &code, lane, times));
-            }
+            println!("{file}, {name}, light x{SHADES:?}: {:.3?}", left_beside(&gpu, &code, lane, SHADES));
         }
     }
 }

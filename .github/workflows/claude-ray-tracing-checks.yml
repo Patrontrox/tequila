@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [probes, paths]
+        part: [probes, lanes, paths]
     defaults:
       run:
         shell: pwsh
@@ -54,11 +54,22 @@ jobs:
       - name: Trace
         if: matrix.part == 'probes'
         run: |
-          cargo test --locked -p tequila-pc --lib --target x86_64-pc-windows-msvc -- --nocapture --test-threads=1 render::pt::gpu render::raw render::estimate render::renewed::light render::hooks::ray_scratch 2>&1 | Tee-Object traced.txt
+          cargo test --locked -p tequila-pc --lib --target x86_64-pc-windows-msvc -- --nocapture --test-threads=1 render::pt::gpu render::raw render::estimate render::renewed::light render::hooks::ray_scratch --skip a_lane_beside_a_vehicle 2>&1 | Tee-Object traced.txt
           $code = $LASTEXITCODE
           $text = Get-Content traced.txt -Raw
           foreach ($line in "the work space: an address without memory", "each frame anew", "reflections, sun: mean", "glow, a sign: mean", "further, between two walls", "reflections, water: mean", "reflections, glass: mean", "ceiling, 1 pixels a frame, 60 frames") {
             if (-not $text.Contains($line)) { Write-Error "nothing was traced: '$line' is not there"; exit 1 }
+          }
+          exit $code
+      # (Apart from the others: with them it was more than half an hour.)
+      - name: The road beside a vehicle
+        if: matrix.part == 'lanes'
+        run: |
+          cargo test --locked -p tequila-pc --lib --target x86_64-pc-windows-msvc -- --nocapture --test-threads=1 a_lane_beside_a_vehicle 2>&1 | Tee-Object lanes.txt
+          $code = $LASTEXITCODE
+          $text = Get-Content lanes.txt -Raw
+          foreach ($line in "next lane, light", "close, light") {
+            if (-not $text.Contains($line)) { Write-Error "nothing was drawn: '$line' is not there"; exit 1 }
           }
           exit $code
       # These fail on the runners' own software card even with nothing beside them (native/docs/KNOWN_TEST_FAILURES.md). Here it is said how they do on the
