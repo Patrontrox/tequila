@@ -5,9 +5,13 @@
 ### New
 - **Cars and people are in reflections from much farther away (Classic and Native, off by default):** they came in all at once at about 100 m for a car, or 150 m with Far RT Reflections, which one saw on wet roads. With "Cars and people in far reflections" on the Tests page (Native, at once; in Classic `LARP_RT_FARTHER_OBJECTS=1`) it is about 300 m. It costs some FPS. By **freshdyn0**.
 - **Three switches for the processor (Native, Tests page, off):** "Lighting work goes first", "Workers make room" and "Drawing threads on cores of their own". After recompdev/tequila 577 by PPDzero-QA. Not measured in the game yet.
+- **Faster reads from graphics memory (Native, Tests page, on):** the processor reads the card's memory in larger pieces, memory of ray structures is let go on a thread of its own, and sums that only fed a line of the log are gone. By **albiiced**. Not measured in the game yet.
 - **More switches on the Tests page (Native):** "Lighting work in parallel", "Workers wait awake" and "Graphics work side by side" were variables of the Debug tab. What was typed there moves into them. What each does by itself is as before.
 
 ### Fixes
+- **Open gates no longer throw a closed gate's flickering shadow (Native, ray tracing):** switch "Each gate casts its own shadow" on the Tests page, on. By **peter**.
+- **Graphics memory comes back after the map and the menus, every time (Native):** after two visits it used to stay taken for the rest of the game. By **napfkuchen1**.
+- **The full crash record costs frames only for who asks for it (Native):** a stray space or an unknown word in `LARP_D3D12_DRED` turned it on. By **napfkuchen1**.
 - **A full memory does not end the game at once (Native, by albiiced):** where the card has no memory for a block of buffers, blocks nobody uses any more are given back and it is tried again, twice at most.
 - **Crash logs say what Windows wrote of the display driver (Native, by albiiced):** its events of the last 15 seconds stand in the log, without the PC's name.
 - **Shaders that Windows loses again are made before play (Native):** Windows' shader cache sometimes drops finished shaders, and each one missing froze the game for 0.1 s and more. Everything was checked once for that, and never again. Now the game writes down which ones it missed, and the next start makes only those. `LARP_PC_STALE_CACHE_REPAIR=0` turns both off. By **freshdyn0**.

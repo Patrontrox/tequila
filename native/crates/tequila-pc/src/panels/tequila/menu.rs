@@ -202,7 +202,7 @@ pub(super) fn page_of_key(key: &str) -> Option<usize> {
 
         // 12. Tests
         "steady_leaves" | "tick_pacing" | "texture_pacing" | "memory_guard" | "rr_water" | "reflex_within" | "glass_guard"
-        | "traced_light" | "traced_view" | "traced_glow" | "traced_bounces" | "traced_mirrors" | "traced_water" | "traced_glass" | "traced_lamps" | "full_paths" | "lively_reflections" | "mirror_screen" | "vertex_shapes" | "leaf_shadows" | "facade_programs" | "fine_reflections" | "farther_reflections" | "lighting_parts" | "workers_look" | "lights_first" | "workers_yield" | "cores_apart" | "side_by_side" | "engine_functions" | "less_ram" | "fine_hair" | "detailed_log" => TESTS_PAGE,
+        | "traced_light" | "traced_view" | "traced_glow" | "traced_bounces" | "traced_mirrors" | "traced_water" | "traced_glass" | "traced_lamps" | "full_paths" | "lively_reflections" | "mirror_screen" | "vertex_shapes" | "leaf_shadows" | "facade_programs" | "fine_reflections" | "farther_reflections" | "lighting_parts" | "workers_look" | "lights_first" | "workers_yield" | "cores_apart" | "gates_apart" | "fast_reads" | "side_by_side" | "engine_functions" | "less_ram" | "fine_hair" | "detailed_log" => TESTS_PAGE,
 
         _ => return None,
     })

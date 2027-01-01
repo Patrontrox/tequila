@@ -19,6 +19,8 @@ Clases de prueba, de menos a más: **código** (solo leído), **sintética** (pr
 | `lights_first` | no | sintética | percentil 99 en calle llena de noche, no y sí (cambia al momento) |
 | `workers_yield` | no | sintética | fps medios y percentil 99 en calle llena, no y sí (cambia al momento) |
 | `cores_apart` | no | sintética | percentil 99 en la misma ruta, no y sí (al reiniciar) |
+| `gates_apart` | sí | sintética | sombra de una verja abierta junto a otras cerradas, con RT, no y sí (cambia al momento) |
+| `fast_reads` | sí | sintética | fps medios y percentil 99 en la misma ruta, no y sí (cambia al momento) |
 | `side_by_side` | auto: sí en NVIDIA | sintética | ms de gráfica de noche con farolas, sí y no |
 | `reflex_within` | sí | sintética | latencia con Reflex |
 | `glass_guard` | sí | código | nada: evita un cierre conocido |

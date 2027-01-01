@@ -466,7 +466,7 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 
 /// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
 /// runs, so those that can change in play do.
-fn native_tests() -> [FileSetting; 33] {
+fn native_tests() -> [FileSetting; 35] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -557,6 +557,20 @@ fn native_tests() -> [FileSetting; 33] {
             "The threads that prepare the graphics work each get a core of their own, not two on one core. For processors with six or more equal cores and two threads on each, such as Ryzen. Applies at the next launch.",
             SWITCH,
             "off",
+        ),
+        native(
+            "gates_apart",
+            "Each gate casts its own shadow",
+            "Ray tracing looks at each gate or door of a group for itself. The shadow of an open gate no longer flickers as if the gate were shut. Changes at once, also while you play.",
+            SWITCH,
+            "on",
+        ),
+        native(
+            "fast_reads",
+            "Faster reads from graphics memory",
+            "The processor reads what lies in the graphics card's memory in larger pieces. Less waiting while a frame is prepared. The picture stays the same. Changes at once, also while you play.",
+            SWITCH,
+            "on",
         ),
         native(
             "side_by_side",
@@ -731,6 +745,8 @@ const TESTS_WERE: &[(&str, &str, &[(&str, &str)])] = &[
     ("LARP_PC_JOB_LOOK", "workers_look", &[("0", "off")]),
     ("LARP_LIGHTING_INHERIT_PRIORITY", "lights_first", OFF_ON),
     ("LARP_PC_JOB_YIELD", "workers_yield", OFF_ON),
+    ("LARP_RT_POSES", "gates_apart", OFF_ON),
+    ("LARP_PC_STREAM_READ", "fast_reads", OFF_ON),
     ("LARP_PC_ROWS_AT_ONCE", "side_by_side", OFF_ON),
 ];
 const OFF_ON: &[(&str, &str)] = &[("0", "off"), ("off", "off"), ("1", "on"), ("on", "on")];

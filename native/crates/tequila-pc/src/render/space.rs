@@ -990,6 +990,50 @@ unsafe fn stream_copy(from: *const u8, to: *mut u8, len: usize) {
     }
 }
 
+const STREAM_READ_MIN: usize = 128;
+
+/// The switch is `fast_reads`. `LARP_PC_STREAM_READ=0`: [`Space::read`] uses ordinary loads, which are slow from write-combined memory.
+fn stream_read() -> bool {
+    static STREAM_READ: OnceLock<bool> = OnceLock::new();
+    crate::settings::trials::on(larp_game::settings::Ours::FastReads, || *STREAM_READ.get_or_init(|| super::dlss_inputs::says("LARP_PC_STREAM_READ")))
+}
+
+/// Copies with streaming loads where AVX2 is available and the copy is long enough.
+///
+/// # Safety
+/// `from` is readable and `to` writable for `len` bytes, and the ranges are disjoint.
+unsafe fn copy_stream_read(from: *const u8, to: *mut u8, len: usize) {
+    #[cfg(target_arch = "x86_64")]
+    if len >= STREAM_READ_MIN && std::is_x86_feature_detected!("avx2") {
+        // SAFETY: AVX2 was detected; the ranges are the caller's.
+        unsafe { stream_load_avx2(from, to, len) };
+        return;
+    }
+    // SAFETY: the caller's ranges.
+    unsafe { std::ptr::copy_nonoverlapping(from, to, len) };
+}
+
+/// # Safety
+/// As for [`copy_stream_read`], and the processor has AVX2.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn stream_load_avx2(from: *const u8, to: *mut u8, len: usize) {
+    use std::arch::x86_64::{_mm_mfence, _mm256_storeu_si256, _mm256_stream_load_si256};
+    let mut at = ((from as usize).wrapping_neg() & 31).min(len);
+    // SAFETY: the head aligns every streaming load. Every load and store stays inside the two ranges.
+    unsafe {
+        std::ptr::copy_nonoverlapping(from, to, at);
+        // Streaming loads are weakly ordered: keep them after earlier memory accesses.
+        _mm_mfence();
+        while len - at >= 32 {
+            let v = _mm256_stream_load_si256(from.add(at).cast());
+            _mm256_storeu_si256(to.add(at).cast(), v);
+            at += 32;
+        }
+        std::ptr::copy_nonoverlapping(from.add(at), to.add(at), len - at);
+    }
+}
+
 /// One fence for all the runs of a write, including when backing a subsequent granule fails. The common case (one step, no
 /// self-copies in the middle) remembers just a range, even across fragmented heaps.
 #[derive(Default)]
@@ -1125,6 +1169,8 @@ pub(crate) struct Counts {
     spilled: AtomicU64,
     /// Demand allocations that needed the card after all (system budget or heap creation).
     spill_fallbacks: AtomicU64,
+    /// Bytes of the frame arena put in ordinary memory because adjacent heaps could not be had.
+    arena_fallback: AtomicU64,
     /// Heaps for buffers that stayed on a small card with room though its caches had to go ([`LocalRoom`]).
     stayed: AtomicU64,
     pub(crate) heaps_most: AtomicU64,
@@ -2939,12 +2985,15 @@ impl Space {
         // A retry can need all the memory the failed probes occupied.
         self.unaccount_arena(&unused);
         drop(unused);
+        let total = card + own;
         match found {
-            Ok(_) => tracing::warn!("PC renderer: {} MiB of card and {} MiB of ordinary memory were never in a row, using ordinary memory for all", card >> 20, own >> 20),
-            Err(why) if retry => tracing::warn!("PC renderer: could not allocate adjacent frame heaps ({why}), trying a shared arena"),
+            Ok(_) => tracing::warn!("PC renderer: {} MiB of card and {} MiB of ordinary memory were never in a row, using ordinary memory for all (total {} MiB in system RAM — GPU raw reads may be much slower)", card >> 20, own >> 20, total >> 20),
+            Err(why) if retry => tracing::warn!("PC renderer: could not allocate adjacent frame heaps ({why}), trying a shared arena (total {} MiB in system RAM — GPU raw reads may be much slower)", total >> 20),
             Err(why) => return Err(why),
         }
-        Ok(vec![(card + own, make(card + own, WRITE_BACK)?)])
+        let heap = make(total, WRITE_BACK)?;
+        self.counts.arena_fallback.fetch_add(total, Relaxed);
+        Ok(vec![(total, heap)])
     }
 
     /// Only for unpublished arena heaps, which never enter the tile retirement queue.
@@ -3149,13 +3198,20 @@ impl Space {
     /// # Safety
     /// `to` has room for `len` bytes, and nobody writes the bytes meanwhile.
     pub(crate) unsafe fn read(&self, address: u64, to: *mut u8, len: u64) -> bool {
+        let stream = stream_read();
         let mut done = 0;
         while done < len {
             let at = address + done;
             let n = (GRANULE - at % GRANULE).min(len - done);
             let Some(from) = self.pointer(at) else { return false };
             // SAFETY: inside one granule, which has memory; the caller's for the other side.
-            unsafe { std::ptr::copy_nonoverlapping(from, to.add(done as usize), n as usize) };
+            unsafe {
+                if stream {
+                    copy_stream_read(from, to.add(done as usize), n as usize);
+                } else {
+                    std::ptr::copy_nonoverlapping(from, to.add(done as usize), n as usize);
+                }
+            }
             done += n;
         }
         true
@@ -3309,6 +3365,10 @@ impl Space {
                 });
                 format!("; the frames' data: {} MiB of the card's and {} MiB of ordinary memory{cached}", b.on_card >> 20, (b.len - b.on_card) >> 20)
             })
+            + &match c.arena_fallback.load(Relaxed) >> 20 {
+                0 => String::new(),
+                n => format!("; {n} MiB of frame arena fallback"),
+            }
             + if self.staged { "; staged buffers" } else if cvv::using_shared_fallback() { "; shared fallback in use" } else { "" }
             + "; "
             + &self.mapper.line()
@@ -3420,6 +3480,30 @@ mod tests {
     /// Different bytes for every place: a command that takes a wrong one must not find the same.
     fn bytes_of(n: usize, len: u32) -> Vec<u8> {
         (0..len).map(|i| (i.wrapping_mul(31).wrapping_add(n as u32 * 0x9e37) >> 3) as u8 ^ n as u8).collect()
+    }
+
+    #[test]
+    fn streaming_read_matches_every_alignment_and_leaves_the_guards_alone() {
+        const SIZES: [usize; 10] = [0, 1, 31, 32, 127, 128, 129, 255, 256, 4096 + 17];
+        const GUARD: u8 = 0xa5;
+        let src = bytes_of(3, 4096 + 17 + 192);
+        let mut dst = vec![GUARD; src.len()];
+        // The first 64-byte boundary with room for a guard before it.
+        let start = |p: *const u8| 64 + ((p as usize).wrapping_neg() & 63);
+        let (from, to) = (start(src.as_ptr()), start(dst.as_ptr()));
+        for offset in 0..64 {
+            for n in SIZES {
+                // An aligned destination, one that shares the source's offset, and one that differs from it.
+                for skew in [0, offset, (offset + 13) % 64] {
+                    let (f, t) = (from + offset, to + skew);
+                    dst.fill(GUARD);
+                    // SAFETY: both ranges lie inside their own vector.
+                    unsafe { copy_stream_read(src.as_ptr().add(f), dst.as_mut_ptr().add(t), n) };
+                    assert!(dst[t..t + n] == src[f..f + n], "offset {offset}, skew {skew}, size {n}");
+                    assert!(dst[..t].iter().chain(&dst[t + n..]).all(|&b| b == GUARD), "guards: offset {offset}, skew {skew}, size {n}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -255,18 +255,14 @@ struct Copies {
     of: Map<u32, (usize, u64)>,
     /// Copies no slot shows any more, and since when.
     old: VecDeque<(u64, usize, u64)>,
-    /// Some of the frame's: where they are from and a sum of what was there, to see whether the engine still writes there.
-    look: Vec<(u64, u32, u64)>,
 }
 
 /// Bytes for all of them.
 const COPIES: u64 = 32 << 20;
-/// Copies of a frame that are looked at again.
-const LOOKS: usize = 64;
 
 impl Copies {
     fn new(memory: Mapped) -> Self {
-        Self { memory, free: Default::default(), next: 0, of: Map::default(), old: VecDeque::new(), look: Vec::new() }
+        Self { memory, free: Default::default(), next: 0, of: Map::default(), old: VecDeque::new() }
     }
 
     /// A place for `size` bytes that `slot` shows from now on.
@@ -291,20 +287,6 @@ impl Copies {
             self.free[class].push(at);
         }
     }
-}
-
-/// A sum over the title's bytes.
-///
-/// # Safety
-/// They are readable.
-unsafe fn sum(address: u64, size: u32) -> u64 {
-    // SAFETY: the caller's.
-    let bytes = unsafe { std::slice::from_raw_parts(address as *const u8, size as usize) };
-    bytes.chunks(8).fold(0xcbf2_9ce4_8422_2325, |sum, c| {
-        let mut w = [0; 8];
-        w[..c.len()].copy_from_slice(c);
-        (sum ^ u64::from_le_bytes(w)).wrapping_mul(0x100_0000_01b3).rotate_left(23)
-    })
 }
 
 /// What a slot's view shows, alive as long as the slot says so.
@@ -531,10 +513,9 @@ pub(crate) struct Counts {
     ended_bytes: AtomicU64,
     /// Records the emulation wrote because ours have no room for what the title said.
     no_room: AtomicU64,
-    /// Constants copied to where programs can name them, their bytes, and of those looked at again the ones that had changed.
+    /// Constants copied to where programs can name them, and their bytes.
     copied: AtomicU64,
     copied_bytes: AtomicU64,
-    changed: AtomicU64,
 }
 
 impl Counts {
@@ -1834,9 +1815,6 @@ impl Views {
         unsafe {
             if !self.space.read(address, (c.memory.cpu + at as usize) as *mut u8, u64::from(size)) {
                 return None;
-            }
-            if c.look.len() < LOOKS && self.space.pointer(address) == Some(address as *mut u8) {
-                c.look.push((address, size, sum(address, size)));
             }
         }
         self.counts.copied.fetch_add(1, Relaxed);
@@ -3378,9 +3356,6 @@ impl Views {
         self.blocks.frame();
         if let Some(c) = self.copies.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             c.frame(now);
-            // SAFETY: bytes that were there when they were copied in this frame; the title keeps its frames' heaps for good.
-            let changed = c.look.drain(..).filter(|&(address, size, was)| unsafe { sum(address, size) } != was).count();
-            self.counts.changed.fetch_add(changed as u64, Relaxed);
         }
         let mut done = Vec::new();
         {
@@ -3451,7 +3426,7 @@ impl Views {
         let (entries, same) = c.entries();
         let [named, tops] = self.scenes.counts();
         format!(
-            "views: {} own slots of borrowers emptied, {} slots found with a texture they did not keep; {} textures ({} MiB) ended with a place that was given back; {unborn} textures nothing was done with yet have {its} ({written} have some for shaders to write); {} records written (highest number {}, {} past the title's slots; {} by the emulation, for want of room; {} kinds of placed textures), {} places of ready tables ({} of them another record's, {} given views of their own when that one changed): {} of buffers, {} of constants ({} off 256 bytes; {} copied, {} KiB, {} of some looked at again had changed), {} of our textures, {} of file textures without memory, {} of others ({} shown; {} waited for by the work that reads them, {} of them in vain, {:.1} ms in all, the longest {:.1}), {} samplers, {} for one draw, {} of memory without a buffer, {} constants without a short address; ring: at most {} of {} blocks in a frame, {} too many, {} buffer SRVs reused; structures of instances: {} built, named by {} slots, shown {} times; showing nothing: {n:?}",
+            "views: {} own slots of borrowers emptied, {} slots found with a texture they did not keep; {} textures ({} MiB) ended with a place that was given back; {unborn} textures nothing was done with yet have {its} ({written} have some for shaders to write); {} records written (highest number {}, {} past the title's slots; {} by the emulation, for want of room; {} kinds of placed textures), {} places of ready tables ({} of them another record's, {} given views of their own when that one changed): {} of buffers, {} of constants ({} off 256 bytes; {} copied, {} KiB), {} of our textures, {} of file textures without memory, {} of others ({} shown; {} waited for by the work that reads them, {} of them in vain, {:.1} ms in all, the longest {:.1}), {} samplers, {} for one draw, {} of memory without a buffer, {} constants without a short address; ring: at most {} of {} blocks in a frame, {} too many, {} buffer SRVs reused; structures of instances: {} built, named by {} slots, shown {} times; showing nothing: {n:?}",
             c.vacated.load(Relaxed),
             c.stale.load(Relaxed),
             c.ended.load(Relaxed),
@@ -3469,7 +3444,6 @@ impl Views {
             c.off.load(Relaxed),
             c.copied.load(Relaxed),
             c.copied_bytes.load(Relaxed) >> 10,
-            c.changed.load(Relaxed),
             c.ours.load(Relaxed),
             c.empty.load(Relaxed),
             c.files.load(Relaxed),
@@ -6220,6 +6194,42 @@ mod tests {
         assert_eq!(textures.counts.cold_pinned.load(Relaxed), 3);
         textures.advance_play_frame(COLD_REST_ROOMY * 8);
         assert_eq!(textures.reclaim_cold_for_test(false), 0);
+        assert_eq!(gpu.complaints(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn targets_the_map_asks_for_again_are_given_back_every_time() {
+        use super::super::textures::{COLD_LEAVING, COLD_REST_TIGHT, ColdMode, cold_mode};
+        let Some(gpu) = Gpu::get() else { return };
+        if cold_mode() == ColdMode::Off {
+            return;
+        }
+        let (textures, _v) = running(&gpu, false);
+        let (shape, object) = (target(1024, 1024), 0xd000usize);
+        textures.mark_alias_object_for_test(object);
+        for opened in 0..4 {
+            // Every other time it is asked for while the last frame of the world is still drawn.
+            textures.set_in_play(opened % 2 == 1);
+            assert!(textures.of(object, &shape).is_some());
+            textures.set_in_play(false);
+            textures.set_in_play(true);
+            assert_eq!(textures.counts.cold_returned.load(Relaxed), opened);
+            assert_eq!(textures.counts.cold_pinned.load(Relaxed), 0);
+            textures.advance_play_frame(COLD_REST_TIGHT - 1);
+            assert_eq!(textures.reclaim_cold_for_test(true), 0);
+            textures.advance_play_frame(1);
+            assert!(textures.reclaim_cold_for_test(true) >= 4 << 20, "opened {opened} times before");
+            assert_eq!(there(&textures, object), None);
+        }
+        // The same target in play is one that comes back soon: it stays, also when the map opens later.
+        assert!(textures.of(object, &shape).is_some());
+        assert_eq!(textures.counts.cold_pinned.load(Relaxed), 1);
+        textures.advance_frame_for_test(COLD_LEAVING + 1);
+        textures.set_in_play(false);
+        textures.set_in_play(true);
+        assert_eq!(textures.counts.cold_pinned.load(Relaxed), 1);
+        textures.advance_play_frame(COLD_REST_TIGHT * 16);
+        assert_eq!(textures.reclaim_cold_for_test(true), 0);
         assert_eq!(gpu.complaints(), Vec::<String>::new());
     }
 

@@ -95,13 +95,13 @@ export const settingsLayout = {
       keys: [
         'steady_leaves', 'leaf_shadows', 'fine_hair', 'facade_programs', 'fine_reflections', 'farther_reflections', 'traced_light', 'traced_view', 'traced_glow',
         'traced_bounces', 'traced_lamps', 'full_paths', 'lively_reflections', 'traced_mirrors', 'traced_water', 'traced_glass', 'mirror_screen',
-        'vertex_shapes', 'rr_water', 'glass_guard',
+        'vertex_shapes', 'gates_apart', 'rr_water', 'glass_guard',
       ],
       owns: ['fineHair'],
     },
     {
       title: 'Smoothness & Speed',
-      keys: ['tick_pacing', 'reflex_within', 'texture_pacing', 'memory_guard', 'engine_functions', 'lighting_parts', 'workers_look', 'lights_first', 'workers_yield', 'cores_apart', 'side_by_side', 'less_ram', 'detailed_log'],
+      keys: ['tick_pacing', 'reflex_within', 'texture_pacing', 'memory_guard', 'engine_functions', 'lighting_parts', 'workers_look', 'lights_first', 'workers_yield', 'cores_apart', 'fast_reads', 'side_by_side', 'less_ram', 'detailed_log'],
       owns: ['memoryGovernor', 'smoothTurns'],
     },
   ],

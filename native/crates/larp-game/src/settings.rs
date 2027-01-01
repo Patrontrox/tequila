@@ -282,6 +282,10 @@ pub enum Ours {
     WorkersYield,
     /// Each thread that records has a core in mind (`engine/placement.rs`).
     CoresApart,
+    /// Each of several gates or doors in one entity is posed for itself (`engine/rt_gather/parts.rs`).
+    GatesApart,
+    /// Reads of write-combined memory with streaming loads (`render/space.rs`).
+    FastReads,
     /// Dispatches nothing waits between run side by side (`render/parts.rs`).
     SideBySide,
     /// Functions of the engine in a version of ours (`engine::hot_functions`).
@@ -473,7 +477,7 @@ impl Ours {
         match self {
             Self::DolbyVision | Self::SteadyLight | Self::SofterShadows => "off",
             Ours::SteadyLeaves | Ours::LeafShadows | Ours::EngineFunctions | Ours::LessRam | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog | Ours::FartherReflections | Ours::LightsFirst | Ours::WorkersYield | Ours::CoresApart => "off",
-            Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::FineReflections | Ours::WorkersLook | Ours::TracedGlow | Ours::TracedWater | Ours::TracedGlass => "on",
+            Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::FineReflections | Ours::WorkersLook | Ours::GatesApart | Ours::FastReads | Ours::TracedGlow | Ours::TracedWater | Ours::TracedGlass => "on",
             Ours::TickPacing => "try",
             Ours::LightingParts | Ours::SideBySide => "auto",
             Ours::TracedBounces => "1",
@@ -2854,6 +2858,24 @@ pub const SETTINGS: &[Setting] = &[
         Ours::CoresApart,
         SWITCH,
         When::Start("a thread gets its core as it begins"),
+        None,
+    ),
+    ours(
+        "gates_apart",
+        "Each gate casts its own shadow",
+        "Ray tracing looks at each gate or door of a group for itself. The shadow of an open gate no longer flickers as if the gate were shut.",
+        Ours::GatesApart,
+        SWITCH,
+        When::Now,
+        None,
+    ),
+    ours(
+        "fast_reads",
+        "Faster reads from graphics memory",
+        "The processor reads what lies in the graphics card's memory in larger pieces. Less waiting while a frame is prepared. The picture stays the same.",
+        Ours::FastReads,
+        SWITCH,
+        When::Now,
         None,
     ),
     ours(
