@@ -37,6 +37,24 @@ export function allowsNative(console, resolution, upscaler, nvidia, ultrawide = 
     (resolution === 'default' || SERIES_S_NATIVE.has(resolution))
 }
 
+/** What a PS5 Pro preset sets but leaves to the player afterwards: the upscaler's quality, and `PLAYERS_OWN` in settings.rs, which it keeps where the player has a value. */
+const PLAYERS_CHOICE = new Set([
+  'upscaler_mode', 'frame_generation', 'frame_generator', 'frame_rate', 'first_person', 'motion_blur', 'reflex', 'draw_scale',
+])
+/** Off is what these are by themselves: a file from before them has no line. */
+const OFF_BY_ITSELF = new Set(['beer_rr', 'path_tracing', 'standalone_rtao', 'vipt', 'sharper_textures'])
+
+/** Whether `values` are those of a PS5 Pro preset, whatever the player chose of their own. */
+export function presetMatches(values, preset) {
+  const named = Object.entries(preset ?? {}).filter(([key]) => !PLAYERS_CHOICE.has(key))
+  return named.length > 0 && named.every(([key, value]) => {
+    const now = values?.[key]
+    return now === value ||
+      (key === 'ray_reconstruction' && value === 'on' && now === 'force on') ||
+      (OFF_BY_ITSELF.has(key) && value === 'off' && (now ?? 'default') === 'default')
+  })
+}
+
 /** The upscaler modes to offer. One that is saved is always among them, so the list never shows another in its place. */
 export function upscalerModeChoices(choices, saved, native) {
   return native || saved === 'native' ? choices : choices.filter(choice => choice !== 'native')
