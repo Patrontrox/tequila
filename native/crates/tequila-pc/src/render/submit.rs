@@ -1907,6 +1907,8 @@ struct Signals {
     told: AtomicU64,
     /// Waits for words nobody was seen to write; writes of less than was there; words whose memory was gone.
     strange: AtomicU64,
+    /// Of the first: words that memory said enough of as they were first seen written, while a queue still stood at its wait.
+    already: AtomicU64,
     fell: AtomicU64,
     gone: AtomicU64,
 }
@@ -1933,6 +1935,7 @@ impl Signals {
             writes: AtomicU64::new(0),
             told: AtomicU64::new(0),
             strange: AtomicU64::new(0),
+            already: AtomicU64::new(0),
             fell: AtomicU64::new(0),
             gone: AtomicU64::new(0),
         })
@@ -1975,7 +1978,23 @@ impl Signals {
             s.timeline.writing(writer, value, &self.fell);
             if !std::mem::replace(&mut s.followed, true) {
                 // From now on it is signalled as it is written: nothing may set it to what the memory said some time ago.
-                lock(&self.late).retain(|l| l.by_card || l.address != address);
+                let mut late = lock(&self.late);
+                // (But a queue that waits for what memory says by now has to go on first, and perhaps in front of this very write: nobody looks
+                // for it any more. From Mandy, `fcfb31a15` by underlight3d, GPL-3.0-or-later.)
+                let waits = || late.iter().filter(|l| !l.by_card && l.address == address);
+                let there = word(address).filter(|&now| waits().any(|l| now >= l.value));
+                // SAFETY: a plain query, and a fence nobody else signals yet: whoever writes the word comes by here first.
+                if let Some(there) = there.filter(|&there| unsafe { s.timeline.fence.GetCompletedValue() } < there) {
+                    self.already.fetch_add(1, Relaxed);
+                    if value < there {
+                        self.fell.fetch_add(1, Relaxed);
+                        s.timeline.may_rewind.store(true, Release);
+                    }
+                    // SAFETY: as above.
+                    let _ = unsafe { s.timeline.fence.Signal(there) };
+                }
+                late.retain(|l| l.by_card || l.address != address);
+                drop(late);
                 if self.opt2 && let Some(place) = self.places(address).find(|p| p.get().is_none()) {
                     // (`all` is locked: nobody else takes the place, and no word comes here twice.)
                     let _ = place.set((address, s.timeline.clone()));
@@ -2154,12 +2173,13 @@ impl Signals {
         let n = |v: &AtomicU64| v.load(Relaxed);
         let known = lock(&self.all).len();
         format!(
-            "{known} words between the queues: {} waits, {} writes of the card's, {} of the processor's; {} waits for one nobody was seen to write, {} \
+            "{known} words between the queues: {} waits, {} writes of the card's, {} of the processor's; {} waits for one nobody was seen to write ({} let go as it was written), {} \
              writes of less than was there, {} words whose memory was gone; {} waits already complete; {} waits already ordered",
             n(&self.waits),
             n(&self.writes),
             n(&self.told),
             n(&self.strange),
+            n(&self.already),
             n(&self.fell),
             n(&self.gone),
             n(&self.completed_waits),
@@ -2905,6 +2925,42 @@ fn both_queues_wait_for_the_same_known_writer() {
         assert_eq!(before, [0, 0]);
         assert_eq!(signals.waits.load(Relaxed), 2);
         assert!(!signals.any_late());
+    }
+}
+
+/// A queue waits for a word nobody was seen to write; memory comes to say enough, and the same queue is told to write it before anybody looked.
+/// Its write stands behind its own wait: nobody else lets it go.
+#[test]
+fn a_queue_goes_on_that_writes_the_word_it_waited_for() {
+    let Some(gpu) = testgpu::Gpu::get() else { return };
+    for (waited, memory, written) in [(5, 5, 6), (5, 9, 6)] {
+        // SAFETY: plain creations on the test device.
+        let fence = || -> ID3D12Fence { unsafe { gpu.device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }.unwrap() };
+        // SAFETY: as above.
+        let queue: ID3D12CommandQueue = unsafe { gpu.device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC::default()) }.unwrap();
+        let signals = Signals::new(&gpu.device, fence()).unwrap();
+        let end = fence();
+        let word = AtomicU64::new(0);
+        let address = word.as_ptr() as u64;
+        signals.wait(&queue, None, address, waited, None);
+        word.store(memory, Release);
+        assert!(signals.write(&queue, address, written, 0));
+        // SAFETY: the fence lives until the queue has passed it.
+        unsafe { queue.Signal(&end, 1) }.unwrap();
+        let start = Instant::now();
+        // SAFETY: a plain query.
+        while unsafe { end.GetCompletedValue() } != 1 {
+            if start.elapsed() > Duration::from_secs(5) {
+                // (So that the queue can go before the test ends.)
+                // SAFETY: as above.
+                let _ = unsafe { signals.known(address).map(|t| t.fence.Signal(memory)) };
+                panic!("the queue stands at its own wait");
+            }
+            std::thread::yield_now();
+        }
+        assert_eq!([&signals.strange, &signals.already, &signals.fell].map(|c| c.load(Relaxed)), [1, 1, u64::from(memory > written)]);
+        signals.look(None);
+        assert_eq!(word.load(Relaxed), written);
     }
 }
 

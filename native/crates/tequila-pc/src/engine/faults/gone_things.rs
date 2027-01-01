@@ -154,7 +154,20 @@ const fn no_slot(at: usize, field: u64, code: &'static [(usize, Code)]) -> Place
     }
 }
 
-static PLACES: [Place; 18] = [
+static PLACES: [Place; 19] = [
+    // What an object has of its own in one of the engine's tables. Nearly all who ask look at the answer, which may be nothing; who asks for an object
+    // found by its number may come with none. (Mandy, `5d09aae8b`.)
+    Place {
+        at: 0x501_ee55,
+        fault: reads(rcx, 0x58c),
+        answer: Answer::At(0x501_ef2c, None),
+        code: &[
+            (0x501_ee50, Code(34, 0xbe29_c39d_6e0f_a50f)),
+            (0x501_ef2c, Code(7, 0x820e_18a3_67db_85cf)),
+            (0x501_eeae, Code(6, 0xad76_53aa_e1c4_d663)),
+        ],
+        what: "an object that was not there was asked for what it has in a table: nothing",
+    },
     // The ground under a character: the list of what the character touches is gone while its count is not yet 0. The
     // three searches in it answer as for a character that touches nothing.
     Place {
