@@ -513,7 +513,30 @@ fn an_upscaler_mode_chosen_in_f10_is_there_after_a_restart() {
 
 /// Tequila 1.2 read `path_tracing` and did nothing with it, and so did tests 25 and 26 of ours.
 #[test]
-fn path_tracing_is_asked_for_when_it_is_chosen_and_one_path_tracer_at_a_time() {
+fn path_tracing_is_asked_for_when_it_is_chosen() {
+    use crate::render::pt;
+    let _one = settings::alone();
+    let folder = folder("path-tracing");
+    let file = folder.join("settings.ini");
+    let begins = |text: &str| {
+        std::fs::write(&file, format!("[picture]\n{text}\n")).unwrap();
+        settings::load(file.clone());
+    };
+    for mode in ["lite", "full"] {
+        begins(&format!("path_tracing = {mode}"));
+        assert!(pt::light_tracing_asked(), "{mode}");
+        begins("path_tracing = off");
+        assert!(!pt::light_tracing_asked(), "{mode}");
+        settings::choose("path_tracing", settings::named("path_tracing", mode).unwrap()).unwrap();
+        assert!(pt::light_tracing_asked(), "{mode}");
+    }
+    begins("path_tracing = off");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+#[ignore = "turns VIPT on, which others look at meanwhile: run it alone"]
+fn one_path_tracer_at_a_time() {
     use crate::render::pt;
     let _one = settings::alone();
     let folder = folder("one-path-tracer");
@@ -524,14 +547,6 @@ fn path_tracing_is_asked_for_when_it_is_chosen_and_one_path_tracer_at_a_time() {
     };
     let kept = || std::fs::read_to_string(&file).unwrap();
     let off = settings::named("path_tracing", "off").unwrap();
-    for mode in ["lite", "full"] {
-        begins(&format!("path_tracing = {mode}"));
-        assert!(pt::light_tracing_asked(), "{mode}");
-        begins("path_tracing = off");
-        assert!(!pt::light_tracing_asked(), "{mode}");
-        settings::choose("path_tracing", settings::named("path_tracing", mode).unwrap()).unwrap();
-        assert!(pt::light_tracing_asked(), "{mode}");
-    }
     // Both in the file: VIPT, and the file stays.
     begins("path_tracing = full\nvipt = on");
     assert!(!pt::light_tracing_asked());

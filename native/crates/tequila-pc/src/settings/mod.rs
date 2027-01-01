@@ -1781,6 +1781,19 @@ mod tests {
     }
 
     #[test]
+    fn vipt_goes_before_path_tracing_where_a_file_has_both() {
+        for (text, pt) in [("path_tracing = full\nvipt = on", 0.0), ("path_tracing = full\nvipt = off", 2.0), ("path_tracing = lite", 1.0)] {
+            let mut all = opts(&format!("[picture]\n{text}"));
+            vipt_goes_before_path_tracing(&mut all);
+            assert_eq!(opt(&mut all, "path_tracing").value(), Some(pt), "{text}");
+        }
+        for (target, off) in [(Target::Vipt, &["path_tracing", "full_paths"][..]), (Target::PathTracing, &["vipt"]), (Target::Ours(Ours::FullPaths), &["vipt"]), (Target::Upscaler, &[])] {
+            assert_eq!(instead_of(target), off);
+            assert!(off.iter().all(|key| named(key, "off").is_ok()));
+        }
+    }
+
+    #[test]
     fn tracing_profiles_default_off_and_change_at_reset() {
         use crate::render::pt::{ProfileMode, profile_vars};
         for key in ["path_tracing", "standalone_rtao"] {
