@@ -8,12 +8,18 @@ on:
       - 'native/**'
       - '.github/workflows/codex-windows-checks.yml'
   workflow_dispatch:
+    inputs:
+      test_filter:
+        description: 'Filtro opcional de pruebas Rust. Vacío ejecuta toda la batería.'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: codex-checks-${{ github.event.pull_request.number || github.ref }}
+  group: codex-checks-${{ github.event.pull_request.number || github.ref }}-${{ inputs.test_filter || 'all' }}
   cancel-in-progress: true
 
 jobs:
@@ -37,7 +43,13 @@ jobs:
       - name: Check tequila-pc library
         run: cargo check --locked -p tequila-pc --lib --target x86_64-pc-windows-msvc
       - name: Test benchmark and decommit regressions
-        run: cargo test --locked -p tequila-pc --lib --target x86_64-pc-windows-msvc -- --nocapture | Tee-Object -FilePath tests.txt
+        env:
+          TEQUILA_TEST_FILTER: ${{ inputs.test_filter }}
+        run: |
+          $arguments = @('test', '--locked', '-p', 'tequila-pc', '--lib', '--target', 'x86_64-pc-windows-msvc')
+          if ($env:TEQUILA_TEST_FILTER) { $arguments += $env:TEQUILA_TEST_FILTER }
+          & cargo @arguments -- --nocapture | Tee-Object -FilePath tests.txt
+          exit $LASTEXITCODE
       # The software card gives up when some thousand tests have devices at once. What failed above runs again with nothing beside it, and the summary
       # says which of them fail by themselves. The job stays failed either way.
       - name: What failed, each alone
