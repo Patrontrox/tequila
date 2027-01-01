@@ -47,3 +47,21 @@ No gain in frame rate or latency has been measured for anything on `wip-corners`
 - the card's time a frame and its load; the processor's time a frame; graphics memory in use and what Windows moved out of it
 - of missing shaders: how many were waited for and for how long (`waited` in the log's lines of the renderer), on a first and on a second run
 - of this branch: the log's line on vertex programs for mesh programs (draws, lists divided, numbers a frame, why a draw kept its mesh program), and the same place with the switch "Shapes as vertex programs" on and off
+
+## Reparto solicitado por Juanlu el 1 de enero de 2027
+
+Codex también se encarga de revisar todos los repositorios del inventario de
+`docs/notes/followed-repos.md`, incluidos los listados de PortWatch y activity.wtf.
+Este seguimiento comparte la carga con Claude. Antes de empezar una integración,
+comprobar la actividad y las notas del otro agente para evitar trabajo duplicado.
+
+Prioridades del propietario: máxima fidelidad gráfica, máximos FPS y mínima
+latencia. Evaluar los tres aspectos y la estabilidad. Una ganancia de FPS que
+reduce calidad o aumenta latencia debe quedar identificada como un compromiso,
+sin presentarla como una mejora general. Registrar fuente, SHA, licencia,
+diferencias respecto a experimental, pruebas y límites de la evidencia.
+La ausencia de regresiones exige comprobaciones; no se puede prometer por
+inspección del código. La validación en GPU sigue pendiente cuando no se ejecuta.
+
+Esta nota registra el encargo. No acredita una nueva revisión completa del
+inventario ni modifica las rutinas programadas de Claude o ChatGPT.
