@@ -98,6 +98,10 @@ pub(super) const COLD_REST_TIGHT_PRESSURE: u64 = 900;
 pub(super) const COLD_REST_ROOMY: u64 = 1800;
 pub(super) const COLD_REST_ROOMY_PRESSURE: u64 = 900;
 
+/// A return this many frames or fewer before play stops belongs to what stopped it: the map and the menus ask for
+/// their targets while the last frames of the world are still drawn.
+pub(super) const COLD_LEAVING: u64 = 60;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ColdMode {
     Off,
@@ -137,6 +141,8 @@ struct ColdMeta {
     returns: u32,
     soon_returns: u32,
     evicted_at: u64,
+    /// The frame of the last return that counted, and `returns`, `soon_returns` and `pinned` before it.
+    counted: Option<(u64, u32, u32, bool)>,
 }
 
 /// `LARP_PC_RENDER_IDLE_TARGETS=1`: opt-in release of idle 4K targets (off by default because persistent-descriptor sampling is not tracked on the CPU).
@@ -1370,6 +1376,8 @@ pub(crate) struct Textures {
     frame: AtomicU64,
     /// Monotonic counter of rendered 3D world frames (paused in menus and loading screens).
     play_frame: AtomicU64,
+    /// Whether the last frame drew the world, as `play_frame` counts them: not the map, the pause menu or a loading screen.
+    in_play: AtomicBool,
     /// Lock-free table of `play_frame` stamps indexed by `tex.id % USED_RING` for ready-table borrows.
     used_by_id: Box<[AtomicU64]>,
     /// Per-object backoff and recurrence-pinning state for cold alias-pool target reclamation.
@@ -1501,6 +1509,7 @@ impl Textures {
             in_vain: Mutex::default(),
             frame: AtomicU64::new(0),
             play_frame: AtomicU64::new(1),
+            in_play: AtomicBool::new(true),
             used_by_id: (0..USED_RING).map(|_| AtomicU64::new(0)).collect(),
             cold_meta: Mutex::default(),
             #[cfg(test)]
@@ -2126,11 +2135,14 @@ impl Textures {
                         && meta.evicted
                     {
                         meta.evicted = false;
-                        meta.returns = meta.returns.saturating_add(1);
-                        let tight_card = meta.tight_card;
-                        let base = cold_base_rest(tight_card, Pressure::Normal);
-                        if now_play.saturating_sub(meta.evicted_at) < base.saturating_mul(2) {
-                            meta.soon_returns = meta.soon_returns.saturating_add(1);
+                        // (The map and the menus ask for theirs each time they open. That is no churn in play, so it pins nothing.)
+                        if self.in_play.load(Relaxed) {
+                            meta.counted = Some((now, meta.returns, meta.soon_returns, meta.pinned));
+                            meta.returns = meta.returns.saturating_add(1);
+                            let base = cold_base_rest(meta.tight_card, Pressure::Normal);
+                            if now_play.saturating_sub(meta.evicted_at) < base.saturating_mul(2) {
+                                meta.soon_returns = meta.soon_returns.saturating_add(1);
+                            }
                         }
                         let should_pin = meta.soon_returns >= 1 || meta.returns >= 2;
                         if should_pin && !meta.pinned {
@@ -2517,6 +2529,29 @@ impl Textures {
         self.test_alias_objects.lock().unwrap_or_else(|e| e.into_inner()).insert(object);
     }
 
+    /// Whether the last frame drew the world. When play stops, the returns just before it are taken back ([`COLD_LEAVING`]).
+    pub(super) fn set_in_play(&self, in_play: bool) {
+        if !self.in_play.swap(in_play, Relaxed) || in_play {
+            return;
+        }
+        let now = self.frame.load(Relaxed);
+        for meta in self.cold_meta.lock().unwrap_or_else(|e| e.into_inner()).values_mut() {
+            let Some((at, returns, soon_returns, pinned)) = meta.counted.take() else { continue };
+            if now.saturating_sub(at) > COLD_LEAVING {
+                continue;
+            }
+            if meta.pinned && !pinned {
+                self.counts.cold_pinned.fetch_sub(1, Relaxed);
+            }
+            (meta.returns, meta.soon_returns, meta.pinned) = (returns, soon_returns, pinned);
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn advance_frame_for_test(&self, delta: u64) {
+        self.frame.fetch_add(delta, Relaxed);
+    }
+
     #[cfg(test)]
     pub(super) fn advance_play_frame(&self, delta: u64) {
         self.play_frame.fetch_add(delta, Relaxed);
@@ -2706,6 +2741,7 @@ impl Textures {
     pub(crate) fn frame(&self) {
         let now = self.frame.fetch_add(1, Relaxed) + 1;
         let in_world = super::frames::in_world_now();
+        self.set_in_play(in_world);
         if in_world {
             self.play_frame.fetch_add(1, Relaxed);
         }
