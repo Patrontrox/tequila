@@ -1460,13 +1460,17 @@ impl Shared {
     }
 
     fn request(&self, made: &Arc<Made>, urgency: u8, next: bool) {
-        let before = {
+        let (before, urgency, again) = {
             // (Its state is being taken away now, perhaps: that is over, or not begun, with this.)
             let _whole = lock(&made.done);
             if made.again.load(Ordering::Acquire) > clock() {
                 return;
             }
-            made.asked.fetch_max(urgency, Ordering::AcqRel)
+            // No draw waits for one that was refused before, so it is asked for as what is made ahead is, and stands in that queue. (Asked for as
+            // urgent it was lost there: who takes from that queue may not claim what is urgent, [`Made::begin`], and it was never made.)
+            let again = made.is_put_off();
+            let urgency = if again { AHEAD } else { urgency };
+            (made.asked.fetch_max(urgency, Ordering::AcqRel), urgency, again)
         };
         if before < urgency {
             if before == NOT_ASKED {
@@ -1478,11 +1482,10 @@ impl Shared {
             if made.failed().is_none() {
                 // One made ahead so far stands in the other queue too: whoever comes to it second finds it begun.
                 let mut q = lock(&self.queues);
-                // (No draw waits for one that was refused before. It goes with what is made ahead, where some threads are always left for what a draw does
-                // wait for; but not behind the thousands that a start prepares. From Mandy, `de9e56509` by underlight3d, GPL-3.0-or-later.)
-                let again = made.is_put_off();
+                // (One that was refused before goes with what is made ahead, where some threads are always left for what a draw does wait for; but not
+                // behind the thousands that a start prepares. From Mandy, `de9e56509` by underlight3d, GPL-3.0-or-later.)
                 match urgency {
-                    NOW if !again => q.now.push_back(made.clone()),
+                    NOW => q.now.push_back(made.clone()),
                     _ if next || again => q.ahead.push_front(made.clone()),
                     _ => q.ahead.push_back(made.clone()),
                 }
@@ -1490,7 +1493,7 @@ impl Shared {
                     self.restore.backlog.fetch_max(q.ahead.len() as u64, Ordering::Relaxed);
                 }
                 // A full ahead pool will take the next job on completion. Always wake for an urgent request.
-                let wake = !self.options.schedule || urgency == NOW && !again || self.can_help(&q);
+                let wake = !self.options.schedule || urgency == NOW || self.can_help(&q);
                 drop(q);
                 if wake {
                     self.work.notify_one();
