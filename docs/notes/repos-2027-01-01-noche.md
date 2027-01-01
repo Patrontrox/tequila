@@ -6,7 +6,7 @@ Código leído, no solo títulos, salvo donde se dice.
 |---|---|---|
 | Mandy `7b16a0487` | luz de lámparas y sol más corta | dentro, con interruptor (`shorter_lights`) |
 | Mandy `5a1f8b06d` | sombra del sol a través de cosas transparentes | fuente dentro, sin activar: falta la firma de sus conexiones en nuestro pack. El registro la escribe en la próxima partida: `program 922e1d0ee1e19a85 binds ...` |
-| Mandy, los otros programas cortos | 73 en total | unos 30 tienen la misma fuente que los nuestros; el resto difiere (formas de otra procedencia o conexiones distintas). De los de cómputo que difieren, `e535cfd7baac93b8` y `fd46520032208bed` tienen menos instrucciones que los nuestros y `940c2635dc1312f4` más: pendiente de comparar. Los de píxel y malla que difieren, también. `4fb416369fc50b6e` y `b22a16a178976e1b` no los tenemos |
+| Mandy, los otros programas cortos | 73 en total | unos 30 tienen la misma fuente que los nuestros; el resto difiere (formas de otra procedencia o conexiones distintas). De los de cómputo que difieren, `e535cfd7baac93b8` y `fd46520032208bed` tienen menos instrucciones que los nuestros y `940c2635dc1312f4` más; las nuestras ya son versiones cortas escritas de otra manera y no hay dato de cuál tarda menos. Los de píxel y malla que difieren, también. `4fb416369fc50b6e` y `b22a16a178976e1b` no los tenemos |
 | Mandy `9c9ac15e3`, `a40f82ee1` | ratón tras un overlay, menú de mods que pierde la tarjeta | dentro |
 | Mandy `bf69d26ba` | hojas que se sueltan de las plantas con más de 65.535 grupos | pendiente: obliga a convertir un shader; va con la próxima conversión |
 | Darner `e4550527` | rayos contra una estructura equivocada | dentro |
