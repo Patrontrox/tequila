@@ -76,13 +76,39 @@ struct Measure {
 
 impl Measure {
     fn of(times: &[f32]) -> Option<Measure> {
+        Self::with_minimum(times, 100)
+    }
+
+    // A slow candidate can produce fewer than 100 frames in ten seconds.
+    // Use provisional statistics only to choose settings, never to certify them.
+    fn provisional(times: &[f32]) -> Option<Measure> {
+        Self::with_minimum(times, 10)
+    }
+
+    fn with_minimum(times: &[f32], minimum: usize) -> Option<Measure> {
         let mut sorted: Vec<f32> = times.iter().copied().filter(|t| t.is_finite() && *t > 0.0).collect();
-        if sorted.len() < 100 {
+        if sorted.len() < minimum {
             return None;
         }
         sorted.sort_unstable_by(f32::total_cmp);
         let n = sorted.len();
         Some(Measure { fps: 1000.0 * n as f32 / sorted.iter().sum::<f32>(), p99: sorted[(n * 99).div_ceil(100) - 1], worst: sorted[n - 1] })
+    }
+
+    /// A stable goal must hold at each location. Pooled FPS weights faster
+    /// locations more heavily, and its percentile can hide a slow location.
+    fn across_stops(stops: &[Option<Measure>]) -> Option<Measure> {
+        if stops.len() != STOPS.len() {
+            return None;
+        }
+        let mut worst = stops.first().copied().flatten()?;
+        for m in &stops[1..] {
+            let m = (*m)?;
+            worst.fps = worst.fps.min(m.fps);
+            worst.p99 = worst.p99.max(m.p99);
+            worst.worst = worst.worst.max(m.worst);
+        }
+        Some(worst)
     }
 
     /// Whether that is good enough for a goal. (Two hundredths are noise.)
@@ -119,6 +145,8 @@ pub(super) struct Bench {
     fixed: Vec<(&'static str, &'static str)>,
     times: Vec<((usize, usize), Vec<f32>)>,
     checks: Vec<f32>,
+    per_stop: Vec<Vec<Option<Measure>>>,
+    check_stops: Vec<Option<Measure>>,
     picks: Option<Vec<usize>>,
     file: PathBuf,
 }
@@ -142,8 +170,9 @@ impl Bench {
         }
         fixed.retain(|(key, _)| can(key));
         let others = tuned.iter().enumerate().flat_map(|(i, t)| (1..t.values.len()).map(move |v| (i, v)));
-        let times = std::iter::once((0, 0)).chain(others).map(|which| (which, Vec::new())).collect();
-        Bench { goal, tuned, fixed, times, checks: Vec::new(), picks: None, file }
+        let times: Vec<_> = std::iter::once((0, 0)).chain(others).map(|which| (which, Vec::new())).collect();
+        let per_stop = vec![Vec::new(); times.len()];
+        Bench { goal, tuned, fixed, times, checks: Vec::new(), per_stop, check_stops: Vec::new(), picks: None, file }
     }
 
     /// All first values but for one.
@@ -199,16 +228,29 @@ impl Bench {
 
     /// The frames of one measure.
     pub(super) fn takes(&mut self, name: &str, times: Vec<f32>) {
-        match name.parse::<usize>().ok().and_then(|i| self.times.get_mut(i)) {
-            Some((_, all)) => all.extend(times),
-            None => self.checks.extend(times),
+        let stable = matches!(self.goal, 0 | 6);
+        if let Some(i) = name.parse::<usize>().ok().filter(|&i| i < self.times.len()) {
+            if stable {
+                self.per_stop[i].push(Measure::provisional(&times));
+            }
+            self.times[i].1.extend(times);
+        } else {
+            if stable {
+                self.check_stops.push(Measure::of(&times));
+            }
+            self.checks.extend(times);
         }
     }
 
     fn measured(&self, which: (usize, usize)) -> Option<Measure> {
         // (The first value of anything is the first of all.)
         let which = if which.1 == 0 { (0, 0) } else { which };
-        self.times.iter().find(|(w, _)| *w == which).and_then(|(_, times)| Measure::of(times))
+        let (i, (_, times)) = self.times.iter().enumerate().find(|(_, (w, _))| *w == which)?;
+        if matches!(self.goal, 0 | 6) {
+            Measure::across_stops(&self.per_stop[i])
+        } else {
+            Measure::of(times)
+        }
     }
 
     /// How many times as good a value is as the first: in frames a second, or for the least delay in the slow frames' time.
@@ -220,7 +262,7 @@ impl Bench {
     /// What is expected of these together.
     fn expected(&self, picks: &[usize]) -> Option<Measure> {
         let first = self.measured((0, 0))?;
-        let all: f32 = picks.iter().enumerate().filter_map(|(i, &v)| self.gain((i, v))).product();
+        let all: f32 = picks.iter().enumerate().map(|(i, &v)| self.gain((i, v))).collect::<Option<Vec<_>>>()?.into_iter().product();
         Some(Measure { fps: first.fps * all, p99: first.p99 / all, worst: first.worst / all })
     }
 
@@ -291,7 +333,12 @@ impl Bench {
     /// The lines of `benchmark.txt`. The menu reads those of [`Measure`]s word by word (`f1/bench_run.rs`) and passes over others with a `#`.
     fn text(&self) -> Result<(String, Measure), String> {
         let picks = self.picks.as_deref().unwrap_or_default();
-        let checked = Measure::of(&self.checks).ok_or("the benchmark has too few frames of what it picked")?;
+        let checked = if matches!(self.goal, 0 | 6) {
+            Measure::across_stops(&self.check_stops)
+        } else {
+            Measure::of(&self.checks)
+        }
+        .ok_or("the benchmark has too few frames of what it picked")?;
         let reached = if checked.passes(self.goal) { "reached" } else { "not reached" };
         let says = |m: Measure| format!("{:.1} fps, 99 of 100 frames within {:.1} ms, the longest {:.1} ms", m.fps, m.p99, m.worst);
         let slow = |name: &str, times: &[f32]| {
@@ -301,6 +348,9 @@ impl Bench {
         };
         let mut text = format!("# {}: {reached}\n# picked: {}\n", GOALS[self.goal], says(checked));
         text += &slow("picked", &self.checks);
+        if matches!(self.goal, 0 | 6) {
+            text += "# Objetivo estable. Se usa la media de FPS de la zona más lenta y el peor p99 y fotograma de todas las zonas. Los mínimos se calculan en conjunto. Cada zona requiere 10 fotogramas válidos para estimar y 100 para confirmar.\n";
+        }
         for (which, times) in &self.times {
             let which = *which;
             let name = match which {
@@ -446,7 +496,9 @@ mod tests {
         let mut b = Bench::new(goal, PathBuf::new(), |_| true);
         for i in 0..b.times.len() {
             let t = ms(b.times[i].0);
-            b.takes(&i.to_string(), vec![t; 200]);
+            for _ in STOPS {
+                b.takes(&i.to_string(), vec![t; 200]);
+            }
         }
         b
     }
@@ -555,19 +607,77 @@ mod tests {
     }
 
     #[test]
+    fn stable_goals_do_not_hide_a_slow_location() {
+        let fast = vec![10.0; 1000];
+        let slow = vec![20.0; 500];
+        let mut b = Bench::new(6, PathBuf::new(), |_| true);
+        b.takes("0", fast.clone());
+        b.takes("0", fast);
+        assert!(b.measured((0, 0)).is_none(), "one location is missing");
+        b.takes("0", slow);
+        assert!(Measure::of(&b.times[0].1).unwrap().passes(6), "pooled FPS hides 50 FPS location");
+        let conservative = b.measured((0, 0)).unwrap();
+        assert_eq!(conservative.fps, 50.0);
+        assert!(!conservative.passes(6));
+        b.decide().unwrap();
+        b.takes("check", vec![10.0; 1000]);
+        b.takes("check", vec![10.0; 1000]);
+        b.takes("check", vec![20.0; 500]);
+        let text = b.text().unwrap().0;
+        assert!(text.starts_with("# Stable 60: not reached\n# picked: 50.0 fps"));
+        assert!(Measure::across_stops(&[Some(conservative), Some(conservative), None]).is_none());
+    }
+
+    #[test]
+    fn four_fps_can_guide_search_but_one_short_stop_blocks_validation() {
+        let mut b = Bench::new(6, PathBuf::new(), |_| true);
+        for _ in STOPS {
+            b.takes("0", vec![250.0; 40]);
+        }
+        assert_eq!(b.measured((0, 0)).unwrap().fps, 4.0);
+        b.decide().unwrap();
+        b.takes("check", vec![10.0; 2000]);
+        b.takes("check", vec![10.0; 2000]);
+        assert!(b.text().is_err());
+        b.takes("check", vec![10.0; 99]);
+        assert!(b.text().is_err());
+    }
+
+    #[test]
+    fn slow_stable_baseline_can_search_but_short_final_check_cannot_certify() {
+        let mut b = Bench::new(0, PathBuf::new(), |_| true);
+        for i in 0..b.times.len() {
+            let faster = b.times[i].0 == (0, 1);
+            for _ in STOPS {
+                b.takes(&i.to_string(), if faster { vec![25.0; 400] } else { vec![125.0; 80] });
+            }
+        }
+        assert_eq!(b.measured((0, 0)).unwrap().fps, 8.0);
+        b.decide().unwrap();
+        assert_eq!(b.picks.as_deref().unwrap(), &[1, 0, 0, 0]);
+        for _ in STOPS {
+            b.takes("check", vec![25.0; 80]);
+        }
+        assert!(b.text().is_err(), "short final checks cannot certify a stable goal");
+        assert!(Measure::provisional(&[125.0; 9]).is_none());
+    }
+
+    #[test]
     fn the_results_keep_their_lines_and_get_the_lows_beside_them() {
         let mut b = bench(0, |_| 25.0);
         b.decide().unwrap();
-        b.takes("check", vec![20.0; 200]);
+        for _ in STOPS {
+            b.takes("check", vec![20.0; 200]);
+        }
         let text = b.text().unwrap().0;
         let lines: Vec<_> = text.lines().collect();
         assert_eq!(lines[..3], [
             "# Stable 30: reached",
             "# picked: 50.0 fps, 99 of 100 frames within 20.0 ms, the longest 20.0 ms",
-            "# lows, picked: 1% 50.0 fps (20.0 ms), 0.1% 50.0 fps (20.0 ms), of 200 frames",
+            "# lows, picked: 1% 50.0 fps (20.0 ms), 0.1% 50.0 fps (20.0 ms), of 600 frames",
         ]);
         assert!(lines.contains(&"# the best picture: 40.0 fps, 99 of 100 frames within 25.0 ms, the longest 25.0 ms"));
-        assert!(lines.contains(&"# lows, draw_scale = 80%: 1% 40.0 fps (25.0 ms), 0.1% 40.0 fps (25.0 ms), of 200 frames"));
+        assert!(lines.contains(&"# lows, draw_scale = 80%: 1% 40.0 fps (25.0 ms), 0.1% 40.0 fps (25.0 ms), of 600 frames"));
         assert!(lines.iter().filter(|line| !line.starts_with('#')).all(|line| line.contains(" = ")));
     }
 

@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### New
+- **Native stable 30/60 FPS benchmark:** check every camera separately. A short sample can guide the search, but each final stop needs at least 100 valid frames.
+- **Native memory:** retry decommit in 1 MiB batches before falling back to 64 KiB pages around pinned allocations.
+- **Native unused-texture cache:** automatic trimming above 12 GiB adapts to free VRAM excluding cached textures (dd-drs, recompdev/tequila#513). Set `LARP_PC_KEPT_BY_ROOM=0` for the previous limit. Heap holes can still cause excess eviction in simulation. Game and GPU validation pending.
 - **Cars and people are in reflections from much farther away (Classic and Native, off by default):** they came in all at once at about 100 m for a car, or 150 m with Far RT Reflections, which one saw on wet roads. With "Cars and people in far reflections" on the Tests page (Native, at once; in Classic `LARP_RT_FARTHER_OBJECTS=1`) it is about 300 m. It costs some FPS. By **freshdyn0**.
 - **Three switches for the processor (Native, Tests page, off):** "Lighting work goes first", "Workers make room" and "Drawing threads on cores of their own". After recompdev/tequila 577 by PPDzero-QA. Not measured in the game yet.
 - **Objects no longer stay missing after a moment without memory (Native):** where the graphics driver refused a shader for a moment, it was meant to be asked for again a quarter of a second later, but that request was lost and the object stayed away for the rest of the game. In our test builds since 31 December.
