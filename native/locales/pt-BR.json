@@ -2195,6 +2195,8 @@
         "setting.screen_overlay.label": "Screen overlay",
         "setting.screenshot_folder.about": "Where pictures of the screen go: beside your saves, in Pictures, or in Videos/Captures.",
         "setting.screenshot_folder.label": "Screenshot folder",
+        "setting.see_through_ahead.about": "Os shaders de vidros e outros objetos transparentes que o jogo só pede ao mostrá-los pela primeira vez são preparados antes de jogar. Menos travadas na primeira vez. O primeiro início demora um pouco mais.",
+        "setting.see_through_ahead.label": "Objetos transparentes prontos antes de jogar",
         "setting.shadow_alpha_shadow_quality.about": "Qualidade das sombras de superfícies translúcidas.",
         "setting.shadow_alpha_shadow_quality.label": "Qualidade sombras translúcidas",
         "setting.shadow_alpha_tinted_shadows.about": "Sombras coloridas de superfícies translúcidas.",

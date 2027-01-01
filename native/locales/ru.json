@@ -2204,6 +2204,8 @@
         "setting.screen_overlay.label": "Screen overlay",
         "setting.screenshot_folder.about": "Where pictures of the screen go: beside your saves, in Pictures, or in Videos/Captures.",
         "setting.screenshot_folder.label": "Screenshot folder",
+        "setting.see_through_ahead.about": "Шейдеры стёкол и других прозрачных объектов, которые игра запрашивает только при первом показе, создаются до игры. Меньше рывков в первый раз. Первый запуск длится немного дольше.",
+        "setting.see_through_ahead.label": "Прозрачные объекты готовы до игры",
         "setting.shadow_alpha_shadow_quality.about": "Качество теней от полупрозрачных поверхностей.",
         "setting.shadow_alpha_shadow_quality.label": "Тени полупрозрачных",
         "setting.shadow_alpha_tinted_shadows.about": "Цветные тени от полупрозрачных поверхностей.",

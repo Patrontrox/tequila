@@ -2201,6 +2201,8 @@
         "setting.screen_overlay.label": "Screen overlay",
         "setting.screenshot_folder.about": "Where pictures of the screen go: beside your saves, in Pictures, or in Videos/Captures.",
         "setting.screenshot_folder.label": "Screenshot folder",
+        "setting.see_through_ahead.about": "Shader của kính và các vật thể trong suốt khác mà trò chơi chỉ yêu cầu khi hiển thị lần đầu được tạo trước khi chơi. Ít giật hơn ở lần đầu. Lần khởi động đầu tiên lâu hơn một chút.",
+        "setting.see_through_ahead.label": "Vật thể trong suốt sẵn sàng trước khi chơi",
         "setting.shadow_alpha_shadow_quality.about": "Chất lượng bóng đổ của bề mặt trong suốt.",
         "setting.shadow_alpha_shadow_quality.label": "Chất lượng bóng vật trong suốt",
         "setting.shadow_alpha_tinted_shadows.about": "Bóng đổ có màu của bề mặt trong suốt.",

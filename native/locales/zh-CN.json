@@ -2199,6 +2199,8 @@
         "setting.screen_overlay.label": "全屏纹理叠加",
         "setting.screenshot_folder.about": "tequila 存档目录旁，pictures 系统图片文件夹。 captures 系统“视频”下的 Captures 文件夹。",
         "setting.screenshot_folder.label": "截图保存位置",
+        "setting.see_through_ahead.about": "玻璃等透明物体的着色器，游戏只在首次显示时才请求，现在会在游戏开始前生成。首次出现时卡顿更少。第一次启动会稍慢。",
+        "setting.see_through_ahead.label": "透明物体在游戏前准备好",
         "setting.shadow_alpha_shadow_quality.about": "low 低，medium 中，high 高，ultra 极高。 半透明表面的阴影质量。",
         "setting.shadow_alpha_shadow_quality.label": "半透明阴影质量",
         "setting.shadow_alpha_tinted_shadows.about": "off 关闭，on 开启。 半透明表面的染色阴影。",

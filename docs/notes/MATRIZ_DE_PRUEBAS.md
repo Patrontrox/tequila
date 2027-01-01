@@ -21,6 +21,7 @@ Clases de prueba, de menos a más: **código** (solo leído), **sintética** (pr
 | `cores_apart` | no | sintética | percentil 99 en la misma ruta, no y sí (al reiniciar) |
 | `gates_apart` | sí | sintética | sombra de una verja abierta junto a otras cerradas, con RT, no y sí (cambia al momento) |
 | `fast_reads` | sí | sintética | fps medios y percentil 99 en la misma ruta, no y sí (cambia al momento) |
+| `see_through_ahead` | sí | sintética | tirones al ver por primera vez cristales y objetos transparentes (reinicio; con no y sí, mirar en el registro "pipelines no list has") |
 | `side_by_side` | auto: sí en NVIDIA | sintética | ms de gráfica de noche con farolas, sí y no |
 | `reflex_within` | sí | sintética | latencia con Reflex |
 | `glass_guard` | sí | código | nada: evita un cierre conocido |

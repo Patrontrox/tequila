@@ -2201,6 +2201,8 @@
         "setting.screen_overlay.label": "Screen overlay",
         "setting.screenshot_folder.about": "Where pictures of the screen go: beside your saves, in Pictures, or in Videos/Captures.",
         "setting.screenshot_folder.label": "Screenshot folder",
+        "setting.see_through_ahead.about": "Shadery szyb i innych przezroczystych obiektów, o które gra prosi dopiero przy ich pierwszym pokazaniu, powstają przed grą. Mniej przycięć za pierwszym razem. Pierwsze uruchomienie trwa trochę dłużej.",
+        "setting.see_through_ahead.label": "Przezroczyste obiekty gotowe przed grą",
         "setting.shadow_alpha_shadow_quality.about": "Jakość cieni powierzchni półprzezroczystych.",
         "setting.shadow_alpha_shadow_quality.label": "Cienie półprzezroczyste",
         "setting.shadow_alpha_tinted_shadows.about": "Barwione cienie powierzchni półprzezroczystych.",

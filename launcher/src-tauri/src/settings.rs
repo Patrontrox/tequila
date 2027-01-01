@@ -466,7 +466,7 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 
 /// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
 /// runs, so those that can change in play do.
-fn native_tests() -> [FileSetting; 35] {
+fn native_tests() -> [FileSetting; 36] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -569,6 +569,13 @@ fn native_tests() -> [FileSetting; 35] {
             "fast_reads",
             "Faster reads from graphics memory",
             "The processor reads what lies in the graphics card's memory in larger pieces. Less waiting while a frame is prepared. The picture stays the same. Changes at once, also while you play.",
+            SWITCH,
+            "on",
+        ),
+        native(
+            "see_through_ahead",
+            "See-through objects ready before play",
+            "Shaders of glass and other see-through objects that the game only asks for when it first shows one are made before play. Fewer stutters the first time. The first start takes a little longer. Applies at the next launch.",
             SWITCH,
             "on",
         ),
@@ -747,6 +754,7 @@ const TESTS_WERE: &[(&str, &str, &[(&str, &str)])] = &[
     ("LARP_PC_JOB_YIELD", "workers_yield", OFF_ON),
     ("LARP_RT_POSES", "gates_apart", OFF_ON),
     ("LARP_PC_STREAM_READ", "fast_reads", OFF_ON),
+    ("LARP_PC_RENDER_TWO_COLOURS", "see_through_ahead", OFF_ON),
     ("LARP_PC_ROWS_AT_ONCE", "side_by_side", OFF_ON),
 ];
 const OFF_ON: &[(&str, &str)] = &[("0", "off"), ("off", "off"), ("1", "on"), ("on", "on")];

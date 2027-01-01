@@ -2205,6 +2205,8 @@
         "setting.screen_overlay.label": "Screen overlay",
         "setting.screenshot_folder.about": "Where pictures of the screen go: beside your saves, in Pictures, or in Videos/Captures.",
         "setting.screenshot_folder.label": "Screenshot folder",
+        "setting.see_through_ahead.about": "Shader von Glas und anderen durchsichtigen Objekten, die das Spiel erst beim ersten Zeigen anfordert, werden vor dem Spiel erstellt. Weniger Ruckler beim ersten Mal. Der erste Start dauert etwas länger.",
+        "setting.see_through_ahead.label": "Durchsichtige Objekte vor dem Spiel bereit",
         "setting.shadow_alpha_shadow_quality.about": "Schattenqualität durchsichtiger Oberflächen.",
         "setting.shadow_alpha_shadow_quality.label": "Alpha-Schattenqualität",
         "setting.shadow_alpha_tinted_shadows.about": "Gefärbte Schatten durchsichtiger Oberflächen.",

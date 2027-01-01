@@ -1111,6 +1111,7 @@
 {"name": "LARP_PC_RENDER_TRY_MOST", "in": "native", "about": "The file of another trial to take what is kept from."},
 {"name": "LARP_PC_RENDER_TRY_PART", "in": "native", "about": "The file of another trial to take what is kept from."},
 {"name": "LARP_PC_RENDER_TRY_WAITS", "in": "native", "about": "The driver's own threads are waited for this long."},
+{"name": "LARP_PC_RENDER_TWO_COLOURS", "in": "native", "about": "0: pipelines of see-through things the engine creates only in play are left to play (the switch \"See-through objects ready before play\")."},
 {"name": "LARP_PC_RENDER_VERTEX", "in": "native", "about": "The variable: 0 turns this off, 1 on, the name of a .txt file leaves out the mesh programs it lists (hashes in hex, one a line)."},
 {"name": "LARP_PC_RENDER_WAIT", "in": "native", "about": "A draw waits for its pipeline."},
 {"name": "LARP_PC_RENDER_WATCH", "in": "native", "about": "The textures somebody watches, by number: LARP_PC_RENDER_WATCH=<width>x<height>x<format of the card's> has every call logged that writes such a one, in every frame."},

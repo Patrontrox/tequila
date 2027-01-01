@@ -203,6 +203,7 @@ export const nativeOnlyFields: string[] = [
   'cores_apart',
   'gates_apart',
   'fast_reads',
+  'see_through_ahead',
   'side_by_side',
   'traced_light',
   'traced_view',

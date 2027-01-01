@@ -2204,6 +2204,8 @@
         "setting.screen_overlay.label": "Screen overlay",
         "setting.screenshot_folder.about": "Where pictures of the screen go: beside your saves, in Pictures, or in Videos/Captures.",
         "setting.screenshot_folder.label": "Screenshot folder",
+        "setting.see_through_ahead.about": "玻璃等透明物體的著色器，遊戲只在首次顯示時才要求，現在會在遊戲開始前產生。首次出現時卡頓更少。第一次啟動會稍慢。",
+        "setting.see_through_ahead.label": "透明物體在遊戲前準備好",
         "setting.shadow_alpha_shadow_quality.about": "半透明表面的陰影品質。",
         "setting.shadow_alpha_shadow_quality.label": "半透明陰影品質",
         "setting.shadow_alpha_tinted_shadows.about": "半透明表面的染色陰影。",

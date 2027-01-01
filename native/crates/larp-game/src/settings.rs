@@ -286,6 +286,8 @@ pub enum Ours {
     GatesApart,
     /// Reads of write-combined memory with streaming loads (`render/space.rs`).
     FastReads,
+    /// Pipelines of see-through things are made before play (`render/ahead.rs`, `with_two_colours`).
+    SeeThroughAhead,
     /// Dispatches nothing waits between run side by side (`render/parts.rs`).
     SideBySide,
     /// Functions of the engine in a version of ours (`engine::hot_functions`).
@@ -477,7 +479,7 @@ impl Ours {
         match self {
             Self::DolbyVision | Self::SteadyLight | Self::SofterShadows => "off",
             Ours::SteadyLeaves | Ours::LeafShadows | Ours::EngineFunctions | Ours::LessRam | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog | Ours::FartherReflections | Ours::LightsFirst | Ours::WorkersYield | Ours::CoresApart => "off",
-            Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::FineReflections | Ours::WorkersLook | Ours::GatesApart | Ours::FastReads | Ours::TracedGlow | Ours::TracedWater | Ours::TracedGlass => "on",
+            Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::FineReflections | Ours::WorkersLook | Ours::GatesApart | Ours::FastReads | Ours::SeeThroughAhead | Ours::TracedGlow | Ours::TracedWater | Ours::TracedGlass => "on",
             Ours::TickPacing => "try",
             Ours::LightingParts | Ours::SideBySide => "auto",
             Ours::TracedBounces => "1",
@@ -2876,6 +2878,15 @@ pub const SETTINGS: &[Setting] = &[
         Ours::FastReads,
         SWITCH,
         When::Now,
+        None,
+    ),
+    ours(
+        "see_through_ahead",
+        "See-through objects ready before play",
+        "Shaders of glass and other see-through objects that the game only asks for when it first shows one are made before play. Fewer stutters the first time. The first start takes a little longer.",
+        Ours::SeeThroughAhead,
+        SWITCH,
+        When::Start("they are made before play"),
         None,
     ),
     ours(

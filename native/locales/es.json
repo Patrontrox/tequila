@@ -2203,6 +2203,8 @@
     "setting.screen_overlay.label": "Capa sobre la pantalla",
     "setting.screenshot_folder.about": "Dónde se guardan las capturas: junto a tus partidas, en Imágenes o en Vídeos/Captures.",
     "setting.screenshot_folder.label": "Carpeta de capturas",
+    "setting.see_through_ahead.about": "Los shaders de cristales y otros objetos transparentes que el juego solo pide al mostrarlos por primera vez se preparan antes de jugar. Menos tirones la primera vez que aparecen. El primer inicio tarda un poco más.",
+    "setting.see_through_ahead.label": "Objetos transparentes listos antes de jugar",
     "setting.shadow_alpha_shadow_quality.about": "Calidad de las sombras de superficies transparentes.",
     "setting.shadow_alpha_shadow_quality.label": "Sombras de transparencias",
     "setting.shadow_alpha_tinted_shadows.about": "Sombras teñidas de superficies transparentes.",

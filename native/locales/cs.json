@@ -2201,6 +2201,8 @@
         "setting.screen_overlay.label": "Screen overlay",
         "setting.screenshot_folder.about": "Where pictures of the screen go: beside your saves, in Pictures, or in Videos/Captures.",
         "setting.screenshot_folder.label": "Screenshot folder",
+        "setting.see_through_ahead.about": "Shadery skel a dalších průhledných objektů, o které si hra řekne až při jejich prvním zobrazení, se připraví před hrou. Méně záseků napoprvé. První spuštění trvá o něco déle.",
+        "setting.see_through_ahead.label": "Průhledné objekty připravené před hrou",
         "setting.shadow_alpha_shadow_quality.about": "Kvalita stínů průhledných povrchů.",
         "setting.shadow_alpha_shadow_quality.label": "Kvalita stínů průhledných povrchů",
         "setting.shadow_alpha_tinted_shadows.about": "Zabarvení stínů průhledných povrchů.",

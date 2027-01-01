@@ -35,7 +35,7 @@ use windows::Win32::System::Threading::{
     BELOW_NORMAL_PRIORITY_CLASS, GetCurrentThread, NORMAL_PRIORITY_CLASS, OpenProcess, PROCESS_SYNCHRONIZE, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, WaitForSingleObject,
 };
 
-use super::ahead::{OFTEN, Wanted, often};
+use super::ahead::{OFTEN, TWO_COLOURS, Wanted, has_two_colours, leaves_two_colours, often, with_two_colours};
 #[cfg(test)]
 use super::ahead::in_order;
 use super::broken::{self, InHand};
@@ -814,7 +814,8 @@ fn goes_by(head: &[u8], seconds: &str, list_bias: bool, pack: &[u8]) -> Vec<u8> 
     // (Pipelines with other samplers or packed mesh outputs have other names. Without the choice nothing is added: that preparation is whole already.)
     let aniso: &[u8] = if super::samplers::programs_finer() { b"static aniso 16" } else { b"" };
     let bias: &[u8] = if list_bias { b"list bias 1" } else { b"" };
-    [head, OFTEN, created::MET, &ours, &renewed, seconds.as_bytes(), theirs::named().as_bytes(), super::corners::named().as_bytes(), aniso, bias, pack].concat()
+    let see_through: &[u8] = if leaves_two_colours() { b"" } else { b"two colours 1" };
+    [head, OFTEN, created::MET, &ours, &renewed, seconds.as_bytes(), theirs::named().as_bytes(), super::corners::named().as_bytes(), see_through, aniso, bias, pack].concat()
 }
 
 /// What was met on other drives ([`created::met`]) and this pack has the programs of.
@@ -1295,6 +1296,13 @@ fn all(
     } else {
         // (In the lists of some PCs they are, too: each is compiled once.)
         listed.extend(met(pack).cloned());
+        if leaves_two_colours() {
+            tracing::info!("PC renderer: what the engine blends by a second colour only in play is left to play ({TWO_COLOURS}=0)");
+        } else {
+            let late = with_two_colours(&listed, &|pixel| pack.find(pixel, Stage::Pixel).is_some_and(|p| has_two_colours(&p.code)));
+            tracing::info!("PC renderer: {} pipelines no list has are looked at too: the engine blends by a second colour only in play ({TWO_COLOURS}=0: none)", late.len());
+            listed.extend(late);
+        }
     }
     // (Behind this PC's own. What fades elsewhere has its form for that compiled here, too.)
     let others = often(OFTEN, &listed, &drawn);

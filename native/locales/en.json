@@ -2202,6 +2202,8 @@
         "setting.screen_overlay.label": "Screen overlay",
         "setting.screenshot_folder.about": "Where pictures of the screen go: beside your saves, in Pictures, or in Videos/Captures.",
         "setting.screenshot_folder.label": "Screenshot folder",
+        "setting.see_through_ahead.about": "Shaders of glass and other see-through objects that the game only asks for when it first shows one are made before play. Fewer stutters the first time. The first start takes a little longer.",
+        "setting.see_through_ahead.label": "See-through objects ready before play",
         "setting.shadow_alpha_shadow_quality.about": "Quality of shadows of see-through surfaces.",
         "setting.shadow_alpha_shadow_quality.label": "See-through shadow quality",
         "setting.shadow_alpha_tinted_shadows.about": "Tinted shadows of see-through surfaces.",

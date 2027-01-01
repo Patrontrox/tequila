@@ -2202,6 +2202,8 @@
         "setting.screen_overlay.label": "Screen overlay",
         "setting.screenshot_folder.about": "Where pictures of the screen go: beside your saves, in Pictures, or in Videos/Captures.",
         "setting.screenshot_folder.label": "Screenshot folder",
+        "setting.see_through_ahead.about": "Oyunun yalnızca ilk gösterdiğinde istediği cam ve diğer saydam nesnelerin gölgelendiricileri oyundan önce hazırlanır. İlk seferde daha az takılma olur. İlk başlatma biraz daha uzun sürer.",
+        "setting.see_through_ahead.label": "Saydam nesneler oyundan önce hazır",
         "setting.shadow_alpha_shadow_quality.about": "Yarı saydam yüzeylerin gölge kalitesi.",
         "setting.shadow_alpha_shadow_quality.label": "Saydam gölge kalitesi",
         "setting.shadow_alpha_tinted_shadows.about": "Yarı saydam yüzeylerin renkli gölgeleri.",

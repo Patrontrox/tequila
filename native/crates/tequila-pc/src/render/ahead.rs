@@ -17,12 +17,15 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use windows::Win32::Graphics::Direct3D12::*;
+
 use super::compiled::{NAMELESS, Name, name};
 use super::created;
-use super::desc::Pipeline;
+use super::desc::{Graphics, Pipeline};
 use super::fast::{Map, Sum};
 use super::pipelines::{key_into, with_key};
 use super::slow::{self, On};
+use super::values;
 
 const FILE: &str = "drawn.bin";
 /// In front of the file. Behind it each pipeline: the length of the engine's description (u32), whether it was drawn with the quad mask
@@ -676,6 +679,51 @@ fn order<T: AsRef<[i32]> + Eq + std::hash::Hash, I: Iterator<Item = u64>>(
     let fades = whole.filter(|p| kind(p).is_some_and(|k| of_the_world(&k) || fading.contains(&k)) && known.insert(scan.name(p, true)));
     let masked: Vec<_> = fades.map(|p| (4, (p.clone(), true))).collect();
     drawn.into_iter().map(|of| (0, of)).chain(rest.into_iter().map(|(when, p)| (when, (p, false)))).chain(masked).collect()
+}
+
+/// `0`: pipelines of see-through things the engine creates only in play are left to play (the switch "See-through objects ready before play").
+pub(super) const TWO_COLOURS: &str = "LARP_PC_RENDER_TWO_COLOURS";
+/// (After Suspect 3.3.1 by DKSus17, GPL-3.0-or-later.) The one target of the pipelines [`with_two_colours`] is about; their depth is of the format [`WORLD_DEPTH`].
+const LIT: i32 = 10;
+
+/// Whether [`TWO_COLOURS`] leaves them to play: the switch `see_through_ahead` says it first.
+pub(super) fn leaves_two_colours() -> bool {
+    !crate::settings::trials::on(larp_game::settings::Ours::SeeThroughAhead, || super::dlss_inputs::says(TWO_COLOURS))
+}
+
+/// Whether the pixel program in container `code` hands on a second colour.
+pub(super) fn has_two_colours(code: &[u8]) -> bool {
+    values::handed_on(code).is_ok_and(|all| all.iter().any(|v| v.to_string().starts_with("sv_target1 ")))
+}
+
+/// A blend state of the engine's: its first target has this, the others nothing.
+fn blended(independent: bool, from: D3D12_BLEND, by: D3D12_BLEND, from_alpha: D3D12_BLEND, by_alpha: D3D12_BLEND, others: D3D12_COLOR_WRITE_ENABLE) -> D3D12_BLEND_DESC {
+    let none = D3D12_RENDER_TARGET_BLEND_DESC { RenderTargetWriteMask: others.0 as u8, ..created::plain().blend.RenderTarget[0] };
+    let mut of = D3D12_BLEND_DESC { IndependentBlendEnable: independent.into(), RenderTarget: [none; 8], ..Default::default() };
+    of.RenderTarget[0] = D3D12_RENDER_TARGET_BLEND_DESC {
+        BlendEnable: true.into(),
+        SrcBlend: from,
+        DestBlend: by,
+        SrcBlendAlpha: from_alpha,
+        DestBlendAlpha: by_alpha,
+        RenderTargetWriteMask: D3D12_COLOR_WRITE_ENABLE_ALL.0 as u8,
+        ..none
+    };
+    of
+}
+
+/// What the engine creates of the pipelines of `listed` only once it plays, and no list has before: while it starts it creates some mesh pipelines with
+/// the ordinary blending although their pixel program hands on a second colour (`two` says so), and the ones that blend by that colour when the first
+/// such thing is seen. A draw waited up to 3.9 s for one. (12-31: nine lists of one PC had 12 such late ones, all among these 339.) The rest of the state
+/// is the same.
+pub(super) fn with_two_colours(listed: &[Pipeline], two: &dyn Fn(u64) -> bool) -> Vec<Pipeline> {
+    let plain = blended(false, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_INV_SRC_ALPHA, D3D12_COLOR_WRITE_ENABLE_ALL);
+    let late = blended(true, D3D12_BLEND_ONE, D3D12_BLEND_SRC1_COLOR, D3D12_BLEND_ONE, D3D12_BLEND_SRC1_ALPHA, D3D12_COLOR_WRITE_ENABLE(0));
+    let with = |p: &Pipeline, blend: D3D12_BLEND_DESC| p.mesh.is_some() && p.graphics.as_ref().is_some_and(|g| g.blend == blend);
+    let mut known: HashSet<Name> = listed.iter().filter(|p| with(p, late)).map(|p| name_of(p, false)).collect();
+    let lit = |p: &&Pipeline| with(p, plain) && kind(p).is_some_and(|(_, _, targets, depth)| targets == [LIT] && depth == WORLD_DEPTH);
+    let as_late = |p: &Pipeline| Pipeline { graphics: p.graphics.clone().map(|g| Graphics { blend: late, ..g }), ..p.clone() };
+    listed.iter().filter(lit).map(as_late).filter(|p| known.insert(name_of(p, false)) && p.pixel.is_some_and(two)).collect()
 }
 
 #[cfg(test)]
@@ -1608,5 +1656,53 @@ mod tests {
         let (priority, others) = frequent_split(&names, [&general, &stall], &[], false, true);
         assert!(priority.is_empty());
         assert_eq!(hashes(&others), [(0x1234, 0, false)]);
+    }
+
+    /// A pipeline the engine creates in play is made before play, under the very name it has then.
+    #[test]
+    fn what_blends_by_a_second_colour_is_known_before_the_engine_creates_it() {
+        // (As the engine described both in a run: D3D12's numbers.)
+        let target = |on: bool, [from, by, from_alpha, by_alpha]: [i32; 4], mask| D3D12_RENDER_TARGET_BLEND_DESC {
+            BlendEnable: on.into(),
+            LogicOpEnable: false.into(),
+            SrcBlend: D3D12_BLEND(from),
+            DestBlend: D3D12_BLEND(by),
+            BlendOp: D3D12_BLEND_OP(1),
+            SrcBlendAlpha: D3D12_BLEND(from_alpha),
+            DestBlendAlpha: D3D12_BLEND(by_alpha),
+            BlendOpAlpha: D3D12_BLEND_OP(1),
+            LogicOp: D3D12_LOGIC_OP(4),
+            RenderTargetWriteMask: mask,
+        };
+        let with = |mesh, pixel, independent: bool, first, others, format| {
+            let mut p = of(&pair(mesh, pixel));
+            p.mesh = p.vertex.take();
+            let g = p.graphics.as_mut().unwrap();
+            g.blend = D3D12_BLEND_DESC { AlphaToCoverageEnable: false.into(), IndependentBlendEnable: independent.into(), RenderTarget: [others; 8] };
+            g.blend.RenderTarget[0] = first;
+            g.targets.NumRenderTargets = 1;
+            g.targets.RTFormats[0].0 = format;
+            g.depth_format.0 = 20;
+            p
+        };
+        let start = |mesh, pixel, format| with(mesh, pixel, false, target(true, [5, 6, 5, 6], 15), target(false, [2, 1, 2, 1], 15), format);
+        let play = |mesh, pixel| with(mesh, pixel, true, target(true, [2, 16, 2, 18], 15), target(false, [2, 1, 2, 1], 0), 10);
+        // One twice, one whose late form a list has, one of a program with a single colour, one for another target, and one of a vertex program.
+        let mut vertex = start(5, 21, 10);
+        vertex.vertex = vertex.mesh.take();
+        let listed = vec![start(1, 21, 10), start(1, 21, 10), start(2, 21, 10), play(2, 21), start(3, 22, 10), start(4, 21, 26), vertex];
+        let late = with_two_colours(&listed, &|pixel| pixel == 21);
+        assert_eq!(late.iter().map(|p| name_of(p, false)).collect::<Vec<_>>(), [name_of(&play(1, 21), false)]);
+        let made = |all| in_order(all, Vec::new()).iter().any(|(_, (p, quad))| name_of(p, *quad) == name_of(&play(1, 21), false));
+        assert!(!made(listed.clone()) && made([listed, late].concat()));
+    }
+
+    #[test]
+    fn a_program_says_that_it_hands_on_two_colours() {
+        use crate::render::pipelines::tests::compiled as program;
+        let one = "float4 main() : SV_Target { return 1; }";
+        let two = "void main(out float4 a : SV_Target0, out float4 b : SV_Target1) { a = 1; b = 0; }";
+        let (Some(one), Some(two)) = (program("ps_6_0", one), program("ps_6_0", two)) else { return };
+        assert_eq!([&one[..], &two[..], b"no program"].map(has_two_colours), [false, true, false]);
     }
 }

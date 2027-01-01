@@ -29,6 +29,7 @@ fn a_preparation_goes_by_our_own_programs_and_lists() {
     assert!(has(&super::super::pack::ours().to_le_bytes()), "a version with other programs of its own prepares again");
     assert!(has(&super::super::renewed::named().to_le_bytes()), "and one with newer programs, or another choice of them");
     assert_eq!(has(b"static aniso 16"), super::super::samplers::programs_finer(), "other samplers in programs are other pipelines");
+    assert_eq!(has(b"two colours 1"), !super::super::ahead::leaves_two_colours(), "see-through things made before play are more pipelines");
     let listed = goes_by(b"a card", "0123:7", true, b"");
     assert!(listed.starts_with(&of) && listed.len() > of.len(), "shadows kept without their depth bias have other names");
     let packed = goes_by(b"a card", "0123:7", false, b"mesh pack 1");
