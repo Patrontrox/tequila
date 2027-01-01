@@ -84,6 +84,10 @@ jobs:
       - name: Looking at where a thread is
         if: matrix.part == 'paths'
         run: cargo test --locked -p larp-loader --lib --target x86_64-pc-windows-msvc -- --test-threads=1 stacks crash
+      - name: Looking at where a thread is, classic
+        if: matrix.part == 'paths'
+        working-directory: .
+        run: cargo test --locked -p larp-loader --lib --target x86_64-pc-windows-msvc -- --test-threads=1 stacks crash
       - name: A frame of the full path tracer
         if: matrix.part == 'paths'
         run: |
