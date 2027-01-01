@@ -23,7 +23,7 @@ const WATER_HIT: u32 = 1 << 20;
 
 pub(super) fn water() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    crate::settings::trials::on(larp_game::settings::Ours::RrWater, || *ON.get_or_init(|| dlss_inputs::asks("LARP_RR_WATER")))
+    crate::settings::trials::on(larp_game::settings::Ours::RrWater, || *ON.get_or_init(|| dlss_inputs::says("LARP_RR_WATER")))
 }
 
 fn rays() -> bool {

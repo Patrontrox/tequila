@@ -16,8 +16,8 @@ export const settingsLayout = {
   upscaling: [
     {
       title: 'Upscaler',
-      keys: ['upscaler', 'upscaler_mode', 'fsr_version', 'dlss_preset', 'upscaler_sharpening', 'upscaler_sharpener'],
-      owns: ['dlssPreset'],
+      keys: ['upscaler', 'upscaler_mode', 'fsr_version', 'dlss_preset', 'upscaler_sharpening', 'upscaler_sharpener', 'fine_hair'],
+      owns: ['dlssPreset', 'fineHair'],
       more: ['dlssInt8', 'fsr4_int8'],
     },
     {
@@ -29,7 +29,7 @@ export const settingsLayout = {
   framegen: [
     {
       title: 'Frame generation',
-      keys: ['fgMaker', 'frame_generation', 'cutscene_gate'],
+      keys: ['fgMaker', 'frame_generation', 'cutscene_gate', 'tick_pacing'],
       owns: ['frame_generator', 'useMfgUnlocker', 'optiscalerXefg', 'optiscalerXefgMultiplier', 'xemfgStandalone'],
       more: ['dlssInt8FgEngine', 'fgFillGaps', 'fgCamera', 'fsrFgMotion', 'mfgUnlocker'],
     },
@@ -39,9 +39,9 @@ export const settingsLayout = {
     {
       title: 'Ray Tracing & Path Tracing',
       // (Of `vipt` and `path_tracing` one is on at most: each row puts the other off.)
-      keys: ['ray_tracing', 'vipt', 'vipt_profile', 'vipt_split', 'path_tracing', 'full_reflections', 'rtFarObjects', 'distant_rt_shadows', 'softer_shadow_noise', 'steadyLight', 'standalone_rtao'],
+      keys: ['ray_tracing', 'vipt', 'vipt_profile', 'vipt_split', 'path_tracing', 'full_reflections', 'rtFarObjects', 'distant_rt_shadows', 'leaf_shadows', 'softer_shadow_noise', 'steadyLight', 'steady_leaves', 'standalone_rtao'],
     },
-    { title: 'Ray Reconstruction', keys: ['ray_reconstruction', 'rr_preset', 'beer_rr', 'rrWater', 'water_steady', 'water_brightness', 'water_sharpness'], owns: ['rrPreset'] },
+    { title: 'Ray Reconstruction', keys: ['ray_reconstruction', 'rr_preset', 'beer_rr', 'rrWater', 'rr_water', 'water_steady', 'water_brightness', 'water_sharpness'], owns: ['rrPreset'] },
     {
       title: 'Fallback Lighting (RT Off)',
       keys: ['light_estimate', 'neutral_probe', 'reflection_estimate', 'mirror_light', 'fog_cap', 'water_light', 'shadow_lift'],
@@ -88,35 +88,39 @@ export const settingsLayout = {
       ],
     },
   ],
-  // F10 has the same rows on a page of its own. The launcher's three that are owned came before them and say the same.
+  // Only what is still being tried. What Tequila's stable version has as well lives where a player looks for it; F10 has the same pages.
+  // `more`: what comes switched on, or is for a measurement, and needs nobody's hand.
   tests: [
     {
       title: 'Picture',
-      keys: [
-        'steady_leaves', 'leaf_shadows', 'fine_hair', 'facade_programs', 'shorter_lights', 'shared_rays', 'fine_reflections', 'farther_reflections', 'traced_light', 'traced_view', 'traced_glow',
-        'traced_bounces', 'traced_lamps', 'full_paths', 'lively_reflections', 'traced_mirrors', 'traced_water', 'traced_glass', 'mirror_screen',
-        'vertex_shapes', 'gates_apart', 'rr_water', 'glass_guard',
-      ],
-      owns: ['fineHair'],
+      keys: ['shorter_lights', 'shared_rays', 'farther_reflections', 'lively_reflections'],
+      more: ['fine_reflections', 'mirror_screen', 'gates_apart', 'vertex_shapes'],
     },
     {
       title: 'Smoothness & Speed',
-      keys: ['tick_pacing', 'reflex_within', 'texture_pacing', 'memory_guard', 'engine_functions', 'lighting_parts', 'workers_look', 'lights_first', 'workers_yield', 'cores_apart', 'fast_reads', 'see_through_ahead', 'card_load', 'side_by_side', 'less_ram', 'detailed_log'],
-      owns: ['memoryGovernor', 'smoothTurns'],
+      keys: ['lights_first', 'workers_yield', 'cores_apart', 'engine_functions', 'less_ram'],
+      more: ['workers_look', 'fast_reads', 'see_through_ahead', 'side_by_side', 'reflex_within', 'card_load', 'detailed_log'],
+    },
+    {
+      title: 'Path Tracing',
+      keys: ['full_paths', 'traced_light', 'traced_lamps', 'traced_mirrors'],
+      more: ['traced_view', 'traced_bounces', 'traced_glow', 'traced_water', 'traced_glass'],
     },
   ],
   advanced: [
-    { title: 'Performance', keys: ['cpuProfile', 'asyncCompute', 'avx512', 'subrenderWorkers', 'preinputPacing'] },
-    { title: 'Shaders', keys: ['prepareMode', 'preload_workers', 'lazyPipelines', 'quadPrewarm'] },
+    { title: 'Performance', keys: ['cpuProfile', 'asyncCompute', 'avx512', 'subrenderWorkers', 'lighting_parts', 'preinputPacing'] },
+    { title: 'Shaders', keys: ['prepareMode', 'preload_workers', 'lazyPipelines', 'quadPrewarm', 'facade_programs'] },
     {
       title: 'Memory',
       keys: [
-        'cardBudget', 'streamBudget', 'keptMipsMb', 'texturePolicy', 'dstorageCacheGb',
+        'cardBudget', 'memory_guard', 'streamBudget', 'keptMipsMb', 'texturePolicy', 'texture_pacing', 'dstorageCacheGb',
         'gdeflateCacheMode', 'fastStreamDir', 'fastStreamCache',
       ],
+      // (With Native the rows `memory_guard` and `texture_pacing` say the same.)
+      owns: ['memoryGovernor', 'smoothTurns'],
     },
     { title: 'AMD Radeon fixes', keys: ['amdFoliageFix', 'rdna2ShadowFix', 'waterSparkles', 'amdAgs'] },
-    { title: 'Compatibility & developer', keys: ['record_side', 'nvapi_cvv', 'leave_out', 'rainBarriers', 'scriptFixes'] },
+    { title: 'Compatibility & developer', keys: ['glass_guard', 'record_side', 'nvapi_cvv', 'leave_out', 'rainBarriers', 'scriptFixes'] },
     { title: 'Overrides & Entitlements', keys: ['ultimateEdition', 'viceCityPack', 'shaderReplace'] },
   ],
 }

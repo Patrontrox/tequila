@@ -13,7 +13,7 @@
 //!   (Beer-XOF, GPL-3.0-or-later), with rules against light that stays behind vehicles from Fidelity (808squigg, GPL-3.0-or-later) and of our own;
 //!   the source says what was changed. `steady_indirect_light` in F10 and the launcher, or `LARP_STEADY_INDIRECT_LIGHT=1` (off by default), enables it instead of the pack's own.
 //!   It keeps one round of the probes' rays (32 frames), and a thin edge keeps its light though the upscaler shifts the picture.
-//!   With Steady Indirect Light on, `steady_leaves` in the page Tests (or `LARP_STEADY_LEAVES=1`; off by default) runs the build in which leaves and whatever else sways keep a few frames too.
+//!   With Steady Indirect Light on, `steady_leaves` (or `LARP_STEADY_LEAVES`; on by default) runs the build in which leaves and whatever else sways keep a few frames too.
 //!   Which of two builds is the faster one is a matter of the card ([`straight`]).
 //!
 //! Darner has seven more here: the five shadows of local lights (VODKA #2460) and their two filters (VODKA #4057). Tequila's packs have those
@@ -70,9 +70,9 @@ fn on(said: &str) -> bool {
     matches!(said.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes")
 }
 
-/// What `LARP_STEADY_LEAVES` says (`None`: it is not set). Off unless asked for.
+/// What `LARP_STEADY_LEAVES` says (`None`: it is not set). On unless it is turned off; it counts with the steady light alone.
 fn leaves_asked(said: Option<&str>) -> bool {
-    said.is_some_and(on)
+    said.is_none_or(on)
 }
 
 /// What the player has now of the two switches: the steady light, and leaves with it. The file's word comes before the variables'.
@@ -423,7 +423,7 @@ mod tests {
 
     #[test]
     fn steadier_leaves_are_off_unless_asked_for() {
-        assert!(!leaves_asked(None));
+        assert!(leaves_asked(None));
         assert!(!["", "0", "off", "false", "no", "2"].iter().any(|said| leaves_asked(Some(said))));
         assert!(["1", " On ", "true", "yes"].iter().all(|said| leaves_asked(Some(said))));
     }

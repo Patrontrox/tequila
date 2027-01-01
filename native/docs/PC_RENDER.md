@@ -1787,8 +1787,11 @@ pipeline takes the one that is chosen now when it is set. What one of them left 
 
 ### The page Tests
 
-What is still being tried has settings of its own, in the launcher's tab Tests and on a page of F10: `steady_leaves`, `tick_pacing`, `texture_pacing`, `memory_guard` and
-`rr_water`, `traced_view`, `traced_mirrors`, `traced_lamps`, `fine_reflections`, `farther_reflections` change at once; `lighting_parts`, `workers_look`, `side_by_side`, `leaf_shadows`, `facade_programs`, `shorter_lights`, `shared_rays`, `engine_functions`, `less_ram`, `fine_hair`, `lively_reflections` and `detailed_log` at the next start. The line in `settings.ini` has the first
+What is still being tried has settings of its own, in the launcher's tab Tests and on a page of F10. What the stable version has as well is on the page of its
+subject, in both: `steady_leaves`, `leaf_shadows`, `rr_water`, `fine_hair`, `tick_pacing`, `lighting_parts`, `facade_programs`, `glass_guard` (on, or as the PC
+says) and `memory_guard`, `texture_pacing` (off). `steady_leaves`, `tick_pacing`, `texture_pacing`, `memory_guard`, `rr_water`, `traced_view`, `traced_mirrors`, `traced_lamps`, `fine_reflections`,
+`farther_reflections` change at once; `lighting_parts`, `workers_look`, `side_by_side`, `leaf_shadows`, `facade_programs`, `shorter_lights`, `shared_rays`, `engine_functions`, `less_ram`, `fine_hair`,
+`lively_reflections` and `detailed_log` at the next start. The line in `settings.ini` has the first
 word, then the variable there was before (`settings/trials.rs`), then what is usual. `settings/follow.rs` looks at the file twice a second: a line that somebody else changed,
 as the launcher does, counts as if it had been chosen in F10.
 

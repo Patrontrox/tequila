@@ -772,6 +772,16 @@ function getFieldDimState(key: string): DimState {
       config.launch.engine === 'native' && settingValue('ray_tracing') === 'off') {
     return { disabled: true, offHint: 'Turn on Ray Tracing first.' }
   }
+  // (Rows of Path Tracing Full, and what gives way to a path tracer, are folded away where they do nothing.)
+  if (key.startsWith('traced_') && !['full'].includes(settingValue('path_tracing'))) {
+    return { disabled: true, offHint: 'Set Path Tracing to Full first.' }
+  }
+  if ((key === 'traced_water' || key === 'traced_glass') && settingValue('traced_mirrors') !== 'on') {
+    return { disabled: true, offHint: 'Turn on Path tracing in reflections first.' }
+  }
+  if (key === 'shared_rays' && (settingValue('vipt') === 'on' || isFullPathsOn(settingValue('full_paths')) || !['off', 'default'].includes(settingValue('path_tracing')))) {
+    return { disabled: true, offHint: 'Not used while path tracing is on.' }
+  }
   if (key === 'sharper_textures' && config.launch.engine !== 'native') {
     return { disabled: true, offHint: 'Select Native to use Sharper Textures.' }
   }
@@ -4527,9 +4537,9 @@ function renderFold(id: string, title: string, rows: string[]): string {
 
 /** The sections of a tab, `underFirst` below the first (what changes with its rows then does not push them). Rows that do nothing now are folded away with the reason on each; a filter shows all it finds. */
 function renderLayout(id: SettingsTab, found?: (key: string, title: string) => boolean, underFirst = ''): string {
-  // (With Native the same is `rr_water`, on the Tests page.)
+  // (Two rows for one thing: `rr_water` is Native's, `rrWater` Classic's.)
   const row = (key: string): string =>
-    key === 'rrWater' && config.launch.engine === 'native' ? ''
+    key === (config.launch.engine === 'native' ? 'rrWater' : 'rr_water') ? ''
     : key === 'display_mode' ? renderFieldByKey(key) + renderDisplaySelectorRow() : renderFieldByKey(key)
   return (settingsLayout[id] ?? [])
     .map((section, n) => {

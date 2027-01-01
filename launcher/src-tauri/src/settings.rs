@@ -486,14 +486,14 @@ fn native_tests() -> [FileSetting; 39] {
             "Steady light on leaves",
             "With steady indirect light: leaves and other things that sway keep their light for a few frames too, so trees flicker less. Changes at once, also while you play.",
             SWITCH,
-            "off",
+            "on",
         ),
         native(
             "leaf_shadows",
             "PS5 Pro leaf shadows",
             "The sun's ray-traced shadows of leaves as on the PS5 Pro. Applies at the next launch.",
             SWITCH,
-            "off",
+            "on",
         ),
         native(
             "fine_hair",
@@ -710,7 +710,7 @@ fn native_tests() -> [FileSetting; 39] {
             "Water in Ray Reconstruction",
             "Tells Ray Reconstruction where the surface of the water is, for clearer reflections. Only with Ray Reconstruction. Changes at once, also while you play.",
             SWITCH,
-            "off",
+            "on",
         ),
         native(
             "tick_pacing",

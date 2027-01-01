@@ -4603,7 +4603,7 @@ export default {
   "Debug variable LARP_SECMO_COLLIDER_FIX": "=0 deja de rehacer las tablas de pelo, ropa y cadenas cuando cambia aquello a lo que apuntan.",
   "Debug variable LARP_WORLD_CLEAR_FIX": "=0 permite que una zona se vacíe mientras aún se está llenando, como antes.",
   "Debug variable LARP_REFLEX_WITHIN": "=0 hace que Reflex cuente solo fotogramas enteros, no las partes en que se envía cada uno. Manda el interruptor «Reflex dentro del fotograma» de Pruebas.",
-  "Debug variable LARP_RTX50_SKIP_GLASS": "=0 dibuja en las RTX 50 el efecto de cristales rotos que puede colgarlas. Manda el interruptor «Cristales rotos en RTX 50» de Pruebas.",
+  "Debug variable LARP_RTX50_SKIP_GLASS": "=0 dibuja en las RTX 50 el efecto de cristales rotos que puede colgarlas. Manda el interruptor «Cristales rotos en RTX 50» de Avanzado.",
   "Debug variable LARP_PC_RECOVERY_FIRST": "=0 deja las texturas que Windows sacó de la gráfica a la cola de otros movimientos menos urgentes, como antes.",
   "Reduces dark, jagged outlines around trees on AMD GPUs in Classic and Native. Tested on RX6000 series, support for 7000 and 9000 series is experimental. Changing this setting can rebuild shaders, turn it off if the driver crashes.": "Reduce los bordes oscuros y dentados de los árboles en tarjetas AMD, en Classic y en Native. Probado en la serie RX 6000; en las series 7000 y 9000 es experimental. Al cambiarlo puede que se vuelvan a preparar los shaders. Desactívalo si el controlador se cuelga.",
   "Keeps light reflected from walls and floors steady, so soft spots do not flash with DLSS or while the camera turns. Turn it off if light or shade trails behind vehicles. Changes at once, also while you play.": "Mantiene estable la luz que rebota en paredes y suelos, para que no parpadeen manchas suaves con DLSS ni al girar la cámara. Desactívala si ves que los coches dejan una estela de luz o sombra. Cambia al momento, también mientras juegas.",
@@ -4700,4 +4700,7 @@ export default {
   "Smooths the grain in ray-traced sun shadows under trees. The edges of those shadows get softer than on the PS5 Pro.": "Suaviza el grano de las sombras del sol con trazado de rayos bajo los árboles. A cambio, los bordes de esas sombras quedan más difuminados que en PS5 Pro.",
   "Ray-traced shadows of the sun. Ultra: twice as many rays as High (native engine only).": "Sombras del sol con trazado de rayos. En Ultra se trazan el doble de rayos que en Alto (solo en la versión nativa).",
   "Ray-traced shadows of the sun. Ultra: twice as many rays as High.": "Sombras del sol con trazado de rayos. En Ultra se trazan el doble de rayos que en Alto.",
+  "Set Path Tracing to Full first.": "Primero pon Path Tracing en Completo.",
+  "Turn on Path tracing in reflections first.": "Primero activa «Path Tracing en los reflejos».",
+  "Not used while path tracing is on.": "No se usa mientras haya un path tracing encendido.",
 } as const

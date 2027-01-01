@@ -1,4 +1,4 @@
-//! `LARP_PRO_LEAF_SHADOWS=1` (off by default): the sun's ray-traced shadows of leaves as on the PS5 Pro (`Ememas07/tequila` #76 by 3DpCode, after
+//! `LARP_PRO_LEAF_SHADOWS` (on by default; `0`: the title's): the sun's ray-traced shadows of leaves as on the PS5 Pro (`Ememas07/tequila` #76 by 3DpCode, after
 //! AyyLMAO's reading of the console's programs, GPL-3.0-or-later).
 //!
 //! They run in the place of the pack's own twenty (`shaders/leaf-shadows`, made by its `build.py`), so the pack stays as it is and so do
@@ -35,7 +35,7 @@ static LEAVES: [(u64, &[u8]); 20] = [
 fn asked() -> bool {
     static ASKED: OnceLock<bool> = OnceLock::new();
     *ASKED.get_or_init(|| {
-        let asked = crate::settings::trials::on(larp_game::settings::Ours::LeafShadows, || std::env::var(SWITCH).is_ok_and(|v| on(&v)));
+        let asked = crate::settings::trials::on(larp_game::settings::Ours::LeafShadows, || std::env::var(SWITCH).map_or(true, |v| on(&v)));
         if asked {
             tracing::info!("PC renderer: the sun's shadows of leaves are the PS5 Pro's ({SWITCH})");
         }

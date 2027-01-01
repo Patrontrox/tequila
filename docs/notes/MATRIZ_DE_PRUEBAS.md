@@ -7,9 +7,9 @@ Clases de prueba, de menos a más: **código** (solo leído), **sintética** (pr
 
 | Interruptor | Viene | Prueba de hoy | Qué falta |
 |---|---|---|---|
-| `steady_leaves` | no | en juego, sin cifras | vídeo de árboles con viento, sí y no |
+| `steady_leaves` | sí, desde test.28 | en juego, sin cifras | vídeo de árboles con viento, sí y no |
 | `engine_functions` | no | en juego, sin cifras | ms de procesador en calle llena, sí y no |
-| `leaf_shadows` | no | código | captura de sombra de palmera al mediodía |
+| `leaf_shadows` | sí, desde test.28 | código | captura de sombra de palmera al mediodía |
 | `fine_hair` | sí | código | captura de un primer plano |
 | `facade_programs` | sí | sintética | capturas de fachadas; paredes negras |
 | `shorter_lights` | no | sintética: ocho formas dibujadas junto a las anteriores con tarjeta por software | ms de gráfica de noche con muchas farolas, no y sí (reinicio) |
@@ -34,7 +34,7 @@ Clases de prueba, de menos a más: **código** (solo leído), **sintética** (pr
 | `lively_reflections`, `mirror_screen` | no, su luz | sintética | vídeo de suelo mojado |
 | `traced_mirrors`, `traced_water`, `traced_glass` | no, sí, sí | sintética | captura de escaparate y de canal, ms |
 | `vertex_shapes` | sí | sintética | ms de gráfica, sí y no |
-| `rr_water` | no | sintética | vídeo de agua en movimiento |
+| `rr_water` | sí, desde test.28 | sintética | vídeo de agua en movimiento |
 | `tick_pacing` | prueba | sintética | tiempos entre cuadros con x3 y x4 |
 | `texture_pacing` | normal | sintética | vídeo de un giro rápido en coche |
 | `memory_guard` | no | sintética | 20 minutos de juego con la memoria casi llena |

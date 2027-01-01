@@ -65,7 +65,8 @@ fn steady_light_key() -> &'static str {
 }
 
 /// Whether `LARP_STEADY_LEAVES` asks for the steady light's build for leaves, as
-/// `tequila_pc::render::renewed::leaves_asked` reads it.
+/// `tequila_pc::render::renewed::leaves_asked` reads it where it is set. Not set it is on there since 1.0.1-test.28; the name stays, so that nobody
+/// prepares anew for it.
 fn steady_leaves_asked(said: Option<&str>) -> bool {
     said.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))
 }

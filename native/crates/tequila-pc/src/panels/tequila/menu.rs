@@ -126,15 +126,15 @@ pub(super) fn page_of_key(key: &str) -> Option<usize> {
         "resolution" | "display_mode" | "frame_rate" | "sync_interval" | "scaling_mode" | "supersampling"
         | "aspect_ratio" | "stretch" | "pace" | "pause_bars" | "cutscene_bars" | "pause_idle"
         | "skip_intro" | "skip_start" | "dark_title" | "keep_awake" | "record_side"
-        | "screenshot_folder" | "preload_workers" | "adapter" => DISPLAY_PAGE,
+        | "screenshot_folder" | "preload_workers" | "lighting_parts" | "adapter" => DISPLAY_PAGE,
 
         // 2. Upscaling
-        "upscaler" | "upscaler_mode" | "fsr_version" | "upscaler_sharpener" | "upscaler_sharpening" | "dlss_preset"
+        "upscaler" | "upscaler_mode" | "fsr_version" | "upscaler_sharpener" | "upscaler_sharpening" | "dlss_preset" | "fine_hair"
         | "fsr4_int8" | "neural_rendering" | "neural_rendering_scale" | "nr_passes"
         | "nr_preset" | "nr_style" | "nr_intensity" | "nr_structure" | "nr_tone" | "nr_skin" | "nr_color_tone" => UPSCALING_PAGE,
 
         // 3. Frame generation & latency
-        "frame_generator" | "frame_generation" | "cutscene_gate" | "reflex" | "amd_anti_lag2" | "frame_warp" | "frame_warp_reach" => FRAME_GEN_PAGE,
+        "frame_generator" | "frame_generation" | "cutscene_gate" | "tick_pacing" | "reflex" | "amd_anti_lag2" | "frame_warp" | "frame_warp_reach" => FRAME_GEN_PAGE,
 
         // 4. Ray Tracing
         "ray_tracing" | "ray_reconstruction" | "rr_preset" | "beer_rr" | "water_steady" | "water_brightness" | "water_sharpness" | "path_tracing"
@@ -142,7 +142,7 @@ pub(super) fn page_of_key(key: &str) -> Option<usize> {
         | "hw_rt_compact" | "full_reflections" | "reflection_estimate" | "light_estimate"
         | "mirror_light" | "water_light" | "neutral_probe" | "fog_cap" | "shadow_lift"
         | "rt_directional_shadows" | "rt_local_shadows" | "rt_lod_light_shadows"
-        | "rt_dynamic_shadows" | "steady_indirect_light" | "softer_shadow_noise" => RAY_TRACING_PAGE,
+        | "rt_dynamic_shadows" | "steady_indirect_light" | "steady_leaves" | "leaf_shadows" | "rr_water" | "softer_shadow_noise" => RAY_TRACING_PAGE,
 
         // 5. HDR & FX
         "hdr" | "dolby_vision" | "hdr_peak_brightness" | "hdr_peak_nits" | "hdr_black_level" | "hdr_brightness"
@@ -159,7 +159,7 @@ pub(super) fn page_of_key(key: &str) -> Option<usize> {
         // 6. Camera & World
         "first_person" | "first_person_fov" | "third_person_fov" | "pad_first_person" | "first_person_key" | "first_person_prompt"
         | "camera_notice" | "draw_scale" | "crowd_density" | "traffic_density" | "texture_detail"
-        | "sharper_textures" | "mip_bias" | "leave_out" | "nvapi_cvv" => CAMERA_WORLD_PAGE,
+        | "sharper_textures" | "mip_bias" | "texture_pacing" | "memory_guard" | "facade_programs" | "glass_guard" | "leave_out" | "nvapi_cvv" => CAMERA_WORLD_PAGE,
 
         // 7. Quality (untested engine lighting / shadows / reflections / water / volumetrics / etc.)
         "desired_fps" | "graphics_quality_preset" | "directional_shadow_quality"
@@ -200,9 +200,12 @@ pub(super) fn page_of_key(key: &str) -> Option<usize> {
         "f10_style" | "overlay_mode" | "overlay_key" | "panel_scale" | "panel_opacity"
         | "panel_corner" | "perf_alerts" | "hud_placement" | "hud_scale" | "screen_overlay" => INTERFACE_PAGE,
 
-        // 12. Tests
-        "steady_leaves" | "tick_pacing" | "texture_pacing" | "memory_guard" | "rr_water" | "reflex_within" | "glass_guard"
-        | "traced_light" | "traced_view" | "traced_glow" | "traced_bounces" | "traced_mirrors" | "traced_water" | "traced_glass" | "traced_lamps" | "full_paths" | "lively_reflections" | "mirror_screen" | "vertex_shapes" | "leaf_shadows" | "facade_programs" | "shorter_lights" | "shared_rays" | "fine_reflections" | "farther_reflections" | "lighting_parts" | "workers_look" | "lights_first" | "workers_yield" | "cores_apart" | "gates_apart" | "fast_reads" | "see_through_ahead" | "card_load" | "side_by_side" | "engine_functions" | "less_ram" | "fine_hair" | "detailed_log" => TESTS_PAGE,
+        // 12. Tests: what is still being tried
+        "reflex_within" | "traced_light" | "traced_view" | "traced_glow" | "traced_bounces" | "traced_mirrors"
+        | "traced_water" | "traced_glass" | "traced_lamps" | "full_paths" | "lively_reflections" | "mirror_screen"
+        | "vertex_shapes" | "shorter_lights" | "shared_rays" | "fine_reflections" | "farther_reflections" | "workers_look"
+        | "lights_first" | "workers_yield" | "cores_apart" | "gates_apart" | "fast_reads" | "see_through_ahead"
+        | "card_load" | "side_by_side" | "engine_functions" | "less_ram" | "detailed_log" => TESTS_PAGE,
 
         _ => return None,
     })
@@ -218,22 +221,22 @@ const DISPLAY_ORDER: &[&str] = &[
     "display_mode", "frame_rate", "sync_interval", "scaling_mode", "supersampling",
     "aspect_ratio", "stretch", "pace", "pause_bars", "cutscene_bars", "pause_idle",
     "skip_intro", "skip_start", "dark_title", "keep_awake", "record_side",
-    "screenshot_folder", "preload_workers", "adapter",
+    "screenshot_folder", "preload_workers", "lighting_parts", "adapter",
 ];
 const UPSCALING_ORDER: &[&str] = &[
-    "upscaler", "upscaler_mode", "fsr_version", "upscaler_sharpener", "upscaler_sharpening", "dlss_preset",
+    "upscaler", "upscaler_mode", "fsr_version", "upscaler_sharpener", "upscaler_sharpening", "dlss_preset", "fine_hair",
     "fsr4_int8", "neural_rendering", "neural_rendering_scale", "nr_passes",
     "nr_preset", "nr_style", "nr_intensity", "nr_structure", "nr_tone", "nr_skin", "nr_color_tone",
 ];
 /// Who makes them, how many, when they rest, then the delay.
-const FRAME_GEN_ORDER: &[&str] = &["frame_generator", "frame_generation", "cutscene_gate", "reflex", "amd_anti_lag2", "frame_warp", "frame_warp_reach"];
+const FRAME_GEN_ORDER: &[&str] = &["frame_generator", "frame_generation", "cutscene_gate", "tick_pacing", "reflex", "amd_anti_lag2", "frame_warp", "frame_warp_reach"];
 const RAY_TRACING_ORDER: &[&str] = &[
-    "ray_tracing", "ray_reconstruction", "rr_preset", "beer_rr", "water_steady", "water_brightness", "water_sharpness",
+    "ray_tracing", "ray_reconstruction", "rr_preset", "beer_rr", "rr_water", "water_steady", "water_brightness", "water_sharpness",
     "vipt", "vipt_profile", "vipt_split", "path_tracing", "standalone_rtao", "distant_rt_shadows", "hw_rt_host", "hw_rt_positions",
     "hw_rt_compact", "full_reflections", "reflection_estimate", "light_estimate",
     "mirror_light", "water_light", "neutral_probe", "fog_cap", "shadow_lift",
-    "rt_directional_shadows", "softer_shadow_noise", "rt_local_shadows", "rt_lod_light_shadows", "rt_dynamic_shadows",
-    "steady_indirect_light",
+    "rt_directional_shadows", "leaf_shadows", "softer_shadow_noise", "rt_local_shadows", "rt_lod_light_shadows", "rt_dynamic_shadows",
+    "steady_indirect_light", "steady_leaves",
 ];
 const HDR_FX_ORDER: &[&str] = &[
     "hdr", "dolby_vision", "hdr_peak_brightness", "hdr_peak_nits", "hdr_black_level", "hdr_brightness",
@@ -251,7 +254,7 @@ const HDR_FX_ORDER: &[&str] = &[
 const CAMERA_WORLD_ORDER: &[&str] = &[
     "first_person", "first_person_fov", "third_person_fov", "pad_first_person", "first_person_key", "first_person_prompt",
     "camera_notice", "draw_scale", "crowd_density", "traffic_density", "texture_detail",
-    "sharper_textures", "mip_bias", "leave_out", "nvapi_cvv",
+    "sharper_textures", "mip_bias", "texture_pacing", "memory_guard", "facade_programs", "glass_guard", "leave_out", "nvapi_cvv",
 ];
 const AUDIO_ORDER: &[&str] = &[
     "audio_device", "audio_volume", "audio_mute_background", "audio_speakers",
