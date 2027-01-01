@@ -1162,18 +1162,45 @@ void choose(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 gro
     world.Store4(at, uint4(packNormal(way), f32tof16(far), pack9(light * gCam.exposure), what));
 }
 
-// Somewhere on a lamp, without all the others at hand.
-float3 onThisLamp(uint i, float3 p, float2 u)
+// How large a lamp is for its shadows: the title's own word for it ("lampKeep"), at least a centimetre.
+uint shadowSize(uint i)
 {
+    uint g = world.Load(OFF_BEAM + i * 32u + 24u), whole = world.Load(OFF_LAMP + i * LAMP_SIZE + 64u);
+    float2 size = float2(f16tof32(g & 65535u), f16tof32(g >> 16)), all_ = float2(f16tof32(whole & 65535u), f16tof32(whole >> 16));
+    // (None given: the other one. A tube without its length would lose its ends.)
+    size = max(select(and(isfinite(size), size > 0.0), size, all_), 0.01);
+    return f32tof16(size.x) | f32tof16(size.y) << 16;
+}
+// Somewhere on a lamp, without all the others at hand. "own": how much of the way there, before
+// its end, is the lamp's own housing, that a ray is not to ask for.
+#define TUBE_WIDE min(0.15, LAMP_GAP) // from the middle of a tube to the edge of its fitting
+float3 onThisLamp(uint i, float3 p, float2 u, out float own)
+{
+    own = LAMP_GAP;
     uint a = OFF_LAMP + i * LAMP_SIZE;
     float3 c = asfloat(world.Load3(a)) + asfloat(world.Load3(80)) - gCam.position, axis = asfloat(world.Load3(a + 32));
-    uint type = world.Load(a + 28), g = world.Load(a + 64);
+    uint type = world.Load(a + 28), g = shadowSize(i);
     if (type == 3u)
     {
         float3 side = asfloat(world.Load3(a + 80)), up = cross(axis, side);
         return c + side * ((2.0 * u.x - 1.0) * f16tof32(g & 65535u)) + up * ((2.0 * u.y - 1.0) * f16tof32(g >> 16));
     }
-    if (type == 2u) c += axis * ((u.x - 0.5) * f16tof32(g >> 16));
+    if (type == 2u)
+    {
+        // Each stretch of a tube by what it gives this place, which is as much for the same step of the
+        // sine of the angle from the tube's nearest point. Evenly along it, the wall beside the end of a
+        // tube was asked for the far end most of the time, that gives it next to nothing: whatever stood
+        // on that way, the shelf or the fitting, laid its shade where the light is brightest.
+        float3 to = c - p;
+        float half_ = 0.5 * f16tof32(g >> 16), dd = dot(to, to), mid = dot(to, axis), first = mid - half_, last = mid + half_;
+        float off2 = max(dd - mid * mid, 1e-4 * dd + 1e-6);
+        float s = lerp(first * rsqrt(first * first + off2), last * rsqrt(last * last + off2), u.x);
+        float x = clamp(s * sqrt(off2 / max(1.0 - s * s, 1e-6)), first, last), way = sqrt(off2 + x * x), past = max(max(first, -last), 0.0);
+        // Its fitting goes all along it, not only around the spot looked at. (From beyond one of its
+        // ends: as far as the tube goes, and as much again as that is wide.)
+        own = max(LAMP_GAP, min(TUBE_WIDE * way * rsqrt(off2), way * (1.0 - past / max(abs(x), 1e-4)) + TUBE_WIDE));
+        c += axis * (x - mid);
+    }
     float3 v = c - p;
     float d = length(v);
     float3 t, k; frame(v / max(d, 1e-4), t, k);
@@ -1242,9 +1269,10 @@ void look(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group
             uint slot = k - 1u;
             bool behind = two && slot >= n;
             if (behind) { o = leafFrom; gn = -facing_; front = false; }
-            float3 to = onThisLamp(a[slot] & 255u, p, spotFor(index, slot)) - o;
+            float own;
+            float3 to = onThisLamp(a[slot] & 255u, p, spotFor(index, slot), own) - o;
             float span = max(length(to), 1e-4);
-            d = to / span; far = max(span - LAMP_GAP, 0.01);
+            d = to / span; far = max(span - own, 0.01);
             gSkip = 0.004;
             near = hedged;
         }

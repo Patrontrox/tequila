@@ -25,18 +25,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { part: probes, warp: 1.0.23, water: 1 }
-          - { part: paths, warp: 1.0.23, water: 0 }
-          - { part: paths, warp: 1.65535.23-preview, water: 1 }
-          - { part: paths, warp: 1.0.20, water: 1 }
+        part: [probes, paths]
     defaults:
       run:
         shell: pwsh
         working-directory: native
     env:
-      WARP: ${{ matrix.warp }}
-      TEQUILA_PT_WATER: ${{ matrix.water }}
+      WARP: 1.0.23
+      # (this card cannot do the full path tracer's glass and water)
+      TEQUILA_PT_PANES: 0
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

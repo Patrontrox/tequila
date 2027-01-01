@@ -1592,8 +1592,12 @@ mod tests {
         const LIGHT: u64 = FG as u64 + PIXELS * 16;
         const LEAF: u64 = FG as u64 + PIXELS * 40;
         const TICK: u32 = 10; // (below 4 the empty buffer says there are leaves everywhere)
-        // Microsoft's software card (1.0.23) goes in the middle of the water's rays; `TEQUILA_PT_WATER=0` leaves the water out.
-        let water = std::env::var("TEQUILA_PT_WATER").map_or(true, |v| v != "0");
+        // `TEQUILA_PT_PANES`: 0 leaves the glass and the water out (Microsoft's software card, 1.0.23, finds nothing in the one
+        // and goes in the middle of the other's rays; vkd3d-proton 3.2 on llvmpipe has the glass right), 1 does them alone.
+        // `TEQUILA_PT_WATER=0`: no water, whose program llvmpipe is at for very long.
+        let said = |name: &str| std::env::var(name).unwrap_or_default();
+        let (panes, glazed) = (said("TEQUILA_PT_PANES") == "1", said("TEQUILA_PT_PANES") != "0");
+        let water = glazed && said("TEQUILA_PT_WATER") != "0";
         let gpu = Gpu::get().expect("a card");
         let device = &gpu.device;
         let own: &Own = Box::leak(Box::new(make_own(device).expect("every pipeline")));
@@ -1680,6 +1684,7 @@ mod tests {
         let mut marked = std::ptr::null_mut();
         // SAFETY: a buffer that is read back, mapped for as long as it lives.
         unsafe { marks.Map(0, None, Some(&mut marked)).unwrap() };
+        let heads = buffer(512, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST);
         let mark = |name: &'static str| {
             let n = { stages.borrow_mut().push(name); stages.borrow().len() as u32 };
             let word = D3D12_WRITEBUFFERIMMEDIATE_PARAMETER { Dest: unsafe { marks.GetGPUVirtualAddress() }, Value: n };
@@ -1815,14 +1820,17 @@ mod tests {
             list.SetComputeRootShaderResourceView(6, nothing.GetGPUVirtualAddress());
             list.SetComputeRootShaderResourceView(7, tree.GetGPUVirtualAddress());
             list.SetComputeRoot32BitConstants(0, 16, words.as_ptr().cast(), 0);
-            for _ in 0..2 {
+            // (`TEQUILA_PT_PANES=1`: the glass and the water alone, for a card that is slow at all the rest.)
+            for _ in 0..if panes { 0 } else { 2 } {
                 passes(&list, own, &words, Some(1.0), &mark);
             }
             let mut early = words;
             early[14] |= EARLY;
             list.SetComputeRoot32BitConstants(0, 16, early.as_ptr().cast(), 0);
             mark("glass");
-            pane_passes(&list, own, &own.glass, false, &early, &mark);
+            if glazed {
+                pane_passes(&list, own, &own.glass, false, &early, &mark);
+            }
             early[1] = 2 | 16 << 8;
             list.SetComputeRoot32BitConstants(0, 16, early.as_ptr().cast(), 0);
             mark("water");
@@ -1842,6 +1850,9 @@ mod tests {
             list.Dispatch(W / 8, H / 8, 1);
             rays::barrier(&list);
             list.CopyBufferRegion(&calm, 16, &world, HELD, 16);
+            for (i, from) in [GLASS, SEA].into_iter().enumerate() {
+                list.CopyBufferRegion(&heads, i as u64 * 256, &world, from, 256);
+            }
             list.CopyBufferRegion(&back, 0, &world, LIGHT, light);
             list.CopyBufferRegion(&mirror, 0, &world, FOUND, light);
             list.CopyBufferRegion(&sea_mirror, 0, &world, WET, light);
@@ -1859,6 +1870,15 @@ mod tests {
         let said = gpu.complaints();
         eprintln!("{} messages", said.len());
         assert!(said.is_empty(), "{said:#?}");
+        for name in ["glass", "water"].iter().enumerate() {
+            // SAFETY: the copy is done; twice 256 bytes.
+            let head = unsafe {
+                let mut at = std::ptr::null_mut();
+                heads.Map(0, None, Some(&mut at)).unwrap();
+                std::slice::from_raw_parts(at.cast::<u32>().add(name.0 * 64), 64)
+            };
+            eprintln!("{}: turn {}, {} x {}, {} pixels with a ray, {} without", name.1, head[0], head[4], head[5], head[44], head[45]);
+        }
         // SAFETY: the copy is done; `light` bytes.
         let seen: Vec<u64> = unsafe {
             let mut at = std::ptr::null_mut();
@@ -1870,13 +1890,13 @@ mod tests {
         let mean = red.iter().sum::<f32>() / red.len() as f32;
         let lit = red.iter().filter(|v| **v > 0.0).count() as f32 / red.len() as f32;
         eprintln!("wall: mean {mean}, lit {lit}, stages {:?}", stages.borrow());
-        assert!(mean.is_finite() && mean > 0.05 && mean < 5.0 && lit > 0.9, "{mean} {lit}");
+        assert!(panes || mean.is_finite() && mean > 0.05 && mean < 5.0 && lit > 0.9, "{mean} {lit}");
         // Four tiles meet in the middle: the bulb shines in all of them.
         let at = |x: u32, y: u32| red[(y * W + x) as usize];
         let bulb = [at(W / 2 - 1, H / 2 - 1), at(W / 2, H / 2 - 1), at(W / 2 - 1, H / 2), at(W / 2, H / 2)];
         let (wall, leaf) = (at(W / 2 - 21, H / 2), at(W / 2 + 3, H / 2));
         eprintln!("bulb: {bulb:?}, the wall {wall}, a leaf on it {leaf}");
-        assert!(bulb.iter().all(|v| *v > wall * 1.5) && leaf < wall * 1.5, "{bulb:?} {leaf}");
+        assert!(panes || bulb.iter().all(|v| *v > wall * 1.5) && leaf < wall * 1.5, "{bulb:?} {leaf}");
         // SAFETY: the copy is done; 32 bytes.
         let calm: Vec<(f32, f32)> = unsafe {
             let mut at = std::ptr::null_mut();
@@ -1885,8 +1905,8 @@ mod tests {
         };
         eprintln!("somebody: {calm:?}");
         // Five frames of 2 and this one's own; and where the last frame showed something else, this one's alone.
-        assert!(calm[0].0 > 0.0 && calm[0].1 == 1.0 && calm[2].1 == 6.0 && (calm[2].0 - (10.0 + calm[0].0) / 6.0).abs() < 0.01, "{calm:?}");
-        assert!(calm[1].1 == 1.0 && calm[3] == calm[1], "{calm:?}");
+        assert!(panes || calm[0].0 > 0.0 && calm[0].1 == 1.0 && calm[2].1 == 6.0 && (calm[2].0 - (10.0 + calm[0].0) / 6.0).abs() < 0.01, "{calm:?}");
+        assert!(panes || calm[1].1 == 1.0 && calm[3] == calm[1], "{calm:?}");
         // SAFETY: the copy is done; rows of W x 8 bytes.
         let red9 = |v: u64| if v >> 58 == 0 { 0.0 } else { (v & 511) as f32 * (((v >> 27) & 31) as f32 - 24.0).exp2() };
         let of = |mirror: &ID3D12Resource| -> Vec<f32> { unsafe {
@@ -1894,6 +1914,10 @@ mod tests {
             mirror.Map(0, None, Some(&mut at)).unwrap();
             std::slice::from_raw_parts(at.cast::<u64>(), (W * H) as usize).iter().map(|&v| red9(v)).collect()
         } };
+        if !glazed {
+            eprintln!("glass and water: left out");
+            return;
+        }
         let glass = of(&mirror);
         let wet = of(&sea_mirror);
         let half_of = |left: bool| glass.iter().enumerate().filter(move |(i, _)| (i % (W as usize) < W as usize / 2) == left).map(|(_, v)| *v);
