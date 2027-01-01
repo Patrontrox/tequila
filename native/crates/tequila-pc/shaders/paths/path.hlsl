@@ -460,13 +460,32 @@ void cellsFind(uint cell : SV_DispatchThreadID)
     if (at < TODO_MAX) world.Store(OFF_TODO + at * 4u, cell);
 }
 // --------------------------------------------------------------------- lamps
+// What of a tube a surface mirrors, as the title has it: the place along it that is nearest to the
+// mirrored ray ("spot", from the surface), a rough surface's bent to the nearest place of all; and
+// which way the tube's own width goes from there. "near2": how far that nearest place is, squared.
+float3 alongTube(uint i, Pixel s, float3 r, float alpha, out float3 off, out float near2)
+{
+    float3 axis = lampB(i).xyz, v = lampA(i).xyz - s.p;
+    float half_ = 0.5 * f16tof32(lampC(i).x >> 16);
+    float3 near = v + axis * clamp(-dot(v, axis), -half_, half_);
+    near2 = dot(near, near);
+    r = lerp(r, near * rsqrt(max(near2, 1e-8)), alpha * alpha);
+    float b = dot(axis, r), at = (b * dot(r, v) - dot(axis, v)) / max(1.0 - b * b, 1e-4);
+    float3 spot = v + axis * clamp(at, -half_, half_);
+    off = dot(spot, r) * r - spot;
+    return spot;
+}
 // The lamp's highlight without its colour and the mirror's share. A lamp has a
 // size: its nearest place to the mirrored ray counts, spread as wide as it is.
+// (Of a tube with how far that place is and how much the surface faces it, in place of
+// its nearest one's: metal beside a long tube showed one spot of light at its middle.)
 float shine(uint i, Pixel s, float3 r)
 {
-    float3 v = lampA(i).xyz - s.p;
-    float size = lampR(i).x;
-    float3 off = dot(v, r) * r - v;
+    float3 v = lampA(i).xyz - s.p, off;
+    float size = lampR(i).x, near2 = 0.0;
+    bool tube = lampC(i).y == 2u;
+    if (tube) v = alongTube(i, s, r, s.alpha, off, near2);
+    else off = dot(v, r) * r - v;
     v += off * saturate(size * rsqrt(max(dot(off, off), 1e-8)));
     float away = rsqrt(max(dot(v, v), 1e-6));
     float3 l = v * away, h = normalize(l + s.back);
@@ -478,7 +497,8 @@ float shine(uint i, Pixel s, float3 r)
     e /= max(0.25 * soft * (3.0 * alpha + soft) + e, 1e-12);
     float away_ = stretch(s, alpha, l), slant = s.slant;
     if (more > 0.0) slant = stretch(s, alpha, s.back);
-    return facets(s, alpha, h) * e * 0.5 / max(nl * slant + s.nv * away_, 1e-6) * lampR(i).y;
+    float all_ = facets(s, alpha, h) * e * 0.5 / max(nl * slant + s.nv * away_, 1e-6) * lampR(i).y;
+    return tube ? all_ * saturate(dot(s.n, l)) * (near2 + 1e-4) / (dot(v, v) + 1e-4) : all_;
 }
 // What the lamp's picture of itself makes of its highlight, and of its light.
 float3 inside(uint i, Pixel s, float3 r, float3 l, out float3 soft)
@@ -496,6 +516,17 @@ float3 inside(uint i, Pixel s, float3 r, float3 l, out float3 soft)
     {
         TextureCube<float4> round_ = ResourceDescriptorHeap[NonUniformResourceIndex(slot)];
         float3 k = -normalize(off - r * sqrt(max(size * size - dot(off, off), 1e-8)));
+        if (type == 2u)
+        {
+            // Of a tube, seen from its middle.
+            float near2, rough_ = lerp(s.rough, 1.0, more);
+            float3 spot = alongTube(i, s, r, rough_ * rough_, off, near2);
+            float3 to = spot + off * saturate(size * rsqrt(max(dot(off, off), 1e-8))) * (1.0 - rough_);
+            to *= rsqrt(max(dot(to, to), 1e-8));
+            float m = dot(to, spot);
+            k = v - to * (m - sqrt(max(m * m + size * size - dot(spot, spot), 0.0)));
+            k *= rsqrt(max(dot(k, k), 1e-8));
+        }
         t = round_.SampleLevel(wrapLinear, float3(dot(across, k), -dot(side, k), dot(axis, k)), blur).rgb;
         u = round_.SampleLevel(wrapLinear, float3(dot(across, l), -dot(side, l), dot(axis, l)), max(sizes - 1.0, 0.0)).rgb;
     }
@@ -516,9 +547,12 @@ groupshared uint gsList[256], gsListed, gsZlo, gsZhi;
 float weigh(uint i, Pixel s, float3 r, bool two, Pixel c, float3 rc)
 {
     if (lampClip(i) & (s.person ? 512u : 1024u)) return 0.0;
-    float w = guess(i, s.p, s.n);
+    // Of a tube the highlight does not go by how much its nearest place is faced: it can shine on
+    // what looks away from that. (Not one that lies all behind the surface.)
+    float leans, w = guessed(i, s.p, s.n, leans);
     if (w <= 0.0) return 0.0;
-    return w * (INV_PI + 0.3 * min(two ? max(shine(i, s, r), shine(i, c, rc)) : shine(i, s, r), 1000.0));
+    if (leans <= 0.0 && !two && dot(lampA(i).xyz - s.p, s.n) + abs(dot(lampB(i).xyz, s.n)) * 0.5 * f16tof32(lampC(i).x >> 16) <= 0.0) return 0.0;
+    return w * (leans * INV_PI + 0.3 * min(two ? max(shine(i, s, r), shine(i, c, rc)) : shine(i, s, r), 1000.0));
 }
 // What the last frames know of the lamps around this tile (OFF_SEEN): the light of
 // those that are seen for sure is worked out as it is, without chance, and the rays
@@ -620,7 +654,12 @@ struct Place
     Pixel s, c;       // the surface; the varnish or the water on it
     bool coat, leaf;
     float thin;       // how much light comes through from behind, but for leaves
-    bool behind;      // whether what shines from behind is asked for: that, or a leaf
+    bool behind;      // whether the lamps behind are asked for: that, or a leaf
+    bool around;      // whether a ray asks for what is all around there too
+    bool spare;       // whether its own ways rest every other frame
+    float green;      // how sure it is a leaf
+    bool sort;        // whether it is of the two sorts of matter that leaves are in
+    float both;       // leaves: one hand of lamps for both sides, and how much more the far one counts
     bool coatRay;     // whether what is on top mirrors sharply enough for a ray
     bool velvet;      // whether that is the sheen of cloth
     bool one;         // whether one way does for its light and its mirror
@@ -635,12 +674,32 @@ float thinAt(uint index)
     return ((stuff >> 23) & 7u) == (gTick & 7u) ? float(stuff >> 26) / 63.0 : 0.0;
 }
 bool thinEnough(float thin) { return thin > 0.05; }
+// Whether that is a leaf (of what "thinAt" finds thin), and how sure that is: 0 to 1. "sort":
+// it is of the two sorts of matter that leaves are in.
+float leafShare(uint index, out bool sort)
+{
+    uint stuff = world.Load(stuffAt(index)) & 0x7fffffu, sure = stuff & STUFF_LEAF;
+    sort = (stuff & ~STUFF_LEAF) == 32u << 16 && sure > 0u;
+    return sort ? float(sure - 1u) / float(STUFF_LEAF - 1u) : 0.0;
+}
+float leafShare(uint index) { bool unused; return leafShare(index, unused); }
+bool leafAt(uint index) { return leafShare(index) > 0.0; }
 float throughOf(float thin)
 {
     float a = saturate(thin + thin), e = exp2((a * a * 0.0913707 - 0.0961797) / max(0.2 * thin, 1e-4));
     return thin > 0.0 ? 0.75 * e * (e * e + 3.0) : 0.0;
 }
 float frontOf(float thin) { return 1.0 - 0.6 * saturate(thin + thin); }
+// Of a leaf as measured on real ones: a thin one lets through about as much light as
+// it sends back, more of the green (16 parts of a hundred to 12) and little of the blue
+// (Jacquemoud and Ustin, a fresh poplar leaf); a thick one less, by the title's word.
+float3 leafThrough(float thin) { return throughOf(thin) / 3.0 * float3(0.6, 1.3, 0.5); }
+// The same for what may be no leaf ("leafShare"). A lamp shines through that as the title has it.
+// Of the light all around as much comes through what is of the leaves' sorts as through a leaf, in
+// its own colour: with all of it a figure that stands before the sun was brighter than its lit
+// side, but for spots where the title's picture of it is thick.
+float3 lampThrough(float thin, float leaf) { return lerp(throughOf(thin).xxx, leafThrough(thin), leaf); }
+float3 dayThrough(float thin, float leaf, bool sort) { return lerp((sort ? lum(leafThrough(thin)) : throughOf(thin)).xxx, leafThrough(thin), leaf); }
 // "asked": how far before the surface its rays start is known already, from
 // the sun's pass or from the one before.
 Place place(uint2 id, uint index, uint4 g, float z, bool asked)
@@ -662,7 +721,7 @@ Place place(uint2 id, uint index, uint4 g, float z, bool asked)
     }
     s.person = outer.person;
     s.from = startOf(outer, s.p, s.g, s.back, z);
-    o.leaf = false;
+    o.leaf = false; o.sort = false;
     [unroll] for (uint i = 0; i < 9u; i++) o.leaf = o.leaf || gsLeaf[i];
     o.leaf = o.leaf && !s.person;
     // How much this place is among plants, evenly from tile to tile.
@@ -708,6 +767,13 @@ Place place(uint2 id, uint index, uint4 g, float z, bool asked)
     o.thin = s.person || o.leaf || o.coatRay ? 0.0 : thinAt(index);
     if (!thinEnough(o.thin)) o.thin = 0.0;
     o.behind = o.leaf || o.thin > 0.0;
+    // A tree fills the picture with thousands of leaves. From some way off as much
+    // light lies on one side of them as on the other: no ray is sent for that.
+    o.green = o.thin > 0.0 ? leafShare(index, o.sort) : 0.0;
+    bool leafy = o.green > 0.0;
+    o.around = o.behind && !(leafy && z > 20.0 + float(hash32(index) >> 24) * (10.0 / 256.0));
+    o.spare = leafy && o.around;
+    o.both = leafy ? lum(lampThrough(o.thin, o.green)) : 0.0;
     // A rough surface mirrors nearly all around: one way does for both, sent
     // either way and counted for each by how likely it was.
     o.one = (mode & 4u) && s.rough >= (o.coat ? 0.25 : float((mode >> 8) & 255u) / 100.0);
@@ -763,7 +829,7 @@ void paths(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 grou
         float far = 0.0, stands = 0.0, age = 0.0;
         bool past = o.keep && recallPath(s, way, far, face, had, stands, age);
         // Every other pixel may rest while it still knows a way.
-        bool rest = HALF_OF_THEM && past && ((id.x ^ id.y ^ gTick) & 1u);
+        bool rest = (HALF_OF_THEM || o.spare) && past && ((id.x ^ id.y ^ gTick) & 1u);
         // Skin spreads its light around before the picture is made, and its
         // noise with it: people near the eye get more paths (and "skin").
         uint many = samples * (s.person && z < 14.0 ? 2u : 1u), count = 2u * many;
@@ -771,7 +837,7 @@ void paths(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 grou
         float tried = 0.0, sentFar = 0.0;
         float3 sentWay = s.n, sentLight = 0.0, sentFace = -s.n;
         // One call of "follow" for the kinds of path: it is long.
-        [loop] for (uint k = 0; k < count + (o.behind || o.coatRay ? 1u : 0u); k++)
+        [loop] for (uint k = 0; k < count + (o.around || o.coatRay ? 1u : 0u); k++)
         {
             uint kind = k == count ? (o.coatRay ? 3u : 2u) : k & 1u;
             if ((o.one && kind == 1u) || (kind == 0u && rest)) continue;
@@ -934,8 +1000,8 @@ void together(uint index, Place o, bool known, float3 lit, float3 gleam, float a
         // Its place takes all the light, whichever side it comes from.
         if (o.thin > 0.0)
         {
-            light += (other * sqrt(shade) + lampBack) * throughOf(o.thin);
-            lampLit *= frontOf(o.thin);
+            light += (o.around ? other : lit) * sqrt(shade) * dayThrough(o.thin, o.green, o.sort) + lampBack * lampThrough(o.thin, o.green);
+            lampLit *= lerp(frontOf(o.thin), 1.0, o.green);
         }
         gleam = gleam * left + lampSpots;
         // Nothing else of a person is as smooth as their eyes: no lid shades them for the rays, and

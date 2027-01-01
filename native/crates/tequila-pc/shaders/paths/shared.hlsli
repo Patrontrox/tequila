@@ -143,6 +143,7 @@ uint foundAt(uint i) { return OFF_RAYS + 64u + (RAYS + i) * 8u; }
 // Of velvet that is not woven too, the colour it glances off with, 5:6:5, instead
 // of the threads' way.
 #define OFF_STUFF (OFF_RAYS + 64u + RAYS * 16u)
+#define STUFF_LEAF 15u // of the two sorts that leaves are in, 1 to 15: how sure it is one (nothing woven, no velvet: those keep a colour or a way there)
 #define STUFF_VELVET 0x400000u
 uint stuffAt(uint index) { return OFF_STUFF + index * 4u; }
 // From where light comes, place by place (hints.hlsli): 16 bytes each (its key,

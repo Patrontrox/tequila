@@ -1678,6 +1678,12 @@ mod tests {
         (0..32 * 32).for_each(|i| put(1024 + i * 8, &[HALF | HALF << 16, HALF]));
         // (0, -1, 0): towards the camera.
         (0..(W * H) as usize).for_each(|i| put(FG + i * 16, &[f(5.0), 32768, 100, 0x0080_0080]));
+        // Three rows of thin matter at the top of the wall: a green leaf, white cloth of the leaves' sort, and what is no leaf
+        // at all ("matter" says so; the tick is the frame's). Each is half as thick as it can be.
+        const STUFF: u64 = 65536 + PIXELS * 40 + PIXELS / 16 + SMALL + PIXELS * 56 + 256 + CELLS * 56 + CELLS_LIT * 4 + 64 + RAYS * 16;
+        const _: () = assert!(STUFF == 404_772_288); // (`OFF_STUFF`, shared.hlsli)
+        let thin = |sure: u32| sure | 32 << 16 | (TICK & 7) << 23 | 32 << 26;
+        let rows = [thin(15), thin(1), thin(0)];
         // A leaf of its own in one of the bulb's tiles.
         put(FG + (H / 2 * W + W / 2 + 3) as usize * 16 + 8, &[100 | 256]);
         // The middle of the wall is a bulb, its lamp 20 cm inside; and twenty lamps in rooms behind it, in the same
@@ -1746,7 +1752,7 @@ mod tests {
         const FINE_SIZE: usize = 256 * 256 * 8;
         let layer_size = (W * H * 8) as usize;
         let sea = (layer_size + FINE_SIZE + 256) as u64;
-        let more = buffer(sea + layer_size as u64, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ);
+        let more = buffer(sea + layer_size as u64 + 3 * u64::from(W) * 4, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ);
         let mirror = buffer(light, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST);
         let sea_mirror = buffer(light, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST);
         let mut said_ = vec![0u32; (layer_size + FINE_SIZE + 256 + layer_size) / 4];
@@ -1765,6 +1771,8 @@ mod tests {
         // Somebody in the first two pixels: what the sun's pass says of them; the light the last frame had there (2, for five
         // frames), and how deep that was: the second pixel's is of something else.
         const HELD: u64 = FINE + FINE_SIZE as u64 + 65536 + 64 + 64 * 36 * 24 * 16 + 48 * 48 * 12 * 128 + 1088 + PIXELS * 40;
+        let strips = said_.len();
+        rows.iter().for_each(|v| said_.extend(std::iter::repeat_n(*v, W as usize)));
         said_[head + 56..head + 64].copy_from_slice(&[0xe000_0000, 0xe000_0000, 0x4000_4000, 0x4500_4000, 0x4000_4000, 0x4500_4000, 0x4500, 0x4900]);
         let calm = buffer(32, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST);
         // The constants of the title's filter: the size, and by how much its motion counts. Its pictures are empty.
@@ -1836,6 +1844,7 @@ mod tests {
             list.CopyBufferRegion(&world, FINE, &more, layer_size as u64, FINE_SIZE as u64);
             list.CopyBufferRegion(&world, GLASS, &more, (layer_size + FINE_SIZE) as u64, 256);
             list.CopyBufferRegion(&world, SEA, &more, (layer_size + FINE_SIZE) as u64, 256);
+            list.CopyBufferRegion(&world, STUFF + u64::from(W) * 4, &more, strips as u64 * 4, 3 * u64::from(W) * 4);
             let told = (layer_size + FINE_SIZE + 224) as u64;
             list.CopyBufferRegion(&world, HELD - PIXELS * 40 - 48, &more, (layer_size + FINE_SIZE) as u64, 4);
             list.CopyBufferRegion(&world, LEAF - PIXELS * 4, &more, told, 8);
@@ -1935,6 +1944,14 @@ mod tests {
         let (wall, leaf) = (at(W / 2 - 21, H / 2), at(W / 2 + 3, H / 2));
         eprintln!("bulb: {bulb:?}, the wall {wall}, a leaf on it {leaf}");
         assert!(panes || bulb.iter().all(|v| *v > wall * 1.5) && leaf < wall * 1.5, "{bulb:?} {leaf}");
+        // What is thin takes light from behind too, where half of all around is ground that is not there: a leaf a little of it, and
+        // less red than what is white and of the same sort; what is no leaf far more.
+        let green = |v: u64| real((v >> 16) & 0xffff);
+        let row = |y: u32, of: &dyn Fn(u64) -> f32| (W / 2..W).map(|x| of(seen[(y * W + x) as usize])).sum::<f32>() / (W / 2) as f32;
+        let red_ = |v: u64| real(v & 0xffff);
+        let [plain, leaf, white, cloth] = [6, 1, 2, 3].map(|y| (row(y, &red_), row(y, &green)));
+        eprintln!("thin: the wall {plain:?}, a leaf {leaf:?}, white {white:?}, cloth {cloth:?}");
+        assert!(panes || leaf.0 > plain.0 * 1.05 && leaf.1 > leaf.0 * 1.1 && white.0 > leaf.0 && cloth.0 > white.0, "{plain:?} {leaf:?} {white:?} {cloth:?}");
         // SAFETY: the copy is done; 32 bytes.
         let calm: Vec<(f32, f32)> = unsafe {
             let mut at = std::ptr::null_mut();

@@ -417,6 +417,9 @@ Hit beyond(float3 o, float3 d, float tmin, float tmax)
 #define LAMP_GAP lampGap
 #define HEDGE hedge
 static float gSkip = 0.004;
+// What a way to the light leaves out at its beginning. Nothing, from where the start is known to lie
+// free ("startOf"): the foot of a can stood in those 4 mm, and the table right under it was lit.
+static float gFirst = 0.004;
 // What is wound around a thing, a string of lights on a trunk, is a closed shell
 // for the rays, a little off it. From the trunk they all run into its inside: that
 // does not count. (Not of people, vehicles nor leaves.)
@@ -424,7 +427,7 @@ static float gSkip = 0.004;
 bool inShell(bool front, float t, uint record) { return !front && t < SHELL && (recordWord(record, 0) & 7u) == 0u; }
 bool clear1(uint which, float3 o, float3 d, float tmax)
 {
-    RayDesc r = { o, min(gSkip, 0.5 * tmax), d, tmax };
+    RayDesc r = { o, min(min(gSkip, gFirst), 0.5 * tmax), d, tmax };
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
     // The ground of the rays' scene is rougher than the picture's and here and
     // there above it: from below it does not count, as for the sun.
@@ -694,14 +697,17 @@ float doors(uint i, float3 v, float3 axis)
 }
 float share(uint i) { return f16tof32(lampClip(i) >> 16); }
 // Cheap bound used only to choose; the chosen light is evaluated in full.
-float guess(uint i, float3 p, float3 n)
+// "leans": how much the surface faces a tube, which is not in the value; 1 for the others.
+float guessed(uint i, float3 p, float3 n, out float leans)
 {
+    leans = 1.0;
     float3 v = lampA(i).xyz - p;
     if (lampC(i).y == 2u) { float len = 0.5 * f16tof32(lampC(i).x >> 16); v += lampB(i).xyz * clamp(-dot(v, lampB(i).xyz), -len, len); }
     float d2 = dot(v, v), w = window(d2, lampA(i).w);
     if (w <= 0.0) return 0.0;
     float3 l = v * rsqrt(max(d2, 1e-8));
-    float side = saturate(dot(n, l) + (lampC(i).y == 2u ? 0.3 : 0.0));
+    float side = saturate(dot(n, l));
+    if (lampC(i).y == 2u) { leans = saturate(dot(n, l) + 0.3); side = 1.0; }
     float value = lampB(i).w * w * side / (d2 + gClose + gNear);
     if (lampC(i).y == 1u)
     {
@@ -711,6 +717,7 @@ float guess(uint i, float3 p, float3 n)
     else if (lampC(i).y == 3u) { value *= saturate(-dot(l, lampB(i).xyz)); if (value > 0.0) value *= doors(i, v, lampB(i).xyz); }
     return value > 0.0 ? value * clipped(i, p) : 0.0;
 }
+float guess(uint i, float3 p, float3 n) { float leans, value = guessed(i, p, n, leans); return value * leans; }
 // The beam as its maker measured it: a picture all around the lamp, or across
 // a spot's cone, and a colour that turns with the distance.
 float3 beam(uint i, uint type, float3 axis, float3 v, float3 l, float d2)
@@ -1086,7 +1093,7 @@ bool clearOwn(float3 o, float3 d, float tmax, float own)
 bool isLeaf() { uint2 head = recordWord4(gBlocker, 0).xy; return (head.y & 32u) || (head.x & 7u) == 3u; }
 bool clearLeaves1(uint which, float3 o, float3 d, float tmax, float near)
 {
-    float from = min(0.004, 0.5 * tmax), t = block(which, 218u, o, d, from, tmax);
+    float from = min(gFirst, 0.5 * tmax), t = block(which, 218u, o, d, from, tmax);
     // shortcut: something solid behind a near leaf, but nearer than "near", is missed; walk on hit by hit if that shows.
     if (t >= 0.0 && t < near && isLeaf())
     {
@@ -1218,12 +1225,47 @@ bool buried(float3 o, float3 d, float tmin, float tmax, bool met)
     if (t > SHEET || (met && tmax - t < 0.03)) return true;
     return leaves_(o, d, t + 0.003, tmax) >= 0.0;
 }
+// Leaves, by the title's own word: what is cut out of a picture, or lets light through.
+bool ofLeaves(uint record) { uint2 head = uint2(recordWord(record, 0), recordWord(record, 4)); return (head.y & 32u) || (head.x & 7u) == 3u; }
+// A tree is one thing in the rays' scene, its wood beside its leaves.
+bool ofTree(uint first, uint which)
+{
+    [loop] for (uint k = 0; k < which + 3u && k < 8u; k++) if (ofLeaves((first + k) * 116u)) return true;
+    return false;
+}
+// Whether something solid lies right where a leaf is drawn: moss or dirt on a wall, a
+// ceiling or a door, that the title has for leaves too. A real leaf has itself there in
+// the rays' scene, or nothing; the wood of its own plant does not count.
+bool grownOn(float3 p, float3 n, float near)
+{
+    RayDesc r = { p + n * near, 0.0, -n, 2.0 * near };
+    RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_CULL_NON_OPAQUE> q;
+    // The rooms around the player are in the second scene alone.
+    [loop] for (uint which = 0; which < (SECOND ? 2u : 1u); which++)
+    {
+        if (which) q.TraceRayInline(scene1, RAY_FLAG_NONE, 218u, r);
+        else q.TraceRayInline(scene, RAY_FLAG_NONE, 218u, r);
+        q.Proceed();
+        if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT) continue;
+        uint first = q.CommittedInstanceContributionToHitGroupIndex() & 0xffffffu, part = q.CommittedGeometryIndex(), record = (first + part) * 116u, head = recordWord(record, 0);
+        if (!ofLeaves(record) && (head & 7u) != 1u && !(head & SEE_THROUGH) && !ofTree(first, part)) return true;
+    }
+    return false;
+}
 float3 startOf(Outer o, float3 p, float3 n, float3 back, float z)
 {
     // (Normal maps lean: a little more than the way straight out.)
     if (o.front) return p + n * (1.2 * o.before + 0.006 + 0.001 * z);
-    return o.found && !o.person ? p + n * (0.003 + 0.0006 * z) + back * (o.before + 0.002 + 0.0004 * z)
-                                : p + n * (0.008 + 0.0014 * z) + back * (o.before + 0.006 + 0.0012 * z);
+    if (!o.found || o.person) return p + n * (0.008 + 0.0014 * z) + back * (o.before + 0.006 + 0.0012 * z);
+    // Straight out from a table, right under the rounded foot of a can, a start lay within the can: its
+    // rays met nothing but backs, which do not count, and a bright line ran between it and its shade.
+    // Only the way to the eye is known to be free, by the ray that found the surface ("outsideNear"): the
+    // start goes up along it, and straight out for no more than that way lacks where it is flat. Close by
+    // it goes less high, as the title's own (a four hundredth of the distance), but by as much
+    // more as the rays' surface lies off the one drawn: rough plaster needs that.
+    float leans = saturate(dot(n, back)), high = min(0.003 + 0.0006 * z + (0.002 + 0.0004 * z) * leans, max(0.0015, 0.0025 * z) + o.before);
+    float along = min(high / max(leans, 0.001), 3.0 * high);
+    return p + back * (o.before + along) + n * (high - along * leans);
 }
 // Whether a building is in the way: any will do.
 float building(float3 o, float3 d, float tmin, float tmax)

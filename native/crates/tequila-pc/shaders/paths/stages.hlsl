@@ -371,7 +371,7 @@ void aim(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group 
         axes(gCam);
         // Every other pixel may rest while it still knows a way.
         bool rest = false;
-        if (HALF_OF_THEM && o.keep && ((id.x ^ id.y ^ gTick) & 1u))
+        if ((HALF_OF_THEM || o.spare) && o.keep && ((id.x ^ id.y ^ gTick) & 1u))
         {
             float3 way, had, face;
             float far, stands, age;
@@ -390,7 +390,7 @@ void aim(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group 
         }
         if (USE_HINTS) world.Store(OFF_HINTED + index * 4u, hinted);
         bool plants = plantsReach > 0.0 && !s.person && z < 150.0;
-        [loop] for (uint k = 0; k < count + (o.behind || o.coatRay ? 1u : 0u); k++)
+        [loop] for (uint k = 0; k < count + (o.around || o.coatRay ? 1u : 0u); k++)
         {
             uint kind = k == count ? (o.coatRay ? 3u : 2u) : k & 1u;
             if ((o.one && kind == 1u) || (kind == 0u && rest)) continue;
@@ -499,7 +499,14 @@ void shoot(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
     if (gPane != 0xffffffffu && ((i ^ gTick) & 63u) == 0u) paneNote(gPane);
     // Behind a surface: nothing shines inside of a wall, nor under the ground,
     // where the rays' scene has nothing at all and the sky would come in.
-    if (s.kind == 2u && ((!h.kind && s.way.z < 0.0) || buried(s.from, s.way, s.begin, h.kind ? min(h.t, 0.5) : 0.5, h.kind && h.t < 0.5))) { h = (Hit)0; h.prim = 1u; }
+    // Moss is no leaf either: what it grows on lets nothing through ("grownOn").
+    bool moss = false;
+    if (s.kind == 2u && leafAt(ray.x & 0x7fffffu))
+    {
+        float z = asfloat(world.Load(OFF_FG + (ray.x & 0x7fffffu) * 16u));
+        moss = grownOn(s.from + s.n * (0.02 + 0.0014 * z), s.n, 0.04 + 0.0015 * z);
+    }
+    if (moss || (s.kind == 2u && ((!h.kind && s.way.z < 0.0) || buried(s.from, s.way, s.begin, h.kind ? min(h.t, 0.5) : 0.5, h.kind && h.t < 0.5)))) { h = (Hit)0; h.prim = 1u; }
     else if (TIGHT && s.kind == 0u && !s.person && insideWall(s.from, s.n, s.way, h.kind ? h.t : reach)) { h = (Hit)0; h.prim = 1u; }
     else if (h.kind && s.spread < 0.1) h.normal = rounded(h, s.way);
     uint side = gTick & 1u, area = f32tof16(clamp(h.worldArea, 0.0, 65000.0));
@@ -683,7 +690,7 @@ void settle(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 gro
     float far = 0.0, stands = 0.0, age = 0.0;
     bool past = o.keep && recallPath(s, way, far, face, had, stands, age);
     uint many = waysOf(s, id.xy, first(s)), row = world.Load(OFF_THRU + index * 4u), first = row & 0xffffffu, count = row >> 24;
-    bool rest = HALF_OF_THEM && past && ((id.x ^ id.y ^ gTick) & 1u);
+    bool rest = (HALF_OF_THEM || o.spare) && past && ((id.x ^ id.y ^ gTick) & 1u);
     if (row == NO_ROOM) { rest = true; count = 0u; }
     uint hinted = USE_HINTS ? world.Load(OFF_HINTED + index * 4u) : 0u;
     // What is known of the place: each pixel asks for itself, here or right
@@ -972,8 +979,19 @@ groupshared uint2 gsPast[4u * SEEN_N];
 groupshared uint gsLow[256]; // by its number: the least that is seen of it around
 groupshared uint gsIn[8];
 groupshared float gsNeed[256];
+// Of what comes through a thing that is no leaf, as the title has it: as much as the lamp is made to
+// send through, and the more it lets through the more of it goes straight on. A lamp's own pane is
+// brightest where the eye looks at the lamp through it.
+static float gThrough = 0.0, gLeaf = 0.0; // (0: none of that; how sure it is a leaf)
+float straightOn(uint i, float thin, float c)
+{
+    float s = saturate(2.0 * thin - 1.0), g = 0.9 * s;
+    return float(world.Load(OFF_BEAM + i * 32u + 28u) & 255u) / 255.0 * (1.0 - 0.828 * s)
+        * ((1.0 - g * g) / pow(max(1.0 + g * g + 2.0 * g * c, 1e-4), 1.5) + 2.0) / 3.0;
+}
 // Returns how many there are (3 bits), from bit 4 on.
-uint chooseLamps(Pixel s, uint wanted, bool two, Pixel c, bool front, uint at)
+// "both": of those behind too, which go "beyond" the others' places.
+uint chooseLamps(Pixel s, uint wanted, bool two, Pixel c, bool front, uint at, float both, uint beyond)
 {
     float3 r = 2.0 * s.nv * s.n - s.back, rc = 2.0 * c.nv * c.n - c.back;
     float u[4], chosen[4], total = 0.0;
@@ -986,7 +1004,11 @@ uint chooseLamps(Pixel s, uint wanted, bool two, Pixel c, bool front, uint at)
     for (uint k = 0; k < many; k++)
     {
         uint i = gsList[k];
-        float w = weigh(i, s, r, two, c, rc) * gsNeed[i];
+        float w = gsNeed[i];
+        Pixel t_ = s;
+        if (both > 0.0 && dot(lampNear(i, s.p) - s.p, s.n) < 0.0) { t_.n = -s.n; w *= both; }
+        w *= weigh(i, t_, r, two, c, rc);
+        if (w > 0.0 && gThrough > 0.0) w *= straightOn(i, gThrough, dot(normalize(lampNear(i, s.p) - s.p), s.back));
         if (w <= 0.0) continue;
         total += w;
         float q = w / total;
@@ -999,7 +1021,7 @@ uint chooseLamps(Pixel s, uint wanted, bool two, Pixel c, bool front, uint at)
     }
     if (total <= 0.0) return 0u;
     [unroll] for (uint m = 0; m < 4u; m++)
-        if (m < fresh) world.Store(at + m * 4u, pick[m] == 0xffffffffu ? 0u : packLamp(pick[m], total / (chosen[m] * float(fresh))));
+        if (m < fresh) world.Store(at + (m + (both > 0.0 && pick[m] != 0xffffffffu && dot(lampNear(pick[m], s.p) - s.p, s.n) < 0.0 ? beyond : 0u)) * 4u, pick[m] == 0xffffffffu ? 0u : packLamp(pick[m], total / (chosen[m] * float(fresh))));
     return fresh << 4;
 }
 // How deep the tile's farthest surface lies: lamps well behind it are other rooms', and filled the list.
@@ -1151,11 +1173,11 @@ void choose(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 gro
     uint turns = lampTurns(o.s);
     if (turns > 0u)
     {
-        [loop] for (uint side = 0; side < (o.behind ? 2u : 1u); side++)
+        [loop] for (uint side = 0; side < (o.behind && !(o.both > 0.0) ? 2u : 1u); side++)
         {
             Pixel s = o.s;
-            if (side == 1u) { s.n = -s.n; s.g = -s.g; }
-            uint got = chooseLamps(s, turns, o.coat && side == 0u, o.c, side == 0u, at + 16u + side * n * 4u);
+            if (side == 1u) { s.n = -s.n; s.g = -s.g; gThrough = o.thin; }
+            uint got = chooseLamps(s, turns, o.coat && side == 0u, o.c, side == 0u, at + 16u + side * n * 4u, o.both, n);
             if (side == 0u) what |= got;
         }
     }
@@ -1207,6 +1229,7 @@ float3 onThisLamp(uint i, float3 p, float2 u, out float own)
     float r = min(max(f16tof32(g), LAMP_LEAST), 0.4 * d) * sqrt(type == 2u ? frac(u.x * 97.0) : u.x), phi = 6.28318530718 * u.y;
     return c + t * (r * cos(phi)) + k * (r * sin(phi));
 }
+#define ROUND_FACE 0.12 // how large such a face is thought to be
 [RootSignature(RS)]
 [numthreads(8, 8, 1)]
 void look(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID)
@@ -1234,8 +1257,9 @@ void look(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group
     float3 p = viewRay(id.xy) * z, back = -normalize(p), facing_ = plane(int2(id.xy), p, z, unpackNormal(g.y));
     Outer outer;
     unpackOuter(world.Load(OFF_SUN + index * 4u), outer);
-    float3 from = startOf(outer, p, facing_, back, z), leafFrom = p - facing_ * (0.02 + 0.0014 * z);
+    float3 from = startOf(outer, p, facing_, back, z);
     bool leaf = false, person = outer.person;
+    gFirst = outer.found && !person ? 0.0 : 0.004;
     [unroll] for (uint l = 0; l < 9u; l++) leaf = leaf || gsLeaf[l];
     // As in "place": what lets light through is asked for its lamps behind too.
     bool coat = (g.w >> 31) != 0u && (mode & 4u) && !person;
@@ -1254,7 +1278,7 @@ void look(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group
         todo &= todo - 1u;
         float3 o = from, d, gn = facing_;
         float far, near = 0.004;
-        bool front = true;
+        bool front = true, round_ = false;
         if (k == 0u)
         {
             float length_ = f16tof32(c.y & 65535u);
@@ -1268,18 +1292,26 @@ void look(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group
         {
             uint slot = k - 1u;
             bool behind = two && slot >= n;
-            if (behind) { o = leafFrom; gn = -facing_; front = false; }
             float own;
-            float3 to = onThisLamp(a[slot] & 255u, p, spotFor(index, slot), own) - o;
+            float3 on = onThisLamp(a[slot] & 255u, p, spotFor(index, slot), own);
+            // (Never past the lamp: seen from some way off, a blind right before one was not lit by it.)
+            if (behind) { gn = -facing_; front = false; o = p + gn * min(0.02 + 0.0014 * z, 0.8 * max(dot(on - p, gn), 0.0)); }
+            float3 to = on - o;
             float span = max(length(to), 1e-4);
             d = to / span; far = max(span - own, 0.01);
             gSkip = 0.004;
             near = hedged;
+            // Round things are made of flat faces, and shaded as if they were round. One
+            // that is just turned away from the lamp would be black among lit ones: from
+            // a little above it, the ray tells whether something is in the way.
+            float lean = dot(d, gn);
+            round_ = !behind && lean <= 0.0 && lean > -0.3 && dot(d, unpackNormal(g.y)) > 0.0;
+            if (round_) o += gn * (0.003 - ROUND_FACE * lean);
         }
         rays++;
         // (from 3 cm on, each ray another: the edge is soft)
         bool free = person && FOLDS > 0.0 ? clearOwn(o, d, far, lerp(min(0.03, FOLDS), FOLDS, rnd())) : near > 0.004 ? clearLeaves(o, d, far, near) : clear(o, d, far);
-        if (dot(d, gn) > 0.0 && free && !(TIGHT && !person && front && insideWall(o, gn, d, far))) open |= 1u << k;
+        if ((round_ || dot(d, gn) > 0.0) && free && !(TIGHT && !person && front && insideWall(o, gn, d, far))) open |= 1u << k;
     }
     world.Store(at + 12u, c.w | open << CHOICE_OPEN);
     uint sum = WaveActiveSum(rays), unused;
@@ -1298,23 +1330,29 @@ groupshared uint gsTally[256], gsNew[4]; // rays to each lamp, those that got th
 void lampGives(uint i, float much, Pixel s, float3 r, bool two, Pixel c, float3 rc, inout float3 light, inout float3 gleam, inout float3 over)
 {
     float3 l; float away, cosine;
-    float3 e = lampLight(i, s.p, s.n, gTells ? LAMP_FACES : 0.0, l, away, cosine) * much;
+    // (A tube's highlight has a place of its own on it: how much its nearest one is faced is not in that.)
+    bool tube = lampC(i).y == 2u;
+    float3 e = lampLight(i, s.p, s.n, tube ? 1.0 : gTells ? LAMP_FACES : 0.0, l, away, cosine) * much;
     if (!any(e != 0.0) || !all(isfinite(e))) return;
     float3 soft, sharp = inside(i, s, r, l, soft);
     if (gTells)
     {
-        float faces = max(cosine, LAMP_FACES);
+        float faces = tube ? 1.0 : max(cosine, LAMP_FACES);
         gLampsFrom += l * (lum(e * soft) * INV_PI / faces);
-        if (!(cosine > 0.0)) return;
-        e *= cosine / faces;
+        if (!tube)
+        {
+            if (!(cosine > 0.0)) return;
+            e *= cosine / faces;
+        }
     }
     float3 fell = e * soft * (INV_PI * spread(s, saturate(dot(s.n, l)), saturate(dot(normalize(l + s.back), s.back))));
-    light += fell;
+    if (gThrough > 0.0) fell = lerp(e * soft * (INV_PI * straightOn(i, gThrough, dot(l, s.back))), fell, gLeaf);
+    light += tube ? fell * cosine : fell;
     gleam += e * sharp * shine(i, s, r);
     if (two)
     {
         float3 unused, clearly = inside(i, c, rc, l, unused);
-        over += e * clearly * (saturate(dot(c.n, l)) / max(saturate(dot(s.n, l)), 0.05) * shine(i, c, rc));
+        over += e * clearly * ((tube ? 1.0 : saturate(dot(c.n, l)) / max(saturate(dot(s.n, l)), 0.05)) * shine(i, c, rc));
     }
 }
 // "front": by what is known of them too (OFF_SEEN).
@@ -1633,7 +1671,7 @@ void mix(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group 
             [loop] for (uint k = 0; k < (o.behind ? 2u : 1u); k++)
             {
                 float3 lights = 0, spots = 0;
-                if (k == 1u) s.n = -s.n;
+                if (k == 1u) { s.n = -s.n; gThrough = o.green < 1.0 ? o.thin : 0.0; gLeaf = o.green; }
                 lampsLit(s, seen >> (1u + k * n), at + 16u + k * n * 4u, o.behind ? n : min(2u * n, 4u), o.coat && k == 0u, o.c, k == 0u, lights, spots, coatSpots);
                 if (k == 0u) { lampLit = bounded(lights, 8.0 * top); lampSpots = bounded(spots, 32.0 * top); }
                 else lampBack = bounded(lights, 8.0 * top);

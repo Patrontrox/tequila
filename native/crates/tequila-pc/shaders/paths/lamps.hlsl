@@ -139,7 +139,7 @@ void lampsCopy(uint3 id : SV_DispatchThreadID)
     world.Store2(OFF_BEAM + slot * 32u + 16u, uint2(lightWord(at + 40), lightWord(at + 112)));
     // How large it is for its shadows (two halves, as the size at 44). The title keeps two sizes: that at 44
     // is for how its light grows close by, up to twenty times as large, and shadows made with it were a blur.
-    world.Store2(OFF_BEAM + slot * 32u + 24u, uint2(lightWord(at + 128), 0u));
+    world.Store2(OFF_BEAM + slot * 32u + 24u, uint2(lightWord(at + 128), (lightWord(at + 60) >> 16) & 255u));
     world.Store4(to + 80, uint4(asuint(side), asuint(lum(rgb) * r2)));
     // Rooms keep their lamps in by planes, not by walls: the title's own rule.
     uint planes = (w24 & 0x1000000u) ? min(lightWord(at + 60) >> 24, 11u) : 0u, clip = OFF_CLIP + slot * 256u;

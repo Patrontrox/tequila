@@ -17,9 +17,14 @@ void matter(uint3 id : SV_DispatchThreadID)
     uint kind = uint(255.0 * sorts.Load(int3(id.xy, 0)).w) & 31u, v = 0u;
     bool woven = kind == 2u || kind == 13u || kind == 18u || kind == 19u, velvet = kind == 7u || kind == 18u || kind == 19u || kind == 20u;
     // As the title's own gather of the light around has it (940c2635dc1312f4).
-    // Leaves are not in it, 5 and 27: theirs has a picture of its own.
+    // Leaves too, 5 and 27: a fern lit from behind was black against its wall.
     float through = 0.0;
-    if ((1u << kind) & 0x1014189Cu) through = saturate((1.0 - beside.Load(int3(id.xy, 0)).y) * shines.Load(int3(id.xy, 0)).w);
+    if ((1u << kind) & 0x181418BCu)
+    {
+        float thick = shines.Load(int3(id.xy, 0)).w;
+        if (kind == 27u) thick = float(uint(255.0 * thick) >> 4u) / 15.0;
+        through = saturate((1.0 - beside.Load(int3(id.xy, 0)).y) * thick);
+    }
     uint thin = uint(through * 63.0 + 0.5);
     if (woven || velvet || thin) v = (velvet ? STUFF_VELVET : 0u) | ((world.Load(0) + 1u) & 7u) << 23 | 32u << 16 | thin << 26;
     if (kind == 7u)
@@ -28,6 +33,16 @@ void matter(uint3 id : SV_DispatchThreadID)
         v |= c.x | c.y << 5 | c.z << 11;
     }
     else if (velvet && !woven) v |= 3u | 6u << 5 | 3u << 11; // (a tenth: its own is not known)
+    else if (thin && !woven && (kind == 5u || kind == 27u))
+    {
+        // The title keeps white plastic, petals and the panes of lamps in the same two sorts. A
+        // leaf has a colour, green to brown, with little blue in it, or it is dark, as twigs are: what
+        // is grey, or bright orange or pink, lets light through as it is. (By degrees: a brown leaf
+        // has all of these colours side by side.)
+        float3 own = sorts.Load(int3(id.xy, 0)).xyz;
+        float blue = own.z / max(max(own.x, own.y), 1e-4), brown = own.y / max(own.x, 1e-4);
+        v |= 1u + uint(14.0 * min(saturate((0.75 - blue) * 5.0), saturate(max((brown - 0.48) * 6.0, (0.2 - own.x) * 12.0))) + 0.5);
+    }
     if (woven)
     {
         uint3 q = uint3(255.0 * normals.Load(int3(id.xy, 0)).yzw);
