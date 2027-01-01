@@ -2034,6 +2034,16 @@ the six programs are made beside the game, and until they are there the usual on
 (`07c93bfb77fecebb`) does, and the light itself with its programs. The line on path tracing in the log says how often the chain began raw and how often not; none at
 all is a warning (hair casts in these shadows if the setting is on when the game starts, `LARP_PC_LAMP_HAIR`): at `rt_local_shadows` Low the title traces no lamps. Tests hold the order of the chain, the pack's forms and the setting; no ray of it was
 followed on a card by us.
+Few rays of water find a lamp, and each that does would flash. With `LARP_RR_WATER` on, F10 > Ray Tracing has for that, at once:
+
+| Setting | What it does |
+| --- | --- |
+| `water_steady` | what a ray brings above 8, 4 or 2 times the usual around it is gathered over some 24, 48 or 48 frames (`low`, `medium`, `high`; off by default) |
+| `water_brightness` | shows that light up to four times as bright, and nothing else of the water |
+| `water_sharpness` | `softest` spreads the light of few rays along the reflection, `sharpest` leaves it as the waves shape it, with more spots |
+
+They have no variables (`rr_glow.rs`, `raw_water.hlsl`). `LARP_RR_RAW_WATER_TRY=<file>` goes before them, for trying single numbers while the game runs.
+
 ## Light by paths (VIPT)
 
 `render/vipt.rs`, F10 > Ray Tracing > VIPT Path Tracing (`vipt`; off by default), after VIPT 0.4.2 by noasden. It is a hybrid: the engine draws its surfaces and
