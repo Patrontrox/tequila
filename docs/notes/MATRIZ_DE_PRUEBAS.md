@@ -1,0 +1,39 @@
+# Matriz de pruebas de la página «Pruebas»
+
+Para cada interruptor: cómo viene, qué clase de prueba hay hoy y qué falta medir en una gráfica de verdad (RTX 5070 Ti). Estado a 1 de enero de 2027.
+
+Clases de prueba, de menos a más: **código** (solo leído), **sintética** (prueba automática con datos inventados o con tarjeta por software), **GPU real** (medida fuera del juego),
+**en juego**. Nada de esta tabla está medido en GPU real por nosotros; «en juego» quiere decir que el dueño lo usó y no vio fallos, no que haya cifras.
+
+| Interruptor | Viene | Prueba de hoy | Qué falta |
+|---|---|---|---|
+| `steady_leaves` | no | en juego, sin cifras | vídeo de árboles con viento, sí y no |
+| `engine_functions` | no | en juego, sin cifras | ms de procesador en calle llena, sí y no |
+| `leaf_shadows` | no | código | captura de sombra de palmera al mediodía |
+| `fine_hair` | sí | código | captura de un primer plano |
+| `facade_programs` | sí | sintética | capturas de fachadas; paredes negras |
+| `fine_reflections` | sí | sintética | ms de gráfica con rayos en Ultra, sí y no, en calle mojada con palmeras |
+| `reflex_within` | sí | sintética | latencia con Reflex |
+| `glass_guard` | sí | código | nada: evita un cierre conocido |
+| `traced_light`, `traced_view`, `traced_glow`, `traced_bounces` | normal, no, sí, 1 | sintética | capturas y ms por nivel |
+| `full_paths` | no | sintética: un cuadro entero con tarjeta por software | ms en Bajo y Normal con DLSS Rendimiento y RR; capturas de noche, interior y agua |
+| `traced_lamps` | no | sintética | captura de noche junto a farolas; luz que atraviese paredes finas |
+| `lively_reflections`, `mirror_screen` | no, su luz | sintética | vídeo de suelo mojado |
+| `traced_mirrors`, `traced_water`, `traced_glass` | no, sí, sí | sintética | captura de escaparate y de canal, ms |
+| `vertex_shapes` | sí | sintética | ms de gráfica, sí y no |
+| `rr_water` | no | sintética | vídeo de agua en movimiento |
+| `tick_pacing` | prueba | sintética | tiempos entre cuadros con x3 y x4 |
+| `texture_pacing` | normal | sintética | vídeo de un giro rápido en coche |
+| `memory_guard` | no | sintética | 20 minutos de juego con la memoria casi llena |
+| `less_ram` | no | sintética | registro de una sesión, sí y no |
+| `detailed_log` | no | sintética | nada: es para medir |
+
+Sin interruptor, con variable en Debug (cambiar estas tres prepara otra vez los shaders afectados): `LARP_WATER_CELLS`, `LARP_TOWER_WINDOWS`, `LARP_RAIN_WIDTH`. Prueba de hoy: sintética, instrucción
+a instrucción. Falta: captura de cristal bajo el agua, vídeo de rascacielos de noche y de lluvia.
+
+## Cómo medir sin engañarse
+
+1. Mismo sitio, misma hora y mismo tiempo del juego; un solo interruptor cada vez.
+2. Un minuto cada vez, en orden sí, no, no, sí. El registro de la sesión da la mediana y los percentiles 95 y 99 de los tiempos entre cuadros.
+3. Para gráficos, el límite de fps quitado y la gráfica por encima del 95 %; para procesador, al revés.
+4. Los cambios menores que la diferencia entre los dos «sí» no cuentan.
