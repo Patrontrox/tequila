@@ -255,6 +255,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_IMPULSE_COMFORT",
     "LARP_DS_LIGHTBAR",
     "LARP_DS_TOUCHPAD",
+    "LARP_ON_FOOT_KEYS_STAY",
     "LARP_DS_SDL",
     // Store entitlements, the DirectStorage cap and queue/thread layout.
     "LARP_OWNED",
