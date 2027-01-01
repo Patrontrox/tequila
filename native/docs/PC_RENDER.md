@@ -197,6 +197,12 @@ six frames after the last one went (frames that count, see below). It is card me
   A frame timeout cannot override either check. A 2 MiB block that empties early gets one turn to serve another build before the usual trim.
   The heap stays alive until the mapper finishes unmapping it. Live addresses and the buffer tile reserve stay in place.
   `LARP_PC_VRAM_PASS2=0` restores the original six-frame policy. Either `LARP_PC_FIELD_PRESSURE_TRIM=0` or `LARP_PC_VRAM_TRIM_OPT=0` also disables this path.
+* **The hair's buffer has memory in pieces** (`hair_pieces.rs`, `LARP_PC_DYNAMIC_HAIR=0`: all at once, as before). The engine makes one buffer of 90
+  MiB (45 to 120, by its settings) for the strands of everybody in sight, and deals it out anew in each frame: seven parts, from the start, from the
+  middle and at the very end. In measured runs pieces of 24 MiB were enough for four usual views, and 40 after close looks at people in a hotel's
+  lobby. So it gets 16 MiB when it is made, and 4 more when a part first lies where there is none, right behind the engine's dealing. Those are the
+  card's even when other new buffers go beside it. What has memory keeps it as long as the buffer is there. If anything is not as it always is, the
+  whole buffer gets memory; the log says so (`hair:`).
 * **When there is not enough**, Windows puts some of it away into ordinary memory, and what it put away stays there for a while after there is
   room again. It begins with what counts least, and by itself Direct3D counts only textures that are drawn to for more than the rest: structures
   for rays in a heap of ours went first, and the light then read them from there, at 3 frames a second. So those come above everything, the

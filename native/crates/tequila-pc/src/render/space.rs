@@ -694,6 +694,8 @@ struct Backing {
     free: TilePool,
     /// Do not give out old spill tiles when pressure returns to Normal.
     beside: TilePool,
+    /// What is given memory now is to have the card's, however little is left ([`Space::hold_on_card`]).
+    on_card: bool,
     /// Bytes of active, individually dealt heaps requested on the card.
     local: u64,
     /// Where each granule's memory lies.
@@ -1989,9 +1991,34 @@ impl Space {
         Ok(shown && !needed)
     }
 
+    /// As [`Self::hold`], for memory that shaders write in every frame: new heaps for it are the card's even where those of other buffers go beside it
+    /// ([`Placement::spill_now`]). Windows then puts away what counts less, as it does for a buffer that had all of its memory from the start.
+    pub(super) fn hold_on_card(&self, address: u64, len: u64) -> Result<bool, String> {
+        {
+            let mut b = self.lock();
+            b.on_card = true;
+            let done = self.back_locked(&mut b, address, len, false);
+            b.on_card = false;
+            done?;
+        }
+        self.hold(address, len)
+    }
+
+    /// How many of these bytes have memory that is not the card's.
+    pub(super) fn beside_card(&self, address: u64, len: u64) -> u64 {
+        let b = self.lock();
+        Self::touched(address, len).filter(|(g, _)| b.places.get(g).is_some_and(|tile| b.heap(tile.0).is_ok_and(|heap| !heap.local))).count() as u64 * GRANULE
+    }
+
     /// Whether any granule in `[address, address + len)` is showing the title's own memory in place.
     pub(crate) fn any_shown(&self, address: u64, len: u64) -> bool {
         Self::holds(address, len) && Self::touched(address, len).any(|(g, _)| self.shown_at(g) != 0)
+    }
+
+    /// Whether the window these bytes begin in shows nothing there, not even a tile of a buffer that is gone ([`Self::frame`]): it reads as noughts.
+    pub(super) fn shows_nothing(&self, address: u64, len: u64) -> bool {
+        let b = self.lock();
+        Self::holds(address, len) && !Self::touched(address, len).any(|(g, _)| b.shown.contains_key(&((g / PER) as u32, 0, (g % PER) as u32)))
     }
 
     fn forget_copy(&self, b: &mut Backing, g: u64) {
@@ -2461,7 +2488,7 @@ impl Space {
             if self.granule(g) == 0 {
                 if !b.places.contains_key(&g) {
                     // Use local holes before growing either pool. Never change the memory of a published tile.
-                    let mut spill = b.free.is_empty() && self.placement.spill_now(b, self.pressure());
+                    let mut spill = b.free.is_empty() && !b.on_card && self.placement.spill_now(b, self.pressure());
                     if b.free_in(spill).is_empty() {
                         let hurry = std::time::Instant::now();
                         let heap = make(spill).map_err(|why| undo(b, &fresh, why))?;
