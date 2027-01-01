@@ -132,6 +132,23 @@ pub(super) fn of(plan: &Plan, hash: Option<u64>, across: Option<u32>) -> u32 {
     }
 }
 
+/// What of a dispatch the card does not do, in words: groups beyond [`PART`] in y or z, and in x for a program that runs in one part. (The finale at the
+/// airport asks for some 140,000 in y.)
+pub(super) fn left_out(groups: [u32; 3], parts: u32) -> Option<String> {
+    let over = [parts <= 1 && groups[0] > PART, groups[1] > PART, groups[2] > PART];
+    over.contains(&true).then(|| format!("asks for {} x {} x {} groups, and no more than {PART} in a row are done", groups[0], groups[1], groups[2]))
+}
+
+/// Says it once for each program, and for no more than a few.
+pub(super) fn say(hash: Option<u64>, what: &str) {
+    static SAID: std::sync::Mutex<Vec<Option<u64>>> = std::sync::Mutex::new(Vec::new());
+    let mut said = SAID.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if said.len() < 16 && !said.contains(&hash) {
+        said.push(hash);
+        tracing::warn!("PC renderer: compute program {:016x} {what}: a part of its work is left out", hash.unwrap_or(0));
+    }
+}
+
 /// What cuts them.
 pub(super) struct Parts {
     signature: ID3D12RootSignature,
@@ -207,6 +224,13 @@ impl Parts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_cut_from_a_dispatch_is_said() {
+        assert_eq!([left_out([PART, PART, 1], 1), left_out([3 * PART, 1, 1], 3)], [None, None]);
+        assert!(left_out([1, 140_559, 1], 1).unwrap().contains("1 x 140559 x 1"));
+        assert!(left_out([PART + 1, 1, 1], 1).is_some() && left_out([1, 1, PART + 1], 2).is_some());
+    }
 
     #[test]
     fn only_complete_gather_tiles_can_pair() {

@@ -2722,6 +2722,9 @@ impl Recorder {
                 groups[1] = rows;
                 self.tally.trimmed_34fb += 1;
             }
+            if indirect.is_none() && let Some(said) = parts::left_out(groups, parts) {
+                parts::say(self.hashes()[0], &said);
+            }
             let began = slow::begins();
             match indirect {
                 _ if full_pt::enabled() && self.pt_skips() => {}
