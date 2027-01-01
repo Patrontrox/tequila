@@ -11,6 +11,7 @@
 
 ### Fixes
 - **Open gates no longer throw a closed gate's flickering shadow (Native, ray tracing):** switch "Each gate casts its own shadow" on the Tests page, on. By **peter**.
+- **Looking for the cause of a standstill can no longer hang the game (Native):** when the game stands still or has a long frame, Tequila looks at where its threads are. A thread stopped while it loaded a module made both wait for ever. By **Ranyery Coutinho**.
 - **Graphics memory comes back after the map and the menus, every time (Native):** after two visits it used to stay taken for the rest of the game. By **napfkuchen1**.
 - **The full crash record costs frames only for who asks for it (Native):** a stray space or an unknown word in `LARP_D3D12_DRED` turned it on. By **napfkuchen1**.
 - **A full memory does not end the game at once (Native, by albiiced):** where the card has no memory for a block of buffers, blocks nobody uses any more are given back and it is tried again, twice at most.
