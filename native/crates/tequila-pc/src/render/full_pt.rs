@@ -1015,7 +1015,7 @@ fn panes(beside: &Beside, water: u32) {
     }
     own_root(list, own, w, at, shifts, &words);
     // SAFETY: as in `own_root`.
-    unsafe { pane_passes(list.list, own, if water != 0 { &own.water } else { &own.glass }, water != 0, &words) };
+    unsafe { pane_passes(list.list, own, if water != 0 { &own.water } else { &own.glass }, water != 0, &words, &|_| {}) };
     static ONCE: std::sync::Once = std::sync::Once::new();
     static WET: std::sync::Once = std::sync::Once::new();
     if water != 0 {
@@ -1029,7 +1029,7 @@ fn panes(beside: &Beside, water: u32) {
 /// # Safety
 /// `l` is open with our root signature and its arguments set (`own_root`), and
 /// `glassInputs` has run.
-unsafe fn pane_passes(l: &ID3D12GraphicsCommandList7, own: &Own, g: &Panes, wet: bool, words: &[u32; 16]) {
+unsafe fn pane_passes(l: &ID3D12GraphicsCommandList7, own: &Own, g: &Panes, wet: bool, words: &[u32; 16], mark: &dyn Fn(&'static str)) {
     // SAFETY: the caller's; the counts are written by the tally alone and read
     // by the card's front end after it.
     unsafe {
@@ -1043,10 +1043,13 @@ unsafe fn pane_passes(l: &ID3D12GraphicsCommandList7, own: &Own, g: &Panes, wet:
         if words[14] & GRID != 0 {
             go(&own.grid, 48 / 8, 48 * 12 / 8);
         }
+        mark("find");
         go(&g.find, FULL.0, FULL.1);
+        mark("tally");
         go(&g.tally, 1, 1);
         // (water: not every pixel has a ray, but each is mixed)
-        for (state, at) in [(&g.trace, 0), (&g.mix, if wet { 16 } else { 0 })] {
+        for (state, at, name) in [(&g.trace, 0, "trace"), (&g.mix, if wet { 16 } else { 0 }, "mix")] {
+            mark(name);
             l.SetPipelineState(state);
             l.ExecuteIndirect(&own.steps.indirect, 1, &g.orders, at, None, 0);
             everything(l);
@@ -1817,11 +1820,11 @@ mod tests {
             early[14] |= EARLY;
             list.SetComputeRoot32BitConstants(0, 16, early.as_ptr().cast(), 0);
             mark("glass");
-            pane_passes(&list, own, &own.glass, false, &early);
+            pane_passes(&list, own, &own.glass, false, &early, &mark);
             early[1] = 2 | 16 << 8;
             list.SetComputeRoot32BitConstants(0, 16, early.as_ptr().cast(), 0);
             mark("water");
-            pane_passes(&list, own, &own.water, true, &early);
+            pane_passes(&list, own, &own.water, true, &early, &mark);
             rays::barrier(&list);
             list.CopyBufferRegion(&calm, 0, &world, HELD, 16);
             rays::barrier(&list);
