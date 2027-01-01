@@ -10,6 +10,7 @@
 //! The window is the engine's own ([`crate::system`] makes it); [`frames`] counts what it shows, and [`pictures`] of it are for whoever asks.
 use std::collections::BTreeMap;
 use std::mem::ManuallyDrop;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
@@ -323,6 +324,22 @@ fn borderless() -> bool {
     })
 }
 
+/// The card was lost here once because somebody drew into the window's buffers by the engine's queue, as a mod's menu may do right before a present. Only
+/// the queue a window's buffers were made on may write them; a list of another's removes the device ([`is_a_guests`]). Nobody can tell beforehand who does
+/// that, so from the next start on the buffers stay on the engine's queue, where such a menu may write them. Generated pictures come out less evenly then,
+/// so nobody else has it. (After Mandy's `render/guests.rs`, `a40f82ee1` by OreoFR, GPL-3.0-or-later.)
+static GUEST: AtomicBool = AtomicBool::new(false);
+
+/// Said at the start, before there is a window.
+pub(crate) fn lost_to_a_guest() {
+    GUEST.store(true, Relaxed);
+}
+
+/// Whether the card went because a list of one queue's wrote what belongs to another's (`DXGI_ERROR_ACCESS_DENIED`).
+pub(super) fn is_a_guests(code: u32) -> bool {
+    code == 0x887a_002b
+}
+
 /// `LARP_PRESENT_QUEUE`: the window has a queue of its own (`0`: never); else with generated pictures, with neural rendering beside the
 /// engine's frame, where the end of a frame runs beside the next one, and on cards with less than 10 GB. (Not for Frame Warp alone: what it goes by is taken when its list is recorded, and the engine's
 /// queue, which else waits for the window's before each frame, stands still 0.2 ms less.)
@@ -334,6 +351,9 @@ fn presents_apart() -> bool {
     });
     // (Asked for, not made now: in films there may be none, and the window is not to change with each of them.)
     said.unwrap_or_else(|| {
+        if GUEST.load(Relaxed) {
+            return false;
+        }
         super::generate::asked().0 > 0
             || generated::beside() && super::neural::asked()
             || overlap::wanted()

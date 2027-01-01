@@ -131,6 +131,9 @@ pub(crate) fn ended(device: &ID3D12Device, what: &str) -> ! {
     super::neural::lost();
     // SAFETY: a plain query.
     let code = unsafe { device.GetDeviceRemovedReason() }.err().map_or(DXGI_ERROR_DEVICE_REMOVED.0, |why| why.code().0) as u32;
+    if super::screen::is_a_guests(code) {
+        crate::settings::window_by_engine();
+    }
     // (Last, as the launcher looks for it: what it shows of the end goes by this number, whatever language Windows' text is in.)
     crate::system::lost(&format!("{what}{}; dxgi_removal_reason={code:#010x}", told(device)), code)
 }

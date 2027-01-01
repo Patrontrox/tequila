@@ -554,6 +554,10 @@ pub fn load(path: PathBuf) {
     pad_menu::load(file.entries().map(|e| (e.key, e.value)));
     let mut opts = options(&path, &file);
     let turned_off = without_what_lost_the_card(&path, &mut opts);
+    if by_engine(&path).exists() {
+        crate::render::lost_to_a_guest();
+        tracing::info!("the card was lost once as somebody drew over the picture: the window's buffers stay on the engine's queue (without {} no more)", by_engine(&path).display());
+    }
     vipt_goes_before_path_tracing(&mut opts);
     path_tracing_brings_its_denoiser(&mut opts);
     let set = opts.iter().filter(|o| o.value().is_some());
@@ -592,6 +596,21 @@ pub(crate) fn trouble() -> Option<String> {
 /// Beside the settings: the option the card was lost with, for the next start.
 fn loss(path: &Path) -> PathBuf {
     path.with_file_name("lost-with.txt")
+}
+
+/// Beside the settings: the window's buffers stay on the engine's queue (`render::lost_to_a_guest`).
+fn by_engine(path: &Path) -> PathBuf {
+    path.with_file_name("window-by-engine.txt")
+}
+
+/// The card's device is gone because somebody drew into the window's buffers by another queue than theirs: whoever did it once does it again.
+/// (The program ends now.)
+pub(crate) fn window_by_engine() {
+    let Some(path) = STATE.try_lock().ok().and_then(|s| s.as_ref().map(|s| by_engine(&s.path))) else { return };
+    match std::fs::write(&path, "1") {
+        Ok(()) => tracing::warn!("settings: the card was lost as somebody drew over the picture, as a mod's menu does: from the next start on the window is ready for that"),
+        Err(e) => tracing::warn!("settings: the next start does not know that somebody draws over the picture: {e}"),
+    }
 }
 
 /// The card's device is gone, or a library crashed, and this option, which is on, may be why: the next start turns it off. (The program ends now.)
@@ -855,7 +874,7 @@ fn tell_ours(what: Ours, value: Option<f64>) {
         Ours::TracedMirrors => crate::render::pt::changing(|| trials::tell(what, value)),
         Ours::TracedLight => crate::render::pt::change_light(|| trials::tell(what, value)),
         Ours::SteadyLight | Ours::SteadyLeaves | Ours::TickPacing | Ours::TexturePacing | Ours::MemoryGuard | Ours::RrWater | Ours::TracedView | Ours::TracedGlow | Ours::TracedBounces | Ours::TracedWater | Ours::TracedGlass | Ours::TracedLamps | Ours::FullPaths | Ours::LivelyReflections | Ours::ReflexWithin | Ours::GlassGuard | Ours::LeafShadows | Ours::MirrorScreen | Ours::VertexShapes
-        | Ours::FacadePrograms | Ours::FineReflections | Ours::FartherReflections | Ours::LightingParts | Ours::WorkersLook | Ours::LightsFirst | Ours::WorkersYield | Ours::CoresApart | Ours::GatesApart | Ours::FastReads | Ours::SeeThroughAhead | Ours::CardLoad | Ours::SideBySide | Ours::EngineFunctions | Ours::LessRam | Ours::FineHair | Ours::DetailedLog => trials::tell(what, value)
+        | Ours::FacadePrograms | Ours::ShorterLights | Ours::FineReflections | Ours::FartherReflections | Ours::LightingParts | Ours::WorkersLook | Ours::LightsFirst | Ours::WorkersYield | Ours::CoresApart | Ours::GatesApart | Ours::FastReads | Ours::SeeThroughAhead | Ours::CardLoad | Ours::SideBySide | Ours::EngineFunctions | Ours::LessRam | Ours::FineHair | Ours::DetailedLog => trials::tell(what, value)
     }
 }
 

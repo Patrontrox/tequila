@@ -228,6 +228,7 @@ mod indirect_cost;
 #[cfg(test)]
 mod space_cost;
 
+pub(crate) use screen::lost_to_a_guest;
 pub(crate) use files::Landing;
 pub use prepare::{compile_everything, only_compiles};
 pub use start::Places;
