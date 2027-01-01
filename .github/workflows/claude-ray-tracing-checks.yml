@@ -25,13 +25,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [probes, paths]
+        include:
+          - { part: probes, warp: 1.0.23, water: 1 }
+          - { part: paths, warp: 1.0.23, water: 0 }
+          - { part: paths, warp: 1.65535.23-preview, water: 1 }
+          - { part: paths, warp: 1.0.20, water: 1 }
     defaults:
       run:
         shell: pwsh
         working-directory: native
     env:
-      WARP: 1.0.23
+      WARP: ${{ matrix.warp }}
+      TEQUILA_PT_WATER: ${{ matrix.water }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

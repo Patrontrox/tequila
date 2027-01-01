@@ -1592,6 +1592,8 @@ mod tests {
         const LIGHT: u64 = FG as u64 + PIXELS * 16;
         const LEAF: u64 = FG as u64 + PIXELS * 40;
         const TICK: u32 = 10; // (below 4 the empty buffer says there are leaves everywhere)
+        // Microsoft's software card (1.0.23) goes in the middle of the water's rays; `TEQUILA_PT_WATER=0` leaves the water out.
+        let water = std::env::var("TEQUILA_PT_WATER").map_or(true, |v| v != "0");
         let gpu = Gpu::get().expect("a card");
         let device = &gpu.device;
         let own: &Own = Box::leak(Box::new(make_own(device).expect("every pipeline")));
@@ -1824,7 +1826,9 @@ mod tests {
             early[1] = 2 | 16 << 8;
             list.SetComputeRoot32BitConstants(0, 16, early.as_ptr().cast(), 0);
             mark("water");
-            pane_passes(&list, own, &own.water, true, &early, &mark);
+            if water {
+                pane_passes(&list, own, &own.water, true, &early, &mark);
+            }
             rays::barrier(&list);
             list.CopyBufferRegion(&calm, 0, &world, HELD, 16);
             rays::barrier(&list);
@@ -1897,6 +1901,10 @@ mod tests {
         eprintln!("glass: {low} to {high}, beside it {}", half_of(false).fold(0.0f32, f32::max));
         // Ours looks up at the sky, or down at what lies under it (a part of it).
         assert!(low > 0.1 && high < 0.52 && half_of(false).all(|v| v == 0.0), "{low} {high}");
+        if !water {
+            eprintln!("water: left out");
+            return;
+        }
         let (none, water) = wet.split_at(wet.len() / 2);
         let (low, high) = water.iter().fold((f32::MAX, 0.0f32), |(a, b), v| (a.min(*v), b.max(*v)));
         eprintln!("water: {low} to {high}, above it {}", none.iter().fold(0.0f32, |a, b| a.max(*b)));
