@@ -446,6 +446,10 @@ mod priority_scan {
                             if value != 0 {
                                 consumed[(value - 1) as usize].fetch_add(1, Ordering::Relaxed);
                                 left.fetch_sub(1, Ordering::Release);
+                            } else {
+                                // The producer deliberately yields before publishing. On a busy
+                                // runner, spinning here can starve it for an entire time slice.
+                                std::thread::yield_now();
                             }
                         }
                     });
@@ -463,7 +467,7 @@ mod priority_scan {
                         let seq = AtomicU32::from_ptr(queue.add(8 + index * size_of::<u32>()).cast());
                         while seq.load(Ordering::Acquire) != cursor {
                             assert!(Instant::now() < deadline, "ring did not free a slot");
-                            std::hint::spin_loop();
+                            std::thread::yield_now();
                         }
                         write.store(cursor.wrapping_add(1), Ordering::Relaxed);
                         if n % 32 == 0 {

@@ -100,8 +100,10 @@ fn kept_by_room() -> bool {
 /// let go of 76,173 and read 6.1 GiB. And it went by what is free with the kept ones counted: where they themselves took the card
 /// under [`KEPT_FREE`], all but [`KEPT_CAP_TRIM`] went at once, were kept anew, and went again. Counted without them the cap moves
 /// with the room and there is nothing to go back and forth between.
-fn kept_fitting(room: u64, used: u64, kept: u64) -> u64 {
-    room.saturating_sub(used.saturating_sub(kept)).saturating_sub(KEPT_FREE).clamp(KEPT_CAP_TRIM, KEPT_CAP_LARGE)
+fn kept_fitting(room: u64, used: u64, spare: u64, kept: u64) -> u64 {
+    // Eviction can move bytes from kept to reusable heap space without reducing DXGI usage.
+    // Count that filtered space just as kept_room does. Pressure limits still use actual usage.
+    room.saturating_sub(used.saturating_sub(spare.saturating_add(kept))).saturating_sub(KEPT_FREE).clamp(KEPT_CAP_TRIM, KEPT_CAP_LARGE)
 }
 
 // Nerr / beef-71 ab44cbd (GPL-3.0-or-later). The first sixteenth is typically stranded in live heaps.
@@ -180,7 +182,7 @@ impl Recycle {
         match budget {
             Some((room, _)) if automatic && self.trim && room <= 12 << 30 => most.min(KEPT_CAP_TRIM),
             // By the room there is ([`kept_fitting`]); the reserve of [`kept_room`] holds as before.
-            Some((room, used)) if automatic && self.trim && by_room => kept_room(budget, spare, kept, beside).min(kept_fitting(room, used, kept)),
+            Some((room, used)) if automatic && self.trim && by_room => kept_room(budget, spare, kept, beside).min(kept_fitting(room, used, spare, kept)),
             Some((room, used)) if automatic && self.trim && room.saturating_sub(used) < KEPT_FREE => most.min(KEPT_CAP_TRIM),
             _ => most,
         }
@@ -3051,6 +3053,27 @@ mod pressure_tests {
     }
 
     #[test]
+    fn reusable_heap_space_does_not_trigger_repeated_cache_evictions() {
+        const MIB: u64 = 1 << 20;
+        let recycle = Recycle { pressure: Pressure::Normal, short: false, trim: true };
+        let room = 14_210 * MIB;
+        let initial = recycle.limit_by(Some((room, room - 4000 * MIB)), 0, 0, 0, None, true);
+        assert_eq!(initial, 1440 * MIB);
+        for quarters in 0..=4 {
+            let (mut kept, mut spare) = (initial, 0);
+            for _ in 0..200 {
+                // Another allocation takes 200 MiB. No new textures arrive to fill the holes.
+                let used = room - 3800 * MIB + kept + spare;
+                let cap = recycle.limit_by(Some((room, used)), spare, kept, 0, None, true);
+                let evicted = kept.saturating_sub(cap);
+                kept -= evicted;
+                spare += evicted * quarters / 4;
+                assert_eq!(kept, 1240 * MIB, "{quarters}/4 of evicted bytes stayed in heaps");
+            }
+        }
+    }
+
+    #[test]
     fn what_is_kept_goes_by_the_room_without_itself() {
         const MIB: u64 = 1 << 20;
         // `free`: of the card's memory, with `kept` of textures nobody shows on it.
@@ -3086,7 +3109,7 @@ mod pressure_tests {
         let room = 16u64 << 30;
         let calm = Recycle { pressure: Pressure::Normal, short: false, trim: true };
         assert_eq!(calm.limit_by(Some((room, room - 4096 * MIB)), 0, 0, 3000 * MIB, None, true), 0);
-        assert_eq!(kept_fitting(14_210 * MIB, 11_300 * MIB, 742 * MIB), (14_210 - 11_300 + 742 - 2560) * MIB);
+        assert_eq!(kept_fitting(14_210 * MIB, 11_300 * MIB, 0, 742 * MIB), (14_210 - 11_300 + 742 - 2560) * MIB);
     }
 
     #[test]
