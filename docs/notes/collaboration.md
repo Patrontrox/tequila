@@ -5,6 +5,7 @@ Who works on what in `Patrontrox/tequila`, so that nobody writes over the other.
 ## State on 2026-12-31
 
 - Base: `experimental` at `2485d89bdacfc4c9549569f3aca75925f00f7c34`. Nobody pushes to it now; changes come as pull requests inside this fork.
+- **The owner's rule since 1 January 2027: there are two branches, `experimental` and `main`.** All work is pushed to `experimental`, no others are made, and nothing goes to `main` until the owner says so. A push to `experimental` that changes more than documents publishes a test build, unless its last commit says `[skip ci]`. What is said of other branches below is history.
 - `main` is `dc9231d5`. The branches `pr/*` hold single changes meant for upstream; `claude/bcpack-avx512` and `wip-mesh-as-vertices` (`cead76a1`) are old, the second is contained in `wip-corners`.
 - GitHub Actions works again. `experimental` at the base above is built and out as v1.0.1-test.21. Of `wip-corners` there is no Windows build, and its changes below `crates/larp-shader` are unchecked with the classic renderer, which only compiles there.
 
