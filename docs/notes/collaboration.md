@@ -50,9 +50,9 @@ No gain in frame rate or latency has been measured for anything on `wip-corners`
 
 ## Reparto solicitado por Juanlu el 1 de enero de 2027
 
-Codex también se encarga de revisar todos los repositorios del inventario de
+Claude y Codex comparten la revisión de todos los repositorios del inventario de
 `docs/notes/followed-repos.md`, incluidos los listados de PortWatch y activity.wtf.
-Este seguimiento comparte la carga con Claude. Antes de empezar una integración,
+Ambos mantienen esta responsabilidad; no se asigna en exclusiva a Codex. Antes de empezar una integración,
 comprobar la actividad y las notas del otro agente para evitar trabajo duplicado.
 
 Prioridades del propietario: máxima fidelidad gráfica, máximos FPS y mínima
@@ -65,3 +65,16 @@ inspección del código. La validación en GPU sigue pendiente cuando no se ejec
 
 Esta nota registra el encargo. No acredita una nueva revisión completa del
 inventario ni modifica las rutinas programadas de Claude o ChatGPT.
+
+
+## Investigación en curso de Codex
+
+- Renderizador. Los errores «a window» llegan de CreateReservedResource en
+  render/space.rs. Revisar la creación de ventanas de 2 * STEP y el consumo de
+  recursos del ejecutor antes de atribuirlos a un fallo de dibujo.
+- Path Tracing. Revisar la coherencia de full_paths entre When::Now en el menú
+  y enabled() almacenado en OnceLock. El perfil cambia durante la partida,
+  pero activar las pasadas depende del arranque. No cambiar esta semántica
+  sin comprobar los dos comportamientos.
+- La ejecución Windows 53198127788 seguía en curso al iniciar esta investigación.
+  Estas observaciones son hipótesis de trabajo, sin corrección validada todavía.
