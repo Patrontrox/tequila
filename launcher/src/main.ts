@@ -1,3 +1,4 @@
+import { isFullPathsOn } from './full-paths'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
@@ -1271,9 +1272,9 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
   const enableVipt = key === 'vipt' && nextValue === 'on'
   if (enableVipt) {
     values.path_tracing = pendingSettingWrites.path_tracing = 'off'
-    if (settingValue('full_paths') === 'on') values.full_paths = pendingSettingWrites.full_paths = 'off'
+    if (isFullPathsOn(settingValue('full_paths'))) values.full_paths = pendingSettingWrites.full_paths = 'off'
   }
-  if (key === 'full_paths' && nextValue === 'on' && settingValue('vipt') === 'on') {
+  if (key === 'full_paths' && isFullPathsOn(nextValue) && settingValue('vipt') === 'on') {
     values.vipt = pendingSettingWrites.vipt = 'off'
   }
   const ptMode: PathTracing = nextValue === 'lite' || nextValue === 'full' ? nextValue : 'off'
