@@ -554,6 +554,7 @@ pub fn load(path: PathBuf) {
     pad_menu::load(file.entries().map(|e| (e.key, e.value)));
     let mut opts = options(&path, &file);
     let turned_off = without_what_lost_the_card(&path, &mut opts);
+    vipt_goes_before_path_tracing(&mut opts);
     path_tracing_brings_its_denoiser(&mut opts);
     let set = opts.iter().filter(|o| o.value().is_some());
     let (later, now): (Vec<_>, Vec<_>) = set.partition(|o| idle(o.def));
@@ -632,6 +633,45 @@ fn path_tracing_brings_its_denoiser(opts: &mut [Opt]) {
         o.pick = choice(o.def, "on").flatten();
         o.running = o.pick;
         tracing::info!("settings: ray_reconstruction = on, which path tracing needs");
+    }
+}
+
+/// Both light the whole picture, and VIPT waits while the other one runs. A file may have both, from when Path Tracing did nothing (test 25 and 26):
+/// then VIPT is what the player saw. The file stays as it is.
+fn vipt_goes_before_path_tracing(opts: &mut [Opt]) {
+    let on = |opts: &[Opt], target| opts.iter().any(|o| o.def.target == target && o.value().is_some_and(|v| v != 0.0));
+    if !on(opts, Target::Vipt) || !on(opts, Target::PathTracing) {
+        return;
+    }
+    if let Some(o) = opts.iter_mut().find(|o| o.def.target == Target::PathTracing && o.env.is_none()) {
+        o.pick = choice(o.def, "off").flatten();
+        o.running = o.pick;
+        tracing::info!("settings: path_tracing stays off, for VIPT is on");
+    }
+}
+
+/// Which others go off when this one is turned on: each of them lights the whole picture.
+fn instead_of(target: Target) -> &'static [&'static str] {
+    match target {
+        Target::Vipt => &["path_tracing", "full_paths"],
+        Target::PathTracing | Target::Ours(Ours::FullPaths) => &["vipt"],
+        _ => &[],
+    }
+}
+
+/// The player turned one of the path tracers on in a menu: the others go off, in the file too, as in the launcher.
+fn others_go_off(target: Target) {
+    if wanted(target).is_none_or(|v| v == 0.0) {
+        return;
+    }
+    for &key in instead_of(target) {
+        if !SETTINGS.iter().any(|def| def.key == key && wanted(def.target).is_some_and(|v| v != 0.0)) {
+            continue;
+        }
+        let done = named(key, "off").and_then(|pick| take(key, pick)).and_then(|(path, def)| keep_chosen(&path, def));
+        if let Err(why) = done {
+            tracing::warn!("settings: {key} stays on beside another path tracer: {why}");
+        }
     }
 }
 
@@ -739,13 +779,8 @@ fn tell(o: &Opt) {
         Target::Fsr4Int8 => crate::render::fsr::ask_own(value == Some(1.0)),
         Target::FsrVersion => crate::render::fsr::ask_3_1(value == Some(3.1)),
         Target::PathTracing => {
-            // VIPT 0.4.2 by noasden replaces legacy Native Path Tracing unless LARP_LEGACY_PT=1.
-            let legacy = std::env::var("LARP_LEGACY_PT").ok().as_deref() == Some("1");
-            let mode = if legacy {
-                crate::render::pt::ProfileMode::from_u8(value.unwrap_or_default() as u8)
-            } else {
-                crate::render::pt::ProfileMode::Off
-            };
+            // (Tequila 1.2 left this one for VIPT. Here it stays beside VIPT, for it has what the Tests page adds to it: one of them at a time.)
+            let mode = crate::render::pt::ProfileMode::from_u8(value.unwrap_or_default() as u8);
             if let Err(why) = crate::render::pt::ask_mode(mode as u8) {
                 tracing::warn!(why, ?mode, "Path Tracing unavailable");
             }
@@ -1007,6 +1042,9 @@ pub(crate) fn reset_reno4() -> Result<(), String> {
 pub(crate) fn choose(key: &str, pick: Option<usize>) -> Result<(), String> {
     let (path, def) = take(key, pick)?;
     let kept = keep_chosen(&path, def);
+    if kept.is_ok() {
+        others_go_off(def.target);
+    }
     if kept.is_ok() && matches!(def.target, Target::PathTracing | Target::Ours(Ours::FullPaths)) {
         path_tracing_chosen(&path);
     }
@@ -1190,6 +1228,11 @@ fn begin_vipt() {
     use crate::render::vipt;
     if let Err(why) = try_out("vipt", "on") {
         return crate::panels::brief(&format!("VIPT: {why}"));
+    }
+    if wanted(Target::PathTracing).is_some_and(|v| v != 0.0)
+        && let Err(why) = try_out("path_tracing", "off")
+    {
+        tracing::warn!("settings: VIPT waits for Path Tracing: {why}");
     }
     vipt::owe();
     if !vipt::ready() {

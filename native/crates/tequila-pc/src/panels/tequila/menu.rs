@@ -229,7 +229,7 @@ const UPSCALING_ORDER: &[&str] = &[
 const FRAME_GEN_ORDER: &[&str] = &["frame_generator", "frame_generation", "cutscene_gate", "reflex", "amd_anti_lag2", "frame_warp", "frame_warp_reach"];
 const RAY_TRACING_ORDER: &[&str] = &[
     "ray_tracing", "ray_reconstruction", "rr_preset", "beer_rr", "water_steady", "water_brightness", "water_sharpness",
-    "vipt", "vipt_profile", "vipt_split", "standalone_rtao", "path_tracing", "distant_rt_shadows", "hw_rt_host", "hw_rt_positions",
+    "vipt", "vipt_profile", "vipt_split", "path_tracing", "standalone_rtao", "distant_rt_shadows", "hw_rt_host", "hw_rt_positions",
     "hw_rt_compact", "full_reflections", "reflection_estimate", "light_estimate",
     "mirror_light", "water_light", "neutral_probe", "fog_cap", "shadow_lift",
     "rt_directional_shadows", "softer_shadow_noise", "rt_local_shadows", "rt_lod_light_shadows", "rt_dynamic_shadows",
@@ -299,9 +299,6 @@ fn on_page(page: usize) -> PageRows {
     let mut all: Vec<_> = settings::shown().into_iter().filter(|o| !o.def.at_launch() && page_of(o.def) == page).collect();
     if page == FRAME_GEN_PAGE && render::antilag::requested().is_none() {
         all.retain(|o| o.def.target != Target::Ours(Ours::AntiLag2));
-    }
-    if page == RAY_TRACING_PAGE && std::env::var("LARP_LEGACY_PT").ok().as_deref() != Some("1") {
-        all.retain(|o| o.def.key != "path_tracing");
     }
     if page == HDR_FX_PAGE && render::hdr::is_renodx() {
         all.retain(|o| !matches!(o.def.key, "hdr_brightness_multiplier" | "hdr_peak_nits"));

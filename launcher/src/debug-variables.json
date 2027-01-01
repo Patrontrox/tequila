@@ -570,7 +570,6 @@
 {"name": "LARP_LDS_SCAN", "in": "classic", "about": "LARP_LDS_SCAN (on unless 0, off or false): the wave reductions and prefix sums of scan_blocks go through LDS (larp-more-better v0.6.3)."},
 {"name": "LARP_LEAVE_OUT", "in": "native", "about": "Heap defrag and heat haze (LARP_LEAVE_OUT, written whole by the row)."},
 {"name": "LARP_LEGACY_MUL_FAST", "in": "classic", "about": "LARP_LEGACY_MUL_FAST=0 (Tequila, from nerofrizzy's 86cb4e1) keeps every guarded legacy product as the console computes it.", "value": "0"},
-{"name": "LARP_LEGACY_PT", "in": "native", "about": "Says for this run which is kept."},
 {"name": "LARP_LEGACY_SETTINGS", "in": "native", "about": "Their lines stay as they are (the launcher takes them out when a setting is reset), and that they do nothing is said once, not as a warning for each. LARP_LEGACY_SETTINGS=0: none counts as ours.", "value": "0"},
 {"name": "LARP_LEG_IK_GUARD", "in": "native", "about": "LARP_LEG_IK_GUARD=0: legs and feet of someone without a physical body are worked out all the same, which may end the game.", "value": "0"},
 {"name": "LARP_LENS_FLARE", "in": "native"},

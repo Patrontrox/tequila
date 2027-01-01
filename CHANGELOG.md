@@ -17,6 +17,7 @@
 - **More switches on the Tests page (Native):** "Lighting work in parallel", "Workers wait awake" and "Graphics work side by side" were variables of the Debug tab. What was typed there moves into them. What each does by itself is as before.
 
 ### Fixes
+- **Path Tracing Lite and Full work again (native version):** since test 25 the choice was shown and did nothing, and with it the switches of the Tests page that belong to Path Tracing Full (mirrors, glass, water, lamps, signs, bounces). Tequila 1.2 had put VIPT in its place. Now both are there, in the launcher, F10 and F1, and turning one on turns the other off. Where the file has both on, VIPT runs.
 - **Open gates no longer throw a closed gate's flickering shadow (Native, ray tracing):** switch "Each gate casts its own shadow" on the Tests page, on. By **peter**.
 - **Looking for the cause of a standstill can no longer hang the game (Native):** when the game stands still or has a long frame, Tequila looks at where its threads are. A thread stopped while it loaded a module made both wait for ever. By **Ranyery Coutinho**.
 - **Graphics memory comes back after the map and the menus, every time (Native):** after two visits it used to stay taken for the rest of the game. By **napfkuchen1**.

@@ -4611,7 +4611,6 @@ export default {
   "Debug variable LARP_DS_BT_SPEAKER": "Sonido por el altavoz del mando DualSense conectado por Bluetooth.",
   "Debug variable LARP_HDR_AUTO": "Enciende el HDR de Windows cuando el juego lo va a usar y lo apaga al cerrar. 0 no toca el interruptor de Windows.",
   "Debug variable LARP_HUD_SIDE": "Nombre antiguo de LARP_PANEL_CORNER: en qué esquina sale el panel de rendimiento.",
-  "Debug variable LARP_LEGACY_PT": "1 vuelve al Path Tracing antiguo de la versión nativa en lugar de VIPT 0.4.2.",
   "Debug variable LARP_LONG_NOISE": "Usa un ruido que tarda más en repetirse. 0 deja los ocho pasos del juego.",
   "Debug variable LARP_MOD_TITLE_SIZE": "Da a los mods el tamaño original del juego, que es como VISE lo reconoce. 0 deja el tamaño que tiene en memoria.",
   "Debug variable LARP_PACK_EH_TUNING": "Niebla ajustada al preparar los shaders. 0 vuelve a la receta original. Cambiarlo obliga a prepararlos otra vez.",

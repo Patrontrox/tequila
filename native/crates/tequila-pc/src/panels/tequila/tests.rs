@@ -511,6 +511,41 @@ fn an_upscaler_mode_chosen_in_f10_is_there_after_a_restart() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+/// Tequila 1.2 read `path_tracing` and did nothing with it, and so did tests 25 and 26 of ours.
+#[test]
+fn path_tracing_is_asked_for_when_it_is_chosen_and_one_path_tracer_at_a_time() {
+    use crate::render::pt;
+    let _one = settings::alone();
+    let folder = folder("one-path-tracer");
+    let file = folder.join("settings.ini");
+    let begins = |text: &str| {
+        std::fs::write(&file, format!("[picture]\n{text}\n")).unwrap();
+        settings::load(file.clone());
+    };
+    let kept = || std::fs::read_to_string(&file).unwrap();
+    let off = settings::named("path_tracing", "off").unwrap();
+    for mode in ["lite", "full"] {
+        begins(&format!("path_tracing = {mode}"));
+        assert!(pt::light_tracing_asked(), "{mode}");
+        begins("path_tracing = off");
+        assert!(!pt::light_tracing_asked(), "{mode}");
+        settings::choose("path_tracing", settings::named("path_tracing", mode).unwrap()).unwrap();
+        assert!(pt::light_tracing_asked(), "{mode}");
+    }
+    // Both in the file: VIPT, and the file stays.
+    begins("path_tracing = full\nvipt = on");
+    assert!(!pt::light_tracing_asked());
+    assert_eq!(pick("path_tracing"), off);
+    assert!(kept().contains("path_tracing = full"));
+    // Turned on in the menu, each puts the other off, in the file as well.
+    settings::choose("path_tracing", settings::named("path_tracing", "full").unwrap()).unwrap();
+    assert!(pt::light_tracing_asked() && kept().contains("vipt = off"), "{}", kept());
+    settings::choose("vipt", settings::named("vipt", "on").unwrap()).unwrap();
+    assert!(!pt::light_tracing_asked() && kept().contains("path_tracing = off") && kept().contains("vipt = on"), "{}", kept());
+    begins("path_tracing = off\nvipt = off");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn tracing_cycles_from_off_without_duplicate_defaults() {
     let _one = settings::alone();
@@ -528,8 +563,8 @@ fn tracing_cycles_from_off_without_duplicate_defaults() {
     let page = menu::RAY_TRACING_PAGE;
     m.page = page;
     assert_eq!(m.page, page);
-    assert!(!m.rows().contains(&"path_tracing"), "legacy path_tracing is replaced by VIPT");
     for (key, values) in [
+        ("path_tracing", &["lite", "full", "off"][..]),
         ("standalone_rtao", &["on", "off"][..]),
         // (Not "vipt" itself: once on it counts as seen, and its own tests look at it as nobody asked for it.)
         ("vipt_split", &["on", "off"][..]),
