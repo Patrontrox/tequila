@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### New
+- **Cars and people are in reflections from much farther away (Classic and Native, off by default):** they came in all at once at about 100 m for a car, or 150 m with Far RT Reflections, which one saw on wet roads. With `LARP_RT_FARTHER_OBJECTS=1` it is about 300 m. It costs some FPS. By **freshdyn0**.
+
 ### Fixes
 - **Shaders that Windows loses again are made before play (Native):** Windows' shader cache sometimes drops finished shaders, and each one missing froze the game for 0.1 s and more. Everything was checked once for that, and never again. Now the game writes down which ones it missed, and the next start makes only those. `LARP_PC_STALE_CACHE_REPAIR=0` turns both off. By **freshdyn0**.
 - **Likely shaders are loaded ahead on PCs with 16 GB too (Classic):** it needed 4 GB of free memory, which such a PC rarely has while it plays. Up to 128 in a run are loaded now with 768 MB of it free, and 1 GB with the page file. `LARP_SHADER_KIN_LOW_RAM=0` turns this off. By **freshdyn0**.
@@ -14,6 +17,7 @@
 - **No trail of shade beside fast vehicles with Steady Indirect Light (native version, by Betwin Zanganeh).**
 - **Less video memory (native version, by aa-stdioh):** the hair's buffer gets its memory as it is needed, and the structures for rays keep less of each triangle while VIPT is off. "Free VRAM now" stands in F10 under Textures.
 - **Phone, TV and shop screens can be read at noon, no small squares on burning objects, and particles cannot hold the card (both, by way of Shiraz 4.2).**
+- **Lamps mirrored in water do not flicker with Max Ray Tracing (native version, by Betwin Zanganeh):** "Steady water lights" in F10 under Ray Tracing, off by default, with a brightness and a sharpness. Here it works with path tracing in water as well.
 - **The rest of the in-game menu in Spanish.**
 - **Less RAM, to be tried (native version):** two of the game's heaps that only the processor uses, 1.1 GB together, were filled at the start because they were opened for the card. "Less RAM" on the Tests page lets them fill as they are used. Off by default; how much it saves in play is not measured yet. The log now says after each step of the start, and in play, where the PC's memory goes. (The idea that these heaps are the processor's alone is from **EngineHook** and **QFV**.)
 - **The game's shapes drawn as vertex programs on NVIDIA cards (native version):** the game draws most of its world with mesh programs, which GeForce cards may run slower than the vertex programs they stand for. The shader pack now holds both, and where the title's own mesh program runs, the vertex program draws in its place. "Shapes as vertex programs" on the Tests page (on by default, on NVIDIA cards alone) turns it off and on in play. All shaders are made once more at the next start, the pack is larger, and up to 64 MB more video memory are used. Neither tried in the game nor measured: whether it is faster is not known yet. (After **Shiraz**, from **SlopFactory** and **Visix**.)

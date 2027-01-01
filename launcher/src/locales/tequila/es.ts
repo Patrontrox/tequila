@@ -2348,6 +2348,8 @@ export default {
   "Damaged undo history": "El historial para deshacer está dañado",
   "Damaged undo history for {0}": "El historial para deshacer de {0} está dañado",
   "Damaged update backup": "La copia de seguridad de la actualización está dañada",
+  "Debug variable LARP_RR_RAW_WATER_TRY": "Para probar números sueltos de las luces en el agua con el juego en marcha: un archivo con guides=1 motion=0 smooth=0 cap=0 keep=0 spread=0 even=0 waves=0 gain=0, que se relee continuamente.",
+  "Debug variable LARP_RT_FARTHER_OBJECTS": "Con 1, los coches y la gente aparecen en los reflejos desde unos 300 m, en vez de unos 100 m. Más distancia da más trabajo a la tarjeta.",
   "Debug variable LARP_AB": "Para comparar: enciende y apaga un ajuste una y otra vez en la misma partida y anota en el registro cómo va cada modo. Se escribe la variable que quieres comparar y, si quieres, los segundos de cada turno: LARP_AB=LARP_RR_WATER,2. Admite hasta ocho, unidas con +.",
   "Debug variable LARP_ABI_WIDE_LOADS": "Optimización del traductor de shaders: junta en una sola las lecturas pequeñas y seguidas de los datos que recibe un shader. Con 0 se quita. Al cambiarla, los shaders se traducen otra vez.",
   "Debug variable LARP_ACHIEVEMENT_PROGRESS": "Con 1, los avisos de logros salen también al llegar a un cuarto, la mitad y tres cuartos. Necesita LARP_ACHIEVEMENTS=1.",
