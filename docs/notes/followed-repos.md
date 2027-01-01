@@ -6,6 +6,8 @@ or first of all.
 | Repository | What it is good for | Last looked at |
 |---|---|---|
 | `recompdev/tequila` | the official version, `main` | `4d901129` |
+| `Thanontos/CNF-Inevitable-Build` (GTAHub) | Classic on CNF's code: recording threads, sun shadows far out, texture memory | its changelog, 1.0.18 (`285b8cd`) |
+| `recklessfish/cnf-v2` (GTAHub) | CNF v2 itself, compiled only, without source | its text, `ee424ca0e9` |
 | `fsamareanu/CNF-Larp-Custom` (GitHub) | Classic on CNF's code: first-use stutter, streamed textures, whole routes measured on an RTX 4090 | messages of its measurements, `a635319`; the code is on the list (`pendientes.md`) |
 | `Ememas07/tequila` | release branches and pull requests | v1.0.1-rc1 as released (`50c9e217`), pull requests up to 106; #102 taken |
 | `3DpCode/tequila` (r3d) | light, ray-traced shadows of the sun and lamps | `20bdc408` |

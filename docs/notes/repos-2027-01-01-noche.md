@@ -22,10 +22,14 @@ Código leído, no solo títulos, salvo donde se dice.
 
 ## CNF
 
-El aviso de CNF enlaza un archivo `cnf-ee424ca0e9.7z` de 226 MB en Gofile: programas ya compilados, que no se han descargado. No aparece el código de esa versión: se ha buscado el
-commit `ee424ca0e9` en nuestros clones y en los repositorios de GitHub que parecían más cercanos, y por nombre en GitHub (52 resultados) y GTAHub. Lo publicado como `CNF-Larp` en GTAHub
-es su código de primeros de diciembre de 2026. Sin código no se puede comprobar ni incorporar nada de la versión nueva.
+**CNF v2** (`v2027.01.01.10.14`, commit `ee424ca0e9`) está en `git.gtahub.st/recklessfish/cnf-v2`, copia del administrador de GTAHub. Solo hay un texto y el programa compilado (226 MB);
+no publica el código. No lo hemos descargado. Lo que su texto y los complementos de otros cuentan:
 
-Sí hay un proyecto abierto sobre su código con trabajo de hoy: `fsamareanu/CNF-Larp-Custom` (GitHub, versión clásica, muchas mediciones de tirones en rutas completas). Solo leídos los
-títulos; queda añadido al seguimiento. Lo que interesa mirar primero: preparar antes de jugar los shaders que dan tirón la primera vez (`a8cd733`, `b0c3764`) y las texturas que se
-conservan según lo que pide el juego (`272c66a`).
+- exige shader model 6.7, mallas, trazado de rayos 1.1 y VRS 2; DLSS, su generación de fotogramas (hasta x4) y Reflex; FSR en lo demás. Nosotros tenemos x6, DLSS 5 y XeSS;
+- prepara los pipelines en la pantalla de carga con una lista que viene con el programa. Nosotros también;
+- **convierte una vez el sonido del juego de XMA a PCM** (un minuto, 815 MB) y así no lo descodifica al jugar. Es la idea que nos falta mirar;
+- guarda en disco texturas ya desempaquetadas (hasta 18 GB) y otros datos (hasta 10 GB). Nosotros: Fast-Stream y la caché de DirectStorage;
+- no trae teclado ni ratón ni DLSS 5: otros los añaden. En una RX 9070 XT se ven cuadros de espejo en el suelo seco (`NeonSpecter/cnf2.0-blocky-shadows-workaround`).
+
+Con código abierto sobre CNF (GPL-3.0): `Thanontos/CNF-Inevitable-Build` (GTAHub, 1.0.18 del 23 de diciembre, versión clásica) y `fsamareanu/CNF-Larp-Custom` (GitHub, de hoy, medido en una
+RTX 4090). Leídos sus cambios escritos, no su código. Están los primeros en `pendientes.md`.
