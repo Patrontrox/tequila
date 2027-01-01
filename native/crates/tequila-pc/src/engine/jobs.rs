@@ -642,11 +642,15 @@ unsafe fn look_on(state: &State, look: Look, pool: &Pool, take: Take, count: imp
     found
 }
 
+/// On a line of the cache of its own: handles that follow each other belong to workers that are woken together.
+#[repr(align(64))]
+struct Woken(AtomicU64);
+
 /// When the worker at an event was last woken. (Two events in the same place: a wrong time now and then in a log.)
-static WOKEN: [AtomicU64; 1024] = [const { AtomicU64::new(0) }; 1024];
+static WOKEN: [Woken; 256] = [const { Woken(AtomicU64::new(0)) }; 256];
 
 fn woken(event: usize) -> &'static AtomicU64 {
-    &WOKEN[(event >> 2) % WOKEN.len()]
+    &WOKEN[(event >> 2) % WOKEN.len()].0
 }
 
 fn count(all: impl IntoIterator<Item = (What, u64)>) {
