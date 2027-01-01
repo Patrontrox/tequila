@@ -18,7 +18,7 @@ use tauri::{AppHandle, Emitter};
 use tempfile::NamedTempFile;
 use zip::ZipArchive;
 
-use crate::{config::Config, process};
+use crate::{config::Config, process, runtimes::file_error};
 
 /// The stable channel. Asked first, and alone where the player turned the experimental channel off. Its packages come
 /// with a launcher that knows nothing of our channel: this one stays ([`Installed`]).
@@ -131,6 +131,11 @@ pub struct ReleaseEntry {
     /// [`Source::channel`] of the release.
     pub channel: &'static str,
     pub is_current: bool,
+    /// Newer than this build.
+    pub is_newer: bool,
+    /// A release candidate or another version before a full one, by its tag: the dev repository publishes its
+    /// release candidates as full releases, so `prerelease` does not tell.
+    pub candidate: bool,
 }
 
 #[derive(Deserialize)]
@@ -478,7 +483,15 @@ fn check_sources(
     }
     match fetch(DEV) {
         Ok(dev) if dev.update_available => Ok(dev),
-        Ok(_) => main,
+        Ok(dev) => match main {
+            Ok(m)
+                if is_newer(&m.latest_version, &dev.latest_version)
+                    && !dev.notes.trim().is_empty() =>
+            {
+                Ok(dev)
+            }
+            other => other,
+        },
         Err(error) => {
             eprintln!("updater: {} could not be checked: {error:#}", DEV.repo);
             main
@@ -631,6 +644,7 @@ fn filter_releases(
                 return None;
             }
             let version = r.tag_name.trim().trim_start_matches(['v', 'V']).to_owned();
+            let is_newer = current_ver.as_ref().is_some_and(|cur| &parsed > cur);
             let is_current = current_ver.as_ref().is_some_and(|cur| cur == &parsed)
                 || version.eq_ignore_ascii_case(current.trim().trim_start_matches(['v', 'V']));
             let name = if r.name.trim().is_empty() {
@@ -650,6 +664,8 @@ fn filter_releases(
                 source: source.name.to_owned(),
                 channel: source.channel,
                 is_current,
+                is_newer,
+                candidate: !parsed.pre.is_empty(),
             })
         })
         .collect()
@@ -1035,7 +1051,9 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
             (iter.next().is_none() && update_shader_name(name)).then_some(clean)
         }
         ("scripts" | "licenses" | "docs", Some(_)) => Some(clean),
-        ("native", Some(_)) => crate::native::SHIPPED.contains(&trimmed).then_some(clean),
+        ("native", Some(_)) => (crate::native::SHIPPED.contains(&trimmed)
+            || crate::native::OPTIONAL_SHIPPED.contains(&trimmed))
+        .then_some(clean),
         _ => None,
     }
 }
@@ -1075,11 +1093,14 @@ fn write_atomic_file(dest: &Path, bytes: &[u8]) -> Result<()> {
         .parent()
         .context("Missing destination parent directory")?;
     fs::create_dir_all(parent)
-        .with_context(|| format!("Creating folder {}", parent.display()))?;
+        .map_err(file_error(parent))
+        .context("Creating a folder")?;
     let mut temp = NamedTempFile::new_in(parent)
-        .with_context(|| format!("Creating temp file in {}", parent.display()))?;
+        .map_err(file_error(parent))
+        .context("Creating a temp file")?;
     temp.write_all(bytes)
-        .with_context(|| format!("Writing {}", dest.display()))?;
+        .map_err(file_error(dest))
+        .context("Writing a file")?;
     temp.flush()?;
     temp.as_file().sync_all()?;
     match temp.persist(dest) {
@@ -1088,16 +1109,14 @@ fn write_atomic_file(dest: &Path, bytes: &[u8]) -> Result<()> {
             // On Windows `persist` fails if destination is read-only or locked; try explicit replace.
             let file = err.file;
             if dest.exists() {
-                fs::remove_file(dest).with_context(|| {
-                    format!(
-                        "Could not replace {} — close TEQUILA / the game before updating",
-                        dest.display()
-                    )
-                })?;
+                fs::remove_file(dest)
+                    .map_err(file_error(dest))
+                    .context("Could not replace a file — close TEQUILA / the game before updating")?;
             }
             file.persist(dest)
                 .map(|_| ())
-                .map_err(|e| anyhow!("Replacing {}: {}", dest.display(), e.error))
+                .map_err(|e| file_error(dest)(e.error))
+                .context("Replacing a file")
         }
     }
 }
@@ -1147,7 +1166,8 @@ fn plan_rollback(root: &Path, launcher_sha: &str, paths: &[PathBuf]) -> Result<(
     serde_json::to_writer(&mut manifest, &journal)?;
     manifest.sync_all()?;
     drop(manifest);
-    fs::rename(temp.path(), root.join(JOURNAL))?;
+    let journal_dir = root.join(JOURNAL);
+    fs::rename(temp.path(), &journal_dir).map_err(file_error(&journal_dir))?;
     Ok(())
 }
 
@@ -1216,9 +1236,11 @@ fn self_replace_executable(current_exe: &Path, new_bytes: &[u8]) -> Result<()> {
 
     {
         let mut f = File::create(&staged)
-            .with_context(|| format!("Staging {}", staged.display()))?;
+            .map_err(file_error(&staged))
+            .context("Staging the new launcher")?;
         f.write_all(new_bytes)
-            .with_context(|| format!("Writing {}", staged.display()))?;
+            .map_err(file_error(&staged))
+            .context("Writing the new launcher")?;
         f.sync_all()?;
     }
 
@@ -1227,17 +1249,19 @@ fn self_replace_executable(current_exe: &Path, new_bytes: &[u8]) -> Result<()> {
     }
 
     // Windows allows renaming a running executable on the same volume.
-    fs::rename(current_exe, &backup).with_context(|| {
-        format!(
-            "Backing up running launcher in {} before replacement",
-            parent.display()
-        )
-    })?;
+    fs::rename(current_exe, &backup)
+        .map_err(file_error(current_exe))
+        .with_context(|| {
+            format!(
+                "Backing up running launcher in {} before replacement",
+                parent.display()
+            )
+        })?;
 
     if let Err(err) = fs::rename(&staged, current_exe) {
         let _ = fs::rename(&backup, current_exe);
         let _ = fs::remove_file(&staged);
-        return Err(err).with_context(|| format!("Installing updated {}", current_exe.display()));
+        return Err(file_error(current_exe)(err)).context("Installing the updated launcher");
     }
 
     Ok(())
@@ -1420,7 +1444,8 @@ fn apply_archive(archive_file: File, install_dir: &Path, keeps_launcher: bool) -
         write_atomic_file(&install_dir.join(rel), &bytes)?;
     }
     for rel in &destinations[retained..] {
-        fs::remove_file(install_dir.join(rel))?;
+        let retired = install_dir.join(rel);
+        fs::remove_file(&retired).map_err(file_error(&retired))?;
     }
     File::create(install_dir.join(JOURNAL).join("complete"))?.sync_all()?;
     Ok((launcher_bytes, installed_tequila_exe))
@@ -1835,6 +1860,28 @@ mod tests {
             let (info, _) = offered(current, true, "v0.8.1", dev);
             assert!(!info.update_available && info.source == MAIN.name, "{current}");
         }
+    }
+
+    #[test]
+    fn prerelease_notes_from_dev_are_shown_when_already_on_rc() {
+        let info = check_sources(true, |source| {
+            let mut rel = if source == MAIN {
+                release(source, "v1.0.1")
+            } else {
+                release(source, "v1.1.0-rc1")
+            };
+            rel["body"] = if source == MAIN {
+                "Stable 1.0.1 notes".into()
+            } else {
+                "RC1 changelog notes".into()
+            };
+            Ok(release_info(source, serde_json::from_value(rel)?, "1.1.0-rc1"))
+        })
+        .unwrap();
+        assert!(!info.update_available);
+        assert_eq!(info.latest_version, "1.1.0-rc1");
+        assert_eq!(info.notes, "RC1 changelog notes");
+        assert_eq!(info.source, DEV.name);
     }
 
     #[test]
@@ -2282,6 +2329,25 @@ mod tests {
                 ("0.8.0", MAIN.name, false),
             ]
         );
+    }
+
+    #[test]
+    fn release_list_tells_candidates_and_what_is_newer() {
+        // As published: a release candidate that GitHub calls a full release.
+        let mut rc = release(DEV, "v1.0.1-rc2");
+        rc["prerelease"] = false.into();
+        let list = |current: &str| {
+            let raw = serde_json::json!([rc.clone(), release(DEV, "v1.0.1-rc1"), release(MAIN, "v1.0.0"), release(MAIN, "v0.8.2")]);
+            let raw: Vec<GitHubRelease> = serde_json::from_value(raw).unwrap();
+            let (dev, main) = raw.into_iter().partition(|r| r.tag_name.contains('-'));
+            let mut entries = filter_releases(MAIN, main, current, false);
+            entries.extend(filter_releases(DEV, dev, current, false));
+            merge_release_entries(entries).iter().map(|r| (r.candidate, r.is_newer, r.is_current)).collect::<Vec<_>>()
+        };
+        assert_eq!(list("1.0.0"), [(true, true, false), (true, true, false), (false, false, true), (false, false, false)]);
+        assert_eq!(list("1.0.1-rc2"), [(true, false, true), (true, false, false), (false, false, false), (false, false, false)]);
+        // A build of our own, which is not in the list.
+        assert_eq!(list("0.9.0"), [(true, true, false), (true, true, false), (false, true, false), (false, false, false)]);
     }
 
     #[test]

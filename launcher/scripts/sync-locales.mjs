@@ -176,6 +176,8 @@ function collectAllKeys() {
     'controls.ts',
     'main.ts',
     'debug-tab.ts',
+    'external-settings.ts',
+    'settings-layout.js',
     'max-rt-dialog.ts',
     'release-notes-dialog.ts',
     'reset-dialog.ts',
@@ -184,6 +186,7 @@ function collectAllKeys() {
     'mods/mods.ts',
     'picker/picker.ts',
     'trophies/trophies.ts',
+    'version-menu.ts',
   ]) {
     extractFromTs(path.join(SRC, rel), keys)
   }

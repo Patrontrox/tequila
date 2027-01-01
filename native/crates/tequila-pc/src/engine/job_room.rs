@@ -1,4 +1,4 @@
-//! More room for the engine's jobs. (From Darner 284e2da, GPL-3.0-or-later. [`super::jobpool`] is about another pool: that of the frame's batches.)
+//! More room for the engine's jobs.
 //!
 //! A job is written down in a pool of 448 places before it goes into a queue, and has its place until it is done. Who finds none free looks again, 10,000
 //! times in about a second, and then the engine stops itself, at +0x54a19. While something large is loaded (a player had just gone over to the other
@@ -8,6 +8,10 @@
 //! The pool has four times the places now. A queue holds 2,048 jobs, so all of them still go into one. Most jobs somebody waits for take a place in a second
 //! pool as well, and there the engine stops itself at once if none is free (+0x54d4e): that one has four times as many, too. Both numbers are in the
 //! engine's list of pools, so what it says is asked first. The log says how many are in use.
+//!
+//! `LARP_JOB_ROOM=0`: both pools keep the engine's own numbers.
+//!
+//! Adapted from Darner (trustno1-coder, GPL-3.0-or-later), commit 284e2daf.
 
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::*};
 
@@ -89,6 +93,10 @@ pub(crate) fn line() -> Option<String> {
 /// # Safety
 /// The program of this build is mapped at `base` and nothing of it runs yet.
 pub(super) unsafe fn install(base: usize) -> Result<(), String> {
+    if std::env::var("LARP_JOB_ROOM").is_ok_and(|v| v.trim() == "0") {
+        tracing::info!("the engine: its jobs keep their own number of places (LARP_JOB_ROOM=0)");
+        return Ok(());
+    }
     BASE.store(base, Release);
     // (What is waited for first: more jobs with no more of those would only end the game elsewhere.)
     for (at, asks, ours) in [(WAITED_AT, &WAITED_ASKS, waited as *const () as usize), (JOBS_AT, &JOBS_ASKS, jobs as *const () as usize)] {
@@ -130,5 +138,16 @@ mod tests {
             let by = i32::from_le_bytes(asks[1..].try_into().unwrap());
             assert_eq!((at + 5).wrapping_add_signed(by as isize), LIST);
         }
+    }
+
+    /// In the program itself: the two calls are there, and the engine stops itself where the pools are full.
+    #[test]
+    #[ignore = "needs the game's program (TEQUILA_TEST_PROGRAM), no title code is run"]
+    fn the_program_asks_there_and_stops_where_it_finds_none() {
+        let laid = crate::engine::program_tests::lay_out();
+        // SAFETY: the program lies there as far as its headers say.
+        let at = |rva: usize, n: usize| unsafe { std::slice::from_raw_parts((laid.base + rva) as *const u8, n) };
+        assert_eq!((at(JOBS_AT, 5), at(WAITED_AT, 5)), (&JOBS_ASKS[..], &WAITED_ASKS[..]));
+        assert_eq!((at(0x5_4A19, 1), at(0x5_4D4E, 1)), (&[0xCC][..], &[0xCC][..]));
     }
 }

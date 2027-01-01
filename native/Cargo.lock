@@ -110,6 +110,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "larp-backups"
+version = "1.2.0-rc2"
+dependencies = [
+ "tracing",
+ "windows-sys",
+]
+
+[[package]]
 name = "larp-core"
 version = "0.1.0"
 dependencies = [
@@ -148,6 +156,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "larp-hdr"
+version = "1.2.0-rc2"
+dependencies = [
+ "tracing",
+ "windows",
+ "windows-sys",
+]
+
+[[package]]
 name = "larp-loader"
 version = "0.1.0"
 dependencies = [
@@ -164,7 +181,7 @@ dependencies = [
 
 [[package]]
 name = "larp-modman"
-version = "1.0.1-rc1"
+version = "1.2.0-rc2"
 
 [[package]]
 name = "larp-opus"
@@ -183,7 +200,7 @@ dependencies = [
 
 [[package]]
 name = "larp-rays"
-version = "1.0.1-rc1"
+version = "1.2.0-rc2"
 dependencies = [
  "tracing",
 ]
@@ -199,7 +216,7 @@ dependencies = [
 
 [[package]]
 name = "larp-wide"
-version = "1.0.1-rc1"
+version = "1.2.0-rc2"
 dependencies = [
  "windows-sys",
 ]
@@ -456,7 +473,7 @@ dependencies = [
 
 [[package]]
 name = "tequila-overlay"
-version = "1.0.1-rc1"
+version = "1.2.0-rc2"
 dependencies = [
  "smallvec",
  "tracing",
@@ -471,10 +488,12 @@ dependencies = [
  "blake3",
  "cc",
  "iced-x86",
+ "larp-backups",
  "larp-core",
  "larp-deflate",
  "larp-formats",
  "larp-game",
+ "larp-hdr",
  "larp-loader",
  "larp-modman",
  "larp-pe",

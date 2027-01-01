@@ -12,6 +12,18 @@ unsafe extern "C" {
     fn mi_manage_os_memory(at: *mut std::ffi::c_void, bytes: usize, there: bool, stays: bool, nought: bool, node: i32) -> bool;
 }
 
+/// Windows calls this while it starts the program, before any thread the imported libraries made can run: VISE's, which `xinput1_4.dll` starts,
+/// reads the title's `SizeOfImage` from the headers once.
+#[unsafe(no_mangle)]
+pub extern "system" fn DllMain(_module: *mut std::ffi::c_void, reason: u32, _reserved: *mut std::ffi::c_void) -> i32 {
+    /// `DLL_PROCESS_ATTACH`.
+    const PROCESS_ATTACH: u32 = 1;
+    if reason == PROCESS_ATTACH {
+        tequila_pc::mods::title_size_at_load();
+    }
+    1
+}
+
 /// The program's beginning: ours is set up on this thread, then it goes on at the game's own beginning, with the stack as Windows gave it.
 ///
 /// # Safety
@@ -61,4 +73,11 @@ pub extern "system" fn tequila_handset_geometry_v1(object: usize, cpu: usize, le
 #[unsafe(no_mangle)]
 pub extern "system" fn tequila_handset_texture_v1(key: usize) -> i32 {
     tequila_pc::render::handset_texture(key)
+}
+
+/// Called by mods such as Modmee's face editor after modifying CPU-side vertex/mesh
+/// buffers (`larp_refresh` ABI: returns 1 on success, 0 on invalid/unbacked range).
+#[unsafe(no_mangle)]
+pub extern "system" fn tequila_refresh_geometry_v1(address: u64, length: usize) -> i32 {
+    i32::from(tequila_pc::render::refresh_geometry(address, length))
 }

@@ -148,7 +148,7 @@ fn a_resolution_chosen_in_the_game_outlives_a_change_in_the_launcher() {
         }
     }
     // "Reset all" puts this one back too, and its undo brings it again.
-    crate::settings::reset(&dir).unwrap();
+    crate::settings::reset(&dir, true).unwrap();
     assert_eq!(chosen(), None);
     crate::settings::restore_settings_backup(&dir).unwrap();
     assert_eq!(chosen().as_deref(), Some("3200x1350"));

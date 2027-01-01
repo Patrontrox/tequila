@@ -41,7 +41,7 @@ const WORTH: [u32; 54] = [
 const SECRET: std::ops::RangeInclusive<usize> = 46..=49;
 
 /// Darner's own texts, by language.
-static TEXTS: [(&str, &str); 10] = [
+static TEXTS: [(&str, &str); 11] = [
     ("en", include_str!("../../../locales/en.json")),
     ("cs", include_str!("../../../locales/cs.json")),
     ("de", include_str!("../../../locales/de.json")),
@@ -52,6 +52,7 @@ static TEXTS: [(&str, &str); 10] = [
     ("pt", include_str!("../../../locales/pt-BR.json")),
     ("ru", include_str!("../../../locales/ru.json")),
     ("vi", include_str!("../../../locales/vi.json")),
+    ("tr", include_str!("../../../locales/tr.json")),
 ];
 
 /// Other programs that say it when one is got. (Tequila's list.)
@@ -143,6 +144,12 @@ fn language(tag: &str) -> &'static str {
 
 pub(crate) fn text(key: &str) -> String {
     text_in(texts(), key).or_else(|| text_in(TEXTS[0].1, key)).unwrap_or_else(|| key.to_owned())
+}
+
+/// The same in English, whatever the language of this PC is.
+#[cfg(test)]
+pub(crate) fn english(key: &str) -> String {
+    text_in(TEXTS[0].1, key).unwrap_or_else(|| key.to_owned())
 }
 
 /// Says on the picture how hard keys press the triggers when one of the player's keys has changed that.
@@ -382,6 +389,8 @@ mod tests {
             }
         }
         assert!(std::ptr::eq(language("pt-BR"), TEXTS[7].1) && std::ptr::eq(language("xx"), TEXTS[0].1));
+        // The rows of the pause menu are read from here too.
+        assert_eq!(text_in(language("tr-TR"), "exit_game.row").as_deref(), Some("Oyundan çık"));
         assert_eq!(text_in(r#"  "a": "x \"y\" \u00e9\\","#, "a").as_deref(), Some(r#"x "y" é\"#));
     }
 

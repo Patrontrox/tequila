@@ -9,6 +9,7 @@ use larp_game::hooks::{Function, Hooks};
 
 mod addon_records;
 mod avx512;
+mod aim_selection;
 mod at_speed;
 mod audio_cmd_ring;
 mod beside;
@@ -41,6 +42,8 @@ pub(crate) use exit_game::{answers as game_exit_answers, show_game_row as show_g
 /// # Safety
 /// The title image is mapped and nothing of it has run yet.
 pub(crate) unsafe fn install_exit_game(base: usize) {
+    // Profiles, accepted archive overlays and late storage plugins are now known.
+    gdeflate_mod_guard::start();
     // SAFETY: by contract.
     unsafe { exit_game::install(base) };
 }
@@ -51,6 +54,8 @@ pub(crate) mod faults;
 pub(crate) mod finer;
 pub mod first_person;
 mod futex;
+#[path = "../render/gdeflate_mod_guard.rs"]
+pub mod gdeflate_mod_guard;
 mod gradient;
 mod guards;
 mod hair;
@@ -70,13 +75,15 @@ mod model_check;
 mod model_detail;
 pub(crate) mod list_room;
 mod lock_retry;
+mod long_session_pools;
 mod map_instances_eh;
 mod masked_stores;
 mod node_lock;
 mod node_wait;
 pub(crate) mod jobs;
-mod tick_cscene_b;
 pub(crate) mod job_room;
+mod tick_cscene_b;
+
 pub(crate) mod object_room;
 pub(crate) mod order;
 mod packed_bvh;
@@ -104,6 +111,8 @@ mod release_lists;
 mod repairguard;
 mod requests;
 mod rt_gather;
+mod script_fixes;
+mod script_time;
 pub mod shapes;
 mod reflected;
 mod shared_pages;
@@ -147,6 +156,7 @@ mod vehcontacts;
 mod vehfree;
 mod vehlock;
 pub mod view_angle;
+pub(crate) mod view_log;
 mod view_guard;
 mod view_watch;
 mod visible;
@@ -331,7 +341,11 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         effects::install(base)?;
         finer::install(base)?;
         texture_distance::install(base)?;
+        // (From EngineHook: mistakes in the game's scripts, on unless `LARP_PC_SCRIPT_FIXES=0`.
+        // Verify the constructor bytes before any entry-point hook on `+0x3e091c0`, e.g. `script_time`.)
+        script_fixes::install(base);
         at_speed::install(base);
+        script_time::install(crate::title::BUILD, base)?;
         first_person::install(base, hooks)?;
         view_angle::install(base)?;
         crowds::install(base, hooks)?;
@@ -381,7 +395,8 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         vehicleguard::install(crate::title::BUILD, base);
         junctionguard::install(crate::title::BUILD, base);
     }
-    jobpool::install(crate::title::BUILD, base);
+    // SAFETY: the verified title is still stopped.
+    unsafe { long_session_pools::install(crate::title::BUILD, base) };
     poolfull::install(crate::title::BUILD, base);
     vehfree::install(crate::title::BUILD, base, image::BYTES);
     vehlock::install();
@@ -443,6 +458,11 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     addon_records::install(base);
     uploads::install(base);
     hot_functions::install(base);
+    // SAFETY: by contract.
+    unsafe {
+        aim_selection::install(base, image::BYTES);
+        release_lists::install(base);
+    }
     // (The streets' globe lamps light the road from afar as well, on unless `LARP_STREET_LAMPS=0`.)
     let clock = larp_game::hooks::hooks(crate::title::BUILD).and_then(|h| h.weather).map_or(0, |w| base + w.globals.clock);
     // SAFETY: by contract.

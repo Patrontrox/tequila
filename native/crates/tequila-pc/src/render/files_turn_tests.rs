@@ -381,7 +381,10 @@ fn drive(gpu: &Gpu, (turn_smooth, held_most): (bool, Option<Duration>), pc: &Pc,
     }).unwrap();
     let key = described(3, 64, 64, 1, 1, 28);
     let layout = tiles::layout(&key).unwrap();
-    let (tex, chunk) = (Tex::new(&card, &key, &layout, 0), card.room(16, true).unwrap().0);
+    let into_tex = Tex::new(&card, &key, &layout, 0);
+    let hit_tex = Tex::new(&card, &key, &layout, 0);
+    let kept_tex = Tex::new(&card, &key, &layout, 0);
+    let chunk = card.room(16, true).unwrap().0;
     let now = || *lock(&clock);
     let (start, mut d, mut pace) = (now(), Drive::default(), Pace::default());
     let (mut due, mut rows, mut last, mut ahead) = (0.0, 0u64, 0u64, true);
@@ -398,8 +401,8 @@ fn drive(gpu: &Gpu, (turn_smooth, held_most): (bool, Option<Duration>), pc: &Pc,
                 let uploads = if hit { Vec::new() } else { vec![Upload { chunk: chunk.clone(), parts: Vec::new(), bytes: ROWS }] };
                 rows += if hit { 0 } else { ROWS };
                 due -= if hit { 0.0 } else { 1.0 };
-                let kept = (finer && !hit).then(|| (tex.clone(), Vec::new()));
-                card.send(Job { handle: last, into: tex.clone(), uploads, kept, since: slice });
+                let kept = (finer && !hit).then(|| (kept_tex.clone(), Vec::new()));
+                card.send(Job { handle: last, into: if hit { hit_tex.clone() } else { into_tex.clone() }, uploads, kept, since: slice });
             }
             // Whoever brings the next one sleeps in `Card::room`, and with it what a view waits for: nothing of that is in the queue yet.
             let full = (rows >= POOL).then(|| card.starves());
@@ -685,11 +688,11 @@ fn a_drive_that_gives_textures_up_leaves_none_behind() {
     let key = described(3, 16, 16, 1, 1, 28);
     let layout = tiles::layout(&key).unwrap();
     let bytes = painted(&layout, 9).0;
-    let run = |setting: (bool, Option<Duration>)| {
+    let run = |setting: (bool, Option<Duration>), new_budget: Duration| {
         let clock = Arc::new(Mutex::new(Instant::now()));
         let card = Card::with(&gpu.device, Options {
             turn_smooth: setting.0, held_most: setting.1, clock: Some(clock.clone()),
-            new_budget: Some(Duration::from_nanos(1)), in_world_override: Some(true),
+            new_budget: Some(new_budget), in_world_override: Some(true),
             queue: true, opt2: true, skip_empty: true, batch: true, stutter_guard: true,
             ..Options::new()
         }).unwrap();
@@ -740,11 +743,11 @@ fn a_drive_that_gives_textures_up_leaves_none_behind() {
     };
     // As shipped, where one is a frame's budget here, and as RC2, where it is a list.
     for (smooth, a_frame) in [(true, 1), (false, UPLOADS_PER_LIST as u64)] {
-        let (deepest, left) = run((smooth, None));
+        let (deepest, left) = run((smooth, None), Duration::from_nanos(1));
         assert!(deepest == left && left as u64 >= TICKS * (A_TICK - a_frame - 1), "{left}");
     }
     for setting in [None, Some("1")] {
-        let (deepest, left) = run(parse_turn_smooth(setting));
+        let (deepest, left) = run(parse_turn_smooth(setting), Duration::from_nanos(1));
         // (100 ms are seven of these frames.)
         assert!(deepest as u64 <= 8 * A_TICK, "{deepest}");
         assert_eq!(left, 0);

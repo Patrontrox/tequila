@@ -948,6 +948,14 @@ pub fn without_rules(water: bool, windows: bool) -> Vec<u64> {
     [water, if windows { TOWER_WINDOWS } else { &[] }].concat()
 }
 
+/// Every program that has a rule made for a fault players saw: the test with the game's files tries them all.
+pub fn ruled() -> Vec<u64> {
+    let mut all = without_rules(true, true);
+    all.extend(rain_programs());
+    all.push(REFLECTED_RAYS);
+    all
+}
+
 /// Partition the froxel columns between adjacent 8x8 groups.
 const SUBMERGED_VOLUME_COLUMNS: u64 = 0x926c_46ba_b3b8_6bd6;
 

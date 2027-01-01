@@ -73,6 +73,10 @@ The program's log lies beside that of `tequila.exe` (`LARP_LOG_FILE`) as `<its n
    (The process that only compiles pipelines goes no further than this: PC_RENDER.md, "Pipelines before play".)
 4. Nobody else plays with the same saves (`system/alone.rs`): two would write over each other's. A file in the player's folder is held open that nobody can
    open meanwhile. If another game has it, that one's window comes to the front and this one ends; if it is just about to end, it is waited for.
+   Then the saves are copied to `save-backups` beside them, if something in them is new (`crates/larp-backups`, shared with the classic version;
+   `LARP_SAVE_BACKUPS=0`).
+   Then Windows' HDR is switched on if the game is to have it (`crates/larp-hdr`, shared with the classic version; `LARP_HDR_AUTO=0`).
+   `system/ending.rs` puts that back.
 5. Mods (`src/mods.rs`): others change the program as it is, before us. The `mods` folders are those `tequila.exe` reads (above it, beside it, in `%LOCALAPPDATA%`), then the one beside this program; a `winmm.dll` proxy beside `tequila.exe` comes first. `LARP_NO_MODS=1`: no folder is read.
 6. The settings, for the next steps ask for them.
 7. While the first thread makes the device, `pc-recording` aims the engine's instructions at larger arrays. The first thread joins it before anything copies instructions. If the worker cannot start, the first thread does both jobs in order.
@@ -396,7 +400,8 @@ would want one. **Their number must stay 0009000000000001: the saves are filed u
 
 - A change is written into `v<n+1>.new`, flushed, and renamed: a version is there whole or not at all. What the change leaves alone is linked.
 - Reading takes the newest version that is whole and removes nothing. If there are versions and none is whole, that is an error, not an empty slot. The
-  next save into it puts them out of the way (`v<n>.broken`; nobody deletes them, and no version of the game looks at them) and begins anew.
+  next save into it puts them out of the way (`v<n>.broken`, or `v<n>.broken-2` and so on where that is taken; nobody deletes them, and no
+  version of the game looks at them) and begins anew. A save that is refused (too large, no room) leaves them where they are.
 - Once the new version is in its place and has been looked at, the ones before it go, but for two: the last one, and the one there was when the game
   started. If a whole evening's saves turn out to be of no use, those of the evening before are still there.
 - **What somebody else has open** just then is waited for, up to five seconds for one thing the game asks (`system/patience.rs`): a virus scanner or a
@@ -607,6 +612,8 @@ Each compares the code it was written for first and is left out where it differs
 zeros through the exception handler where it would have been a crash. It says so in the log, with how often. `LARP_MISSING_ITEMS_GUARD=0`: it is one.
 `engine/faults/gone_things.rs` does the same at 18 more places, each with the answer the title itself has for "there is none", and a stop of the title's own is
 stepped over where the title goes on by itself. The log says what happened. `LARP_GONE_THINGS_GUARD=0`: they end the game.
+`engine/job_room.rs` gives the engine four times the places for its jobs, and for what is waited for: with 448 of 448 jobs written down it stopped itself
+at `+0x54A19` while much was loaded at once. The log says how many are in use. `LARP_JOB_ROOM=0`: the engine's own numbers.
 
 ## Threads
 
@@ -813,7 +820,7 @@ have to stay as they are. Everything else in the log says it in its own.
 
 | | |
 |---|---|
-| Unit tests | All: `cargo test --release --locked -p tequila-pc --lib -- --test-threads=1` (some measure time or the processor's work, and fail now and then beside others or on a busy PC). Parts: `cargo test -p tequila-pc --lib system::`, `settings::`, `engine::`, `start::`; `cargo test -p tequila-input -p tequila-sound` |
+| Unit tests | All: `cargo test --release --locked -p tequila-pc --lib -- --test-threads=1` (some measure time or the processor's work, and fail now and then beside others or on a busy PC; which, and why: [testing.md](../../docs/testing.md)). Parts: `cargo test -p tequila-pc --lib system::`, `settings::`, `engine::`, `start::`; `cargo test -p tequila-input -p tequila-sound` |
 | Visibility and streaming loops | With `TEQUILA_TEST_PROGRAM=<exe>` and default switches, `cargo test -p tequila-pc --lib engine::tick_2628:: -- --test-threads=1 --include-ignored --nocapture` compares results and times the original and patched code on synthetic records. |
 | Input's places against the exe | `TEQUILA_TEST_PROGRAM=<exe>`, `cargo test -p tequila-input program_tests -- --ignored` |
 | Visible list, frame heaps and page overlap | Set `TEQUILA_TEST_PROGRAM` to the retail exe. From `native/`, run `cargo test --locked -p tequila-pc --lib -- engine::visible:: engine::early:: engine::shared_pages:: --test-threads=1 --include-ignored --nocapture`. The image tests run isolated routines on private copies and time the forward overlap scan over 65,000 synthetic page entries. |

@@ -315,9 +315,10 @@ pub(super) fn hold_force() {
     FORCE_HELD.store(true, Relaxed);
 }
 
-/// It never steps aside: chosen, or by `LARP_RR_FORCE=1` or `LARP_FORCE_RT=1`.
+/// It never steps aside: chosen, or by `LARP_RR_FORCE=1` or `LARP_FORCE_RT=1`, or because the light is that of paths ([`super::vipt`]), which nothing
+/// else makes a picture of.
 pub(super) fn force_enabled() -> bool {
-    FORCE.load(Relaxed) || FORCE_HELD.load(Relaxed) || forced_by_environment()
+    super::vipt::on() || FORCE.load(Relaxed) || FORCE_HELD.load(Relaxed) || forced_by_environment()
 }
 
 fn forced_by_environment() -> bool {
@@ -551,9 +552,10 @@ unsafe fn install_glass_rays(base: usize, build: &larp_game::KnownBuild) -> Vec<
 }
 
 /// Switches redirected glass-ray parameters between all-4-rays (when DLSS RR is active) and the engine's own values.
+/// (Those too while VIPT draws what windows mirror: all four rays of every pixel would be for nothing.)
 pub(super) fn sync_glass_rays() {
     if let Some(glass) = GLASS_RAYS.get() {
-        let disable_decimation = on();
+        let disable_decimation = on() && !super::vipt::has_the_panes();
         glass.iter().for_each(|r| r.set(disable_decimation));
     }
 }
@@ -1253,8 +1255,12 @@ pub(super) fn guides_in<'a>(
         clean
     };
     let done = raw.filter(|_| !untraced).map(|raw| raw.record(device, batch, writes[2], writes[3]));
-    dlss_inputs::guide_barriers(batch.list, guides, clean, false, done.is_some());
+    let raw_done = done.is_some();
+    dlss_inputs::guide_barriers(batch.list, guides, clean, false, raw_done);
     done.transpose()?;
+    if raw_done && super::raw::specmv() {
+        words[15] |= reflections::SCENE_RAYS;
+    }
     if let Some(motion) = reflections::record_motion(device, batch, found, words, reads, guides) {
         let _ = found.motion.set(motion);
     }

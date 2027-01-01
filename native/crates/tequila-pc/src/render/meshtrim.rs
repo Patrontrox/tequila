@@ -166,10 +166,40 @@ fn room_of(mesh: &[u8], pixel: &[u8]) -> Option<u32> {
     Some(holds(&mut read.iter().map(|r| r.1)))
 }
 
-/// Whether a pair has so little room that its packed form is worth a look. `LARP_MESH_PACK` has the values of `LARP_MESH_TRIM` ([`below`]).
-pub(super) fn packs(mesh: &[u8], pixel: &[u8]) -> bool {
+fn wanted_pack(switch: &str) -> u32 {
+    let nvidia = super::card::get().is_none_or(|c| c.vendor == 0x10de);
+    if nvidia { asked_pack(&std::env::var(switch).unwrap_or_default()) } else { 0 }
+}
+
+fn asked_pack(value: &str) -> u32 {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "0" | "off" | "false" => 0,
+        "all" => u32::MAX,
+        _ => ENOUGH,
+    }
+}
+
+fn pack_below() -> u32 {
     static BELOW: OnceLock<u32> = OnceLock::new();
-    let below = *BELOW.get_or_init(|| wanted("LARP_MESH_PACK"));
+    *BELOW.get_or_init(|| wanted_pack("LARP_MESH_PACK"))
+}
+
+fn pack_tag(below: u32) -> &'static [u8] {
+    match below {
+        0 => b"",
+        ENOUGH => b"mesh pack 1",
+        _ => b"mesh pack all",
+    }
+}
+
+/// Part of what a preparation goes by: packed pairs have other names ([`super::pipelines`]), and without the switch nothing is added.
+pub(super) fn pack_named() -> &'static [u8] {
+    if says_vertices() { b"" } else { pack_tag(pack_below()) }
+}
+
+/// Whether a pair has so little room that its packed form is worth a look. `LARP_MESH_PACK`: those below [`ENOUGH`] as a rule, `0` none, `all` every pair.
+pub(super) fn packs(mesh: &[u8], pixel: &[u8]) -> bool {
+    let below = pack_below();
     below != 0 && !says_vertices() && room(mesh, pixel).is_some_and(|room| room < below)
 }
 
@@ -1564,6 +1594,13 @@ fn md5_block(state: &mut [u32; 4], block: &[u8; 64]) {
 mod tests {
     use super::*;
 
+    /// Vehicles flickered in 1.0.1-rc1, where this was on by itself.
+    #[test]
+    fn no_mesh_is_packed_unless_asked_for() {
+        assert_eq!([asked_pack("0"), asked_pack("off")], [0; 2]);
+        assert_eq!([asked_pack(""), asked_pack("1")], [ENOUGH; 2]);
+    }
+
     enum Node {
         Block(u32, Vec<Node>),
         Record(Vec<u64>),
@@ -2064,6 +2101,11 @@ mod tests {
     #[test]
     fn the_switch_says_which_pairs_take_part() {
         assert_eq!(["", "0", "1", " on ", "all"].map(asked), [ENOUGH, 0, ENOUGH, ENOUGH, u32::MAX]);
+        assert_eq!(
+            ["", "0", "off", "false", "1", " on ", "TRUE", "all"].map(asked_pack),
+            [ENOUGH, 0, 0, 0, ENOUGH, ENOUGH, ENOUGH, u32::MAX]
+        );
+        assert_eq!([0, ENOUGH, u32::MAX].map(pack_tag), [b"".as_slice(), b"mesh pack 1", b"mesh pack all"]);
     }
 
     #[test]

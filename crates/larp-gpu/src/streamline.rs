@@ -39,8 +39,8 @@
 //! carry ([`crate::reflex`]), so the constants and the present match.
 
 use std::ffi::{CStr, c_char, c_void};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use windows::Win32::Graphics::Direct3D12::{ID3D12Device, ID3D12GraphicsCommandList, ID3D12Resource};
 use windows::Win32::Graphics::Dxgi::IDXGIFactory2;
@@ -596,6 +596,55 @@ fn dlss_int8_ini(sr_mode: &str, rr_mode: &str, fg: bool, xess: bool) -> String {
     )
 }
 
+fn optiscaler_env_active(value: Option<&str>) -> bool {
+    value.is_some_and(|v| {
+        let v = v.trim();
+        v == "1" || v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("yes")
+    })
+}
+
+fn path_in_exe_dir(module_path: &std::path::Path, exe_path: &std::path::Path) -> bool {
+    let normalize = |path: &std::path::Path| {
+        let s = path.to_string_lossy();
+        let s = s.strip_prefix(r"\\?\").unwrap_or(&s);
+        s.trim_end_matches(['\\', '/']).replace('/', "\\")
+    };
+    let (Some(mod_dir), Some(exe_dir)) = (module_path.parent(), exe_path.parent()) else {
+        return false;
+    };
+    let (mod_dir, exe_dir) = (normalize(mod_dir), normalize(exe_dir));
+    !mod_dir.is_empty() && mod_dir.eq_ignore_ascii_case(&exe_dir)
+}
+
+/// Whether OptiScaler is active in this process: either `LARP_OPTISCALER_XEFG`
+/// is set truthy or `dxgi.dll` is already loaded from the executable's own
+/// directory. Loading `dlssg_sm86.dll` alongside OptiScaler collides on NGX
+/// and DXGI hooks and crashes at startup.
+fn optiscaler_active() -> bool {
+    if optiscaler_env_active(std::env::var("LARP_OPTISCALER_XEFG").ok().as_deref()) {
+        return true;
+    }
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW};
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    // SAFETY: null-terminated module name; does not load the DLL or alter refcounts.
+    let module = unsafe { GetModuleHandleW(windows::core::w!("dxgi.dll").as_ptr()) };
+    if module.is_null() {
+        return false;
+    }
+    let mut buf = [0u16; 1024];
+    // SAFETY: `module` is a loaded module handle and `buf` is a writable buffer of its length.
+    let len = unsafe { GetModuleFileNameW(module, buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    if len == 0 || len >= buf.len() {
+        return false;
+    }
+    let module_path = std::path::PathBuf::from(OsString::from_wide(&buf[..len]));
+    path_in_exe_dir(&module_path, &exe)
+}
+
 /// The INT8 interposer must be loaded before Streamline or NGX initializes.
 pub(crate) fn load_dlss_int8() {
     static LOAD: std::sync::Once = std::sync::Once::new();
@@ -609,6 +658,10 @@ pub(crate) fn load_dlss_int8() {
                 return;
             }
         };
+        if optiscaler_active() {
+            tracing::warn!("DLSS INT8 skipped: OptiScaler is active");
+            return;
+        }
         let dir = match std::env::var_os("LARP_DLSS_INT8_DIR").filter(|dir| !dir.is_empty()) {
             Some(dir) => std::path::absolute(dir),
             None => std::env::current_exe().map(|exe| exe.with_file_name("dlss-int8")),
@@ -674,6 +727,47 @@ fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
     s.encode_wide().chain(Some(0)).collect()
 }
 
+/// How many different warnings and errors of Streamline's are counted. Further ones are logged each time.
+const COUNTED_MESSAGES: usize = 64;
+
+/// Streamline's text without its leading `[time][streamline][error][tid:..][..us]`, which differs
+/// each time.
+fn message_body(text: &str) -> &str {
+    let mut body = text;
+    while let Some((_, rest)) = body.strip_prefix('[').and_then(|b| b.split_once(']')) {
+        body = rest;
+    }
+    body
+}
+
+/// Counts each warning and error, so that one Streamline gives at every present does not fill the
+/// log (under Proton, `setDynamicMFGParams failed with status 1` with DLSS frame generation).
+#[derive(Default)]
+struct Repeats(Vec<(String, u64)>);
+
+impl Repeats {
+    /// How often this message has come, where it is to be logged: the first time, then at 10, 100,
+    /// 1000 and so on.
+    fn count(&mut self, text: &str) -> Option<u64> {
+        let body = message_body(text);
+        let times = match self.0.iter_mut().find(|(seen, _)| seen == body) {
+            Some((_, times)) => {
+                *times += 1;
+                *times
+            }
+            None => {
+                if self.0.len() < COUNTED_MESSAGES {
+                    self.0.push((body.to_owned(), 1));
+                }
+                1
+            }
+        };
+        (times == 10u64.pow(times.ilog10())).then_some(times)
+    }
+}
+
+static REPEATS: Mutex<Repeats> = Mutex::new(Repeats(Vec::new()));
+
 unsafe extern "C" fn log_message(kind: u32, message: *const c_char) {
     if message.is_null() {
         return;
@@ -681,9 +775,18 @@ unsafe extern "C" fn log_message(kind: u32, message: *const c_char) {
     // SAFETY: Streamline's terminated message, for the call.
     let text = unsafe { CStr::from_ptr(message) }.to_string_lossy();
     let text = text.trim_end();
+    // Warnings and errors only: the rest is not in the log by default.
+    let mut again = String::new();
+    if matches!(kind, 1 | 2) {
+        match REPEATS.lock().unwrap_or_else(PoisonError::into_inner).count(text) {
+            None => return,
+            Some(1) => {}
+            Some(times) => again = format!(" ({times} times so far)"),
+        }
+    }
     match kind {
-        2 => tracing::error!("Streamline: {text}"),
-        1 => tracing::warn!("Streamline: {text}"),
+        2 => tracing::error!("Streamline: {text}{again}"),
+        1 => tracing::warn!("Streamline: {text}{again}"),
         _ => tracing::debug!("Streamline: {text}"),
     }
 }
@@ -1537,6 +1640,8 @@ pub(crate) fn dlssg_state() -> Option<(u32, u32, u32)> {
 
 #[cfg(test)]
 mod tests {
+    use super::{COUNTED_MESSAGES, Repeats, message_body};
+
     #[test]
     fn multiplier_mask_does_not_define_residency() {
         assert!(!super::unlocker_multiplier(false, None));
@@ -1701,6 +1806,25 @@ mod tests {
     }
 
     #[test]
+    fn optiscaler_env_and_exe_dir_guards_detect_conflicts() {
+        use std::path::Path;
+        assert!(!super::optiscaler_env_active(None));
+        for off in ["", "0", "off", "false", "no", "unknown"] {
+            assert!(!super::optiscaler_env_active(Some(off)), "{off:?}");
+        }
+        for on in ["1", " 1 ", "on", "ON", "true", "TRUE", "yes", " Yes "] {
+            assert!(super::optiscaler_env_active(Some(on)), "{on:?}");
+        }
+        let exe = Path::new(r"C:\Games\Tequila\tequila.exe");
+        assert!(super::path_in_exe_dir(Path::new(r"C:\Games\Tequila\dxgi.dll"), exe));
+        assert!(super::path_in_exe_dir(Path::new(r"c:\games\tequila\DXGI.DLL"), exe));
+        assert!(super::path_in_exe_dir(Path::new(r"\\?\C:\Games\Tequila\dxgi.dll"), exe));
+        assert!(!super::path_in_exe_dir(Path::new(r"C:\Windows\System32\dxgi.dll"), exe));
+        assert!(!super::path_in_exe_dir(Path::new(r"C:\Games\Tequila\sub\dxgi.dll"), exe));
+        assert!(!super::path_in_exe_dir(Path::new("dxgi.dll"), exe));
+    }
+
+    #[test]
     fn dlss_int8_generates_with_xess_only_when_asked() {
         use super::{dlss_int8_xess, int8_generates};
         for engine in [None, Some(""), Some("dlss"), Some("DLSS"), Some("1"), Some("fsr")] {
@@ -1771,5 +1895,35 @@ mod tests {
     fn dlssg_rearm_fails_without_streamline() {
         assert!(super::api().is_none());
         assert_eq!(super::dlssg_rearm(2), None);
+    }
+
+    #[test]
+    fn a_repeated_streamline_message_is_logged_at_powers_of_ten() {
+        let said = |us: u32| {
+            format!(
+                "[20-53-52][streamline][error][tid:812][62s:547ms:{us:03}us]rsync.cpp:660[setDynamicMFGParams] RSYNC: setDynamicMFGParams failed with status 1"
+            )
+        };
+        assert_eq!(
+            message_body(&said(905)),
+            "rsync.cpp:660[setDynamicMFGParams] RSYNC: setDynamicMFGParams failed with status 1"
+        );
+        let mut repeats = Repeats::default();
+        let logged: Vec<u64> = (0..1000).filter_map(|us| repeats.count(&said(us))).collect();
+        assert_eq!(logged, [1, 10, 100, 1000]);
+        // Another message is counted for itself, also with the same time in front.
+        assert_eq!(repeats.count("[20-53-52][streamline][error]generic.cpp:1408[f] failed"), Some(1));
+    }
+
+    #[test]
+    fn a_streamline_message_past_the_counted_ones_is_always_logged() {
+        let mut repeats = Repeats::default();
+        for i in 0..COUNTED_MESSAGES {
+            assert_eq!(repeats.count(&format!("message {i}")), Some(1));
+        }
+        assert_eq!((repeats.count("one more"), repeats.count("one more")), (Some(1), Some(1)));
+        assert_eq!(repeats.0.len(), COUNTED_MESSAGES);
+        // Text without a prefix, or with a bracket left open.
+        assert_eq!((message_body("plain"), message_body("[open"), message_body("")), ("plain", "[open", ""));
     }
 }

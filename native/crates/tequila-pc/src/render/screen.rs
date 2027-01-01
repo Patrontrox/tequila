@@ -131,6 +131,10 @@ pub(crate) trait Shots: Send {
         false
     }
     fn take(&self, frame: u64, shot: Shot);
+    /// Whether that frame is shown without our panels, so that the picture of it has none.
+    fn bare(&self, _frame: u64) -> bool {
+        false
+    }
 }
 
 /// What the window showed.
@@ -536,6 +540,7 @@ impl State {
             through.asked(dlss);
         }
         let panes = match (&mut chain.streamline, &self.sheets.growth) {
+            _ if self.shots.bare(frame) => Vec::new(),
             (Some(through), Some(growth)) => {
                 // A proxy always uses the engine queue. Only complete sets of panels are published.
                 match through.panels.ready(&mut self.sheets.all, growth, self.air.done(By::Engine), || (self.over)(size)) {
@@ -643,7 +648,7 @@ impl State {
                 under: Part { texture: turned.as_ref().unwrap_or(texture), format: format_of_it, bright },
                 over: ui,
                 white,
-                shines: hdr::laid_as_light(chain.bright, picture_is),
+                shines: hdr::laid_as_light(chain.bright),
             };
             self.pass.draw(&self.device, &list, n as u32, *view, canvas, picture_is, shown, &laid)?;
             let want_shot = self.shots.wants(frame);
@@ -726,7 +731,8 @@ impl State {
         let paced = paces_itself(self.generated.on(), chain.intel.is_some(), makes, dlss, chain.streamline.is_some());
         let most = queued::asked().filter(|_| marked == 0 && !paced && chain.streamline.is_none() && !super::antilag::active());
         let out = Out { loose: dlss && chain.streamline.is_some() && through::unsynced(), most, ..chain.out() };
-        tickhold::synced_to(if chain.intel.is_some() || out.loose { None } else { refresh::waited(chain.window) });
+        let counts = counts_refreshes(makes, chain.intel.is_some(), out.loose, reflex::vsync_hold());
+        tickhold::synced_to(if counts { refresh::waited(chain.window) } else { None });
         match most {
             Some(most) => self.queued.waits(&self.air, most, self.air.last[whose as usize], whose),
             None => self.queued.rests(),
@@ -1514,6 +1520,12 @@ impl Out {
     }
 }
 
+/// Whether the tick hold is to compare the pictures with the screen's refreshes ([`tickhold::roomy_for`]). Where DLSS makes some of them (`makes`), or
+/// its presents wait for no refresh although V-Sync is asked for (`loose`), only with `hold` ([`reflex::vsync_hold`]). Intel's has a latency library of its own.
+const fn counts_refreshes(makes: bool, intel: bool, loose: bool, hold: bool) -> bool {
+    !intel && (hold || !makes && !loose)
+}
+
 fn present_flags(interval: u32, tears: bool) -> DXGI_PRESENT {
     if interval == 0 && tears { DXGI_PRESENT_ALLOW_TEARING } else { DXGI_PRESENT(0) }
 }
@@ -2001,6 +2013,11 @@ impl Shots for Asked {
         let bend = pictures::photo(frame);
         pictures::give(frame, move || Self::texels(&shot, bend));
     }
+
+    /// (The game's Photo Mode hides its own interface, too. Our screenshot key keeps the panels.)
+    fn bare(&self, frame: u64) -> bool {
+        pictures::photo(frame)
+    }
 }
 
 impl Asked {
@@ -2054,6 +2071,16 @@ fn dimmed(c: [f64; 3], white: f64, bend: bool) -> [f64; 3] {
     // BT.2020 to BT.709.
     const NARROW: [[f64; 3]; 3] = [[1.6604910, -0.5876411, -0.0728499], [-0.1245505, 1.1328999, -0.0083494], [-0.0181508, -0.1005789, 1.1187297]];
     NARROW.map(|row| (row.iter().zip(nits).map(|(m, n)| m * n).sum::<f64>() / white).max(0.0)).map(|light| if bend { bent(light) } else { light }.min(1.0).powf(1.0 / 2.2))
+}
+
+#[test]
+fn generated_pictures_are_compared_with_the_refresh_unless_switched_off() {
+    // Nothing generated: always. DLSS's, in step with the screen or not: by the switch.
+    assert!([false, true].into_iter().all(|hold| counts_refreshes(false, false, false, hold)));
+    for (makes, loose) in [(true, false), (false, true), (true, true)] {
+        assert_eq!([true, false].map(|hold| counts_refreshes(makes, false, loose, hold)), [true, false], "{makes} {loose}");
+        assert!(!counts_refreshes(makes, true, loose, true), "Intel's");
+    }
 }
 
 #[test]

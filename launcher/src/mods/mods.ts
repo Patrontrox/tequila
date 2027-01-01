@@ -42,7 +42,7 @@ interface Library {
   missing: Record<string,string[]>, catalog: [string,string,string][], error: string
   warnings: Record<string,string[]>, ignored: string[], undo: string | null
   configurable: string[], off_inside: string[]
-  deleted: Record<string,string[]>, gone: string[], broken: string[]
+  deleted: Record<string,string[]>, modified?: Record<string,string[]>, gone: string[], broken: string[]
     marketplace: { title: string, version: string | null, enabled: boolean }[]
 }
 export interface ModList {
@@ -80,6 +80,8 @@ interface Preview {
   conflicts: string[]
   blockers: string[]
   notes: string[]
+  /** Files of other installed mods that installing would replace. */
+  overlaps: string[]
 }
 
 interface InstallReport {
@@ -297,7 +299,7 @@ export function createModsPage(host: ModsHost): ModsPage {
 
   function renderPreview(): string {
     if (!pending) return ''
-    const { packages, conflicts, blockers, notes: remarks } = pending.preview
+    const { packages, conflicts, blockers, notes: remarks, overlaps = [] } = pending.preview
     const actions: Record<string, string> = {
       add: strings.fileAdd, replace: strings.fileReplace, merge: strings.fileMerge,
       keep: strings.fileKeep, same: strings.fileSame, remove: strings.fileRemove,
@@ -327,12 +329,13 @@ export function createModsPage(host: ModsHost): ModsPage {
     return `<section class="v-preview" aria-label="${strings.previewTitle}">
       <h3>${strings.previewTitle}</h3>
       ${problems(strings.previewBlocked, blockers)}
+      ${problems(strings.previewReplaces, overlaps)}
       ${problems(strings.previewConflicts, conflicts)}
       ${remarks.map(line => `<p>${esc(line)}</p>`).join('')}
       ${body}
       <div class="v-preview-actions">
         <button type="button" class="btn sm ghost" data-action="mods-preview-cancel">${strings.cancel}</button>
-        <button type="button" class="btn sm primary" data-action="mods-preview-confirm" ${locked() || blockers.length ? 'disabled' : ''}>${strings.previewConfirm}</button>
+        <button type="button" class="btn sm primary" data-action="mods-preview-confirm" ${locked() || blockers.length ? 'disabled' : ''}>${overlaps.length ? strings.previewReplaceConfirm : strings.previewConfirm}</button>
       </div>
     </section>`
   }
@@ -443,11 +446,12 @@ export function createModsPage(host: ModsHost): ModsPage {
         const toggle=`<label class="switch"><input type="checkbox" data-vtoggle="${esc(p.id)}" aria-label="Enable ${esc(p.title)}" ${p.enabled?'checked':''} ${lock}><span class="switch-track"></span></label>`
         const inside=lib.off_inside.includes(p.id)
         const lost=(lib.deleted[p.id]||[]).map(f=>f.split('/').pop())
-      const why=lost.length?t(strings.filesDeletedDetail,[...new Set(lost)].join(', ')):!p.enabled&&lib.broken.includes(p.id)?t(strings.filesDeletedOff):''
-      const state=!p.enabled?'Disabled':off?'Paused':lost.length?strings.filesDeleted:missingFiles.length?'Missing files':inside?strings.internallyDisabled:'Enabled'
+        const changed=(lib.modified?.[p.id]||[]).map(f=>f.split('/').pop())
+        const why=lost.length?t(strings.filesDeletedDetail,[...new Set(lost)].join(', ')):changed.length?t(strings.filesModifiedDetail,[...new Set(changed)].join(', ')):!p.enabled&&lib.broken.includes(p.id)?t(strings.filesDeletedOff):''
+        const state=!p.enabled?'Disabled':off?'Paused':lost.length?strings.filesDeleted:changed.length?strings.filesModified:missingFiles.length?'Missing files':inside?strings.internallyDisabled:'Enabled'
         const settings=lib.configurable.includes(p.id)?action('ini',p.id,editor?.id===p.id?strings.iniClose:strings.iniOpen):''
-        const tools=(lost.length?action('repair',p.id,strings.repair):'')+settings+(p.manual?action('adopt',p.id,'Import'):'')+(p.manual&&p.enabled?'':action('remove',p.id,'Remove'))+toggle
-        return line(p.title,why||(missingFiles.length?t('Needs {0}',missingFiles.join(', ')):detail),tools,state,!p.enabled||off?'idle':lost.length||missingFiles.length||inside?'warn':'on',rowWarnings(lib,p.id,lock)+rowSettings(p.id,lock))
+        const tools=(lost.length?action('repair',p.id,strings.repair):'')+(changed.length?action('sync',p.id,strings.acceptChanges):'')+settings+(p.manual?action('adopt',p.id,'Import'):'')+(p.manual&&p.enabled?'':action('remove',p.id,'Remove'))+toggle
+        return line(p.title,why||(missingFiles.length?t('Needs {0}',missingFiles.join(', ')):detail),tools,state,!p.enabled||off?'idle':lost.length||changed.length||missingFiles.length||inside?'warn':'on',rowWarnings(lib,p.id,lock)+rowSettings(p.id,lock))
       }).join('')
       body+=lib.marketplace.map(m=>line(m.title,[t('Marketplace'),m.version].filter(Boolean).join(' · '),'<button type="button" class="btn sm ghost" data-tab="Marketplace">Manage</button>',!m.enabled?'Disabled':off?'Paused':'Enabled',!m.enabled||off?'idle':'on')).join('')
       if (!packages.length && !lib.marketplace.length && !ownVise) body+='<div class="v-empty">Drop a ZIP here or choose Install mod to start your library.</div>'
@@ -671,7 +675,7 @@ export function createModsPage(host: ModsHost): ModsPage {
     document.querySelector<HTMLElement>('[data-action="mods-preview-cancel"]')?.focus()
   }
 
-  async function install(sources: string[]): Promise<void> {
+  async function install(sources: string[], replaceOwned: boolean): Promise<void> {
     if (!sources.length) return
     if (locked()) {
       host.notice(busy ? strings.busy : strings.cannotDrop, true)
@@ -681,7 +685,7 @@ export function createModsPage(host: ModsHost): ModsPage {
     notes = []
     installing = true
     // The preview named what gets replaced, so this is the yes to it.
-    const work = run<InstallReport>('manage_library', { op:'add', id:'', value:'', sources, overwrite: true }, report => report.list)
+    const work = run<InstallReport>('manage_library', { op:'add', id:'', value:'', sources, overwrite: true, replaceOwned }, report => report.list)
     redraw()
     const report = await work
     if (!report) return
@@ -776,7 +780,7 @@ export function createModsPage(host: ModsHost): ModsPage {
           await pick(true)
           return true
         case 'mods-preview-confirm':
-          if (pending) await install(pending.sources)
+          if (pending) await install(pending.sources, !!pending.preview.overlaps?.length)
           return true
         case 'mods-preview-cancel':
           pending = undefined

@@ -26,7 +26,7 @@ cbuffer C : register(b0) {
     float lift;
     // On an ordinary screen: how many nits of a picture made for one in HDR are its white.
     float ordinary;
-    // On a screen in HDR, for an interface in RENODX mode or laid over the picture as light: how bright its white is (nits).
+    // UI white in nits. A negative sign selects linear coverage in IN_LIGHT (hdr.rs, UiBlend::shines).
     float shines;
     // Darner b71ed85 (GPL-3.0-or-later). Scene only, in the output's colour space.
     float3 tint;
@@ -64,6 +64,17 @@ float4 brought(float4 c, float white) {
     float covers = saturate(c.a);
     float3 l = pow(saturate(c.rgb / max(covers, 1e-4)), 2.2);
     return float4(pq(widened(l) * white) * covers, covers);
+}
+
+// Gamerviciado, SavageCore/EngineHook 857db75 (GPL-3.0-or-later).
+// The SDR plane is premultiplied before gamma decoding. Recover its colour first,
+// then apply coverage once, in BT.2020 nits, to the already graded scene.
+float3 linear_ui(float3 scene, float4 ui, float ui_white) {
+    float a = saturate(ui.a);
+    [branch] if (a == 0.0) return scene;
+    [branch] if (a == 1.0) return brought(ui, ui_white).rgb;
+    float3 light = widened(pow(saturate(ui.rgb / a), 2.2)) * ui_white;
+    return pq(lerp(nits_of(scene), light, a));
 }
 
 // The other way: what is made for a screen in HDR, on an ordinary one. (Windows or the screen refused HDR after the engine was told of it.) What is
@@ -224,6 +235,8 @@ float4 texel(float4 pixel : SV_Position, nointerpolation float2 to : EDGES) : SV
             c.rgb = 0.0;
         float4 i = interface_at(laid, at / size, to);
         if (what & IN_LIGHT) {
+            if (shines < 0.0)
+                return float4(linear_ui(c.rgb, i, -shines), 1.0);
             // (As the engine lays it over a picture itself: from Tequila's planes.rs. Where there is nothing of it the picture stays to the bit.)
             if (any(i != 0.0))
                 c.rgb = pq(widened(pow(saturate(i.rgb), 2.2)) * shines + (1.0 - pow(saturate(i.a), 0.65)) * nits_of(c.rgb));

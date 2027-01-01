@@ -83,12 +83,17 @@ const DEFAULT: u32 = u32::MAX;
 /// output size (an `f32`'s bits, or DEFAULT to follow the console).
 static ASKED_UPSCALER: AtomicU32 = AtomicU32::new(DEFAULT);
 static ASKED_SCALE: AtomicU32 = AtomicU32::new(DEFAULT);
+/// FSR 3.1 in place of the runtime's own pick ([`ask_fsr_3_1`]).
+static ASKED_FSR_3_1: AtomicBool = AtomicBool::new(false);
 
 /// What the title is answered with: the scale's bits, the upscaler above
-/// them ([`UPSCALER_SHIFT`]); nothing until the title first asks.
+/// them ([`UPSCALER_SHIFT`]) and, with FSR, [`FSR_3_1`]; nothing until the
+/// title first asks.
 static TAKEN: AtomicU64 = AtomicU64::new(NOT_TAKEN);
 const NOT_TAKEN: u64 = u64::MAX;
 const UPSCALER_SHIFT: u32 = 32;
+/// FSR 3.1 is asked for: a change of it is taken at a frame reset, too.
+const FSR_3_1: u64 = 1 << 40;
 
 /// Why DLSS, FSR and XeSS, by their number less one, cannot answer in this run.
 static MISSING: [OnceLock<String>; 3] = [const { OnceLock::new() }; 3];
@@ -129,7 +134,7 @@ fn name(upscaler: u32) -> &'static str {
 
 /// The upscaler of what is asked or taken.
 fn upscaler_of(taken: u64) -> u32 {
-    (taken >> UPSCALER_SHIFT) as u32
+    (taken >> UPSCALER_SHIFT) as u32 & 0xFF
 }
 
 /// The upscaler asked for, as it can answer: the default is DLSS where it
@@ -235,7 +240,14 @@ fn request_for(console: Console, upscaler: u32, requested: u32, output: Option<(
 }
 
 fn asked_for() -> u64 {
-    request_for(crate::console::current(), asked_upscaler(), ASKED_SCALE.load(Relaxed), BUDGETED_OUTPUT.get().copied())
+    let request = request_for(crate::console::current(), asked_upscaler(), ASKED_SCALE.load(Relaxed), BUDGETED_OUTPUT.get().copied());
+    with_fsr_version(request, ASKED_FSR_3_1.load(Relaxed))
+}
+
+/// `request` with the FSR version in it. Only FSR has one: to another
+/// upscaler a change of it is no change, and no reset.
+fn with_fsr_version(request: u64, three: bool) -> u64 {
+    if three && upscaler_of(request) == FSR { request | FSR_3_1 } else { request }
 }
 
 fn native_fallback(taken: u64) -> bool {
@@ -256,6 +268,12 @@ pub fn ask_upscaler(which: Option<u32>) {
         return;
     }
     ASKED_UPSCALER.store(which, Relaxed);
+}
+
+/// Asks for FSR 3.1 (`true`) or for the version the runtime picks for this
+/// card; from any thread, taken at the title's frame reset.
+pub fn ask_fsr_3_1(three: bool) {
+    ASKED_FSR_3_1.store(three, Relaxed);
 }
 
 /// `upscaler` ([`DLSS`] or [`FSR`]) cannot answer in this run: why, for
@@ -329,7 +347,13 @@ pub fn status() -> String {
         }
         taken => match upscaler_of(if taken == NOT_TAKEN { asked_for() } else { taken }) {
             DLSS => said.push("DLSS answers.".to_owned()),
-            FSR => said.push(crate::fsr::version().map_or("FSR answers.".to_owned(), |v| format!("FSR {v} answers."))),
+            FSR => {
+                let version = crate::fsr::version();
+                if taken != NOT_TAKEN && taken & FSR_3_1 != 0 && version.as_ref().is_some_and(|v| !v.starts_with("3.1")) {
+                    said.push("FSR 3.1 is not to be had here.".to_owned());
+                }
+                said.push(version.map_or("FSR answers.".to_owned(), |v| format!("FSR {v} answers.")));
+            }
             XESS => said.push(crate::xess::version().map_or("XeSS answers.".to_owned(), |v| format!("XeSS {v} answers."))),
             _ => {}
         },
@@ -408,6 +432,7 @@ pub fn resetting() {
         tracing::info!(
             upscaler = name(upscaler_of(asked)),
             scale = f32::from_bits(asked as u32),
+            fsr_3_1 = asked & FSR_3_1 != 0,
             "upscaler: the settings' choice taken at the title's frame reset"
         );
         // (The title's own upscaler renders at the same part of the output
@@ -943,17 +968,14 @@ const fn performance_mode(quality: i32) -> bool {
     matches!(quality, 0 | 3)
 }
 
-/// RR's preset for a mode: the one asked, else (0, the default) E from Balanced
-/// up and F for Performance and Ultra Performance. F keeps hair, skin and signs
-/// sharper while the camera turns, but trembles more where it is dark: by 15 %
-/// under a turning camera, by a sixth to three quarters under a still one (RTX
-/// 4080 SUPER, 3440x1440 Quality, a yard in the afternoon). E stands in for F
-/// where the driver lacks it (`f_missing`, [`rr_f_missing`]).
-const fn rr_render_preset(preset: u32, performance_mode: bool, f_missing: bool) -> u32 {
-    match (preset, performance_mode) {
-        (0, true) | (RR_PRESET_F, _) => if f_missing { RR_PRESET_E } else { RR_PRESET_F },
-        (0, false) => RR_PRESET_E,
-        (preset, _) => preset,
+/// RR's preset for a mode: the one asked, else (0, the default) D, avoiding the road and tail-light ghosting reported with E and F.
+/// E and F remain selectable explicitly; E stands in for F where the driver lacks it (`f_missing`, [`rr_f_missing`]).
+const fn rr_render_preset(preset: u32, _performance_mode: bool, f_missing: bool) -> u32 {
+    const RR_PRESET_D: u32 = 4;
+    match preset {
+        0 => RR_PRESET_D,
+        RR_PRESET_F if f_missing => RR_PRESET_E,
+        preset => preset,
     }
 }
 
@@ -1593,13 +1615,14 @@ pub extern "system" fn create_context(context: *mut *mut c_void, desc: *const u8
         once_unknown("create", header_type(desc));
         return FFX_UNKNOWN_DESCTYPE;
     }
-    let upscaler = match upscaler_of(taken()) {
+    let taken = taken();
+    let upscaler = match upscaler_of(taken) {
         OWN => [DLSS, FSR].into_iter().find(|&u| ready(u)).unwrap_or(DLSS),
         u => u,
     };
     let (fsr, xess, code) = match upscaler {
         FSR => {
-            let (fsr, code) = crate::fsr::create(desc);
+            let (fsr, code) = crate::fsr::create(desc, taken & FSR_3_1 != 0);
             (Some(fsr), None, code)
         }
         XESS => {
@@ -4033,6 +4056,21 @@ mod tests {
     }
 
     #[test]
+    fn the_fsr_version_is_part_of_what_is_taken_with_fsr_alone() {
+        use super::{FSR_3_1, NOT_TAKEN, upscaler_of, with_fsr_version};
+        for backend in [OWN, DLSS, FSR, XESS] {
+            let request = super::request_for(Console::SeriesX, backend, super::DEFAULT, None);
+            assert_eq!(with_fsr_version(request, false), request);
+            let three = with_fsr_version(request, true);
+            // A difference is what has the title asked for its frame reset.
+            assert_eq!(three != request, backend == FSR, "{backend}");
+            assert_eq!(three & FSR_3_1 != 0, backend == FSR);
+            assert_eq!((upscaler_of(three), three as u32), (backend, request as u32));
+            assert_ne!(three, NOT_TAKEN);
+        }
+    }
+
+    #[test]
     fn both_profiles_default_to_quality_not_performance() {
         for console in [Console::SeriesS, Console::SeriesX] {
             assert_eq!(super::default_scale(console), QUALITY);
@@ -4698,11 +4736,12 @@ mod tests {
     }
 
     #[test]
-    fn ray_reconstruction_runs_e_from_balanced_up_and_f_below_unless_asked_otherwise() {
+    fn ray_reconstruction_runs_d_unless_asked_otherwise() {
         use super::{RR_PRESET_E, RR_PRESET_F, performance_mode, perf_quality, rr_preset_hints, rr_render_preset};
-        for (ratio, expected) in [(1.0, RR_PRESET_E), (0.667, RR_PRESET_E), (0.58, RR_PRESET_E), (0.5, RR_PRESET_F), (0.333, RR_PRESET_F)] {
-            assert_eq!(rr_render_preset(0, performance_mode(perf_quality(ratio)), false), expected, "{ratio}");
-            assert_eq!(rr_render_preset(0, performance_mode(perf_quality(ratio)), true), RR_PRESET_E, "{ratio}");
+        const RR_PRESET_D: u32 = 4;
+        for ratio in [1.0, 0.667, 0.58, 0.5, 0.333] {
+            assert_eq!(rr_render_preset(0, performance_mode(perf_quality(ratio)), false), RR_PRESET_D, "{ratio}");
+            assert_eq!(rr_render_preset(0, performance_mode(perf_quality(ratio)), true), RR_PRESET_D, "{ratio}");
         }
         for asked in [4u32, 5, 6] {
             for performance in [false, true] {
@@ -4711,8 +4750,7 @@ mod tests {
             }
         }
         let hints = rr_preset_hints(0, false);
-        assert_eq!(hints.iter().filter(|&&(_, v)| v == RR_PRESET_E).count(), 4);
-        assert_eq!(hints.iter().filter(|&&(_, v)| v == RR_PRESET_F).count(), 2);
+        assert!(hints.iter().all(|&(_, v)| v == RR_PRESET_D));
         assert!(rr_preset_hints(RR_PRESET_F, false).iter().all(|&(_, v)| v == RR_PRESET_F));
         assert_eq!(hints.iter().map(|&(mode, _)| mode).collect::<std::collections::HashSet<_>>().len(), 6);
     }

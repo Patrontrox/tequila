@@ -25,6 +25,7 @@ use super::raw_seen;
 use super::raw_shadows;
 use super::rr;
 use super::sharpen;
+use super::vipt;
 use super::upscaler::{self, Who};
 
 pub(super) type Params = c_void;
@@ -359,6 +360,13 @@ impl Drop for Ahead {
     }
 }
 
+type SrKey = ([u32; 2], [u32; 2], Option<u32>);
+
+struct SrReturn {
+    key: SrKey,
+    result: Result<Ahead, String>,
+}
+
 #[derive(Default)]
 struct Asked {
     flags: u32,
@@ -374,15 +382,18 @@ struct Asked {
     /// from a world that has persistently lost its guides.
     drawn: u64,
     ahead: Arc<Mutex<Ahead>>,
-    /// A cold return from RR. The render thread only ever polls this mailbox.
-    returning: Option<Receiver<Ahead>>,
+    /// Async SR creation/recreation via `feature_alone` (dedicated queue + fence).
+    returning: Option<(SrKey, Receiver<SrReturn>)>,
     /// AMD's or Intel's, if that is who does it.
     other: Option<Other>,
-    refused: Option<([u32; 2], [u32; 2], Option<u32>)>,
+    refused: Option<SrKey>,
+    sr_retries: u8,
     /// The last picture of Ray Reconstruction's.
     rebuilt: Option<Rebuilt>,
     /// Which made the picture before this one (that with the rays: `true`); none: there is nothing before the next.
     last: Option<bool>,
+    /// The light of that picture was VIPT's ([`vipt::guides`]).
+    of_paths: bool,
     /// Only a successful, consecutive RR evaluation can supply reflection history.
     reflection: Option<(u64, [u32; 2], rr::View)>,
     /// A film may present many frames without dispatching the upscaler at all.
@@ -581,7 +592,7 @@ extern "system" fn create(context: *mut usize, desc: *const u8, _memory: usize) 
         if matches!(who, Who::Fsr | Who::Xess) {
             let device = super::card::get().map(|card| card.device.clone()).ok_or("there is no card".to_owned());
             let made = device.and_then(|device| match who {
-                Who::Fsr => fsr::Context::new(&device, desc).map(Other::Fsr),
+                Who::Fsr => fsr::Context::new(&device, desc, upscaler::fsr_3_1()).map(Other::Fsr),
                 _ => xess::Context::new(&device, asked.flags, asked.most, [field(desc, 0x1C), field(desc, 0x20)]).map(Other::Xess),
             });
             match made {
@@ -722,6 +733,7 @@ fn quality(render: [u32; 2], output: [u32; 2]) -> i32 {
 const PRESET_K: u32 = 11;
 const PRESET_M: u32 = 13;
 /// Ray Reconstruction's two of now.
+const RAYS_D: u32 = 4;
 const RAYS_E: u32 = 5;
 const RAYS_F: u32 = 6;
 /// The whole u32 range is a valid explicit request. Keep Auto outside it.
@@ -822,12 +834,11 @@ fn models(asked: Option<u32>, older: bool) -> Vec<u32> {
     }
 }
 
-/// Ray Reconstruction's model for a mode ([`quality`]'s number). Nothing chosen (0): E from Balanced up, F below that. F keeps hair, skin and signs
-/// sharper while the camera turns, but trembles more in the dark. A driver before 580.00 has no F.
-fn rays_model(asked: u32, performance: bool, has_f: bool) -> u32 {
+/// Ray Reconstruction's model for a mode ([`quality`]'s number). Nothing chosen (0): D, avoiding the road and tail-light ghosting reported with E and F.
+/// E and F remain selectable explicitly; a driver before 580.00 has no F.
+fn rays_model(asked: u32, _performance: bool, has_f: bool) -> u32 {
     match asked {
-        0 if performance && has_f => RAYS_F,
-        0 => RAYS_E,
+        0 => RAYS_D,
         RAYS_F if !has_f => RAYS_E,
         asked => asked,
     }
@@ -1047,28 +1058,33 @@ impl Asked {
         }
     }
 
-    /// The existing private queue path serializes NGX with ONE, then waits for its
-    /// own GPU fence. Never hold the ahead mutex or wait on that queue here.
-    /// An abandoned mailbox drops Ahead, which retires any unclaimed handle.
-    fn start_return(&mut self, device: &ID3D12Device, request: Request) -> bool {
-        if self.returning.is_some() {
+    /// Build SR off the engine command list via `feature_alone` (dedicated queue + fence),
+    /// serializing NGX with ONE without blocking the render thread. An abandoned mailbox
+    /// drops `Ahead`, retiring any unclaimed handle cleanly.
+    fn start_return(&mut self, device: &ID3D12Device, request: Request, key: SrKey) -> bool {
+        if self.returning.as_ref().is_some_and(|(active, _)| *active == key) {
             return true;
         }
+        self.returning = None;
         let (tx, rx) = mpsc::sync_channel(1);
         let device = device.clone();
         let worker = move || {
             let began = Instant::now();
-            match feature_alone(&device, request, false) {
+            let result = match feature_alone(&device, request, false) {
                 Ok(feature) => {
-                    tracing::info!("DLSS: SR ready after RR in {:?}", began.elapsed());
-                    let _ = tx.send(Ahead { feature: Some(feature), rays: None });
+                    tracing::info!("DLSS: SR ready on dedicated queue in {:?}", began.elapsed());
+                    Ok(Ahead { feature: Some(feature), rays: None })
                 }
-                Err(why) => tracing::warn!("DLSS: SR return on its own queue failed, retrying on the engine list: {why}"),
-            }
+                Err(why) => {
+                    tracing::warn!("DLSS: SR creation on dedicated queue failed: {why}");
+                    Err(why)
+                }
+            };
+            let _ = tx.send(SrReturn { key, result });
         };
         match std::thread::Builder::new().name("DLSS SR return".into()).spawn(worker) {
             Ok(_) => {
-                self.returning = Some(rx);
+                self.returning = Some((key, rx));
                 true
             }
             Err(why) => {
@@ -1078,19 +1094,37 @@ impl Asked {
         }
     }
 
-    fn poll_return(&mut self) {
-        let Some(rx) = &self.returning else { return };
+    fn poll_return(&mut self, wanted: SrKey) {
+        if self.returning.as_ref().is_some_and(|(active, _)| *active != wanted) {
+            self.returning = None;
+            self.sr_retries = 0;
+            return;
+        }
+        let Some((_, rx)) = &self.returning else { return };
         match rx.try_recv() {
-            Ok(mut ready) if self.feature.is_none() => {
+            Ok(SrReturn { result: Ok(mut ready), .. }) if self.feature.is_none() => {
                 self.feature = ready.feature.take();
+                self.sr_retries = 0;
+                // Force history reset on the first render with the newly created SR feature.
+                self.last = None;
                 // A toggle back to RR during creation starts a new retention interval.
                 if dlss_inputs::vram_trim() {
                     self.steady = 0;
                 }
             }
+            Ok(SrReturn { key, result: Err(_) }) => {
+                if self.sr_retries == 0 {
+                    self.sr_retries = 1;
+                } else {
+                    self.refused = Some(key);
+                }
+                self.steady = 0;
+            }
             Err(TryRecvError::Empty) => return,
-            // A failed worker gets one normal foreground attempt, not a loop of workers.
-            Err(TryRecvError::Disconnected) => self.steady = 0,
+            Err(TryRecvError::Disconnected) => {
+                self.refused = Some(wanted);
+                self.steady = 0;
+            }
             Ok(_) => {}
         }
         self.returning = None;
@@ -1304,13 +1338,21 @@ fn tell(ngx: &Ngx, list: &ID3D12GraphicsCommandList7, f: &Feature, told: &Told) 
     evaluation_result(said, f.accepted, f.rays)
 }
 
-/// What Ray Reconstruction is told on top of that.
-fn tell_guides(f: &Feature, found: &rr::Found, guides: &rr::Guides, evaluate: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+/// What Ray Reconstruction is told on top of that. `paths`: where the light of the picture is VIPT's; `turned`: it was not so of the one before.
+fn tell_guides(f: &Feature, found: &rr::Found, guides: &rr::Guides, (paths, turned): (Option<&vipt::guides::Told>, bool), evaluate: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
     let map = Map(f.params as *mut Params);
     let names = [c"DLSS.Input.DiffuseAlbedo", c"DLSS.Input.SpecularAlbedo", c"GBuffer.Normals", c"DLSSD.SpecularHitDistance"];
     names.iter().zip(&guides.surfaces).for_each(|(name, guide)| map.resource(name, guide.as_raw()));
     map.resource(c"GBuffer.Roughness", std::ptr::null_mut());
     map.resource(c"GBuffer.SpecularMvec", guides.mirrors.as_ref().or(found.specular_motion()).map_or(std::ptr::null_mut(), |t| t.as_raw()));
+    if let Some(paths) = paths {
+        paths.names.iter().for_each(|(name, texture)| map.resource(name, texture.as_raw()));
+        // (With how far these rays went and the camera it finds itself how mirrored things move.)
+        map.resource(c"GBuffer.SpecularMvec", std::ptr::null_mut());
+    } else if turned {
+        // (A name keeps what it was given last.)
+        map.resource(vipt::guides::RESPONSE, std::ptr::null_mut());
+    }
     // (It reads them during the call.)
     let camera = found.view.as_ref().map(|view| (view.of_world(), view.projection));
     map.pointer(c"WorldToViewMatrix", camera.as_ref().map_or(std::ptr::null(), |c| c.0.as_ptr().cast()));
@@ -1463,9 +1505,10 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
     let fits = |f: &Feature, model: Option<u32>| {
         f.model == model && f.output == output && f.quality == request.quality && render[0] <= f.render[0] && render[1] <= f.render[1] && exposure_fits(f.auto_exposure, f.rays, auto_exposure)
     };
+    let sr_key = (render, output, asked_model());
     // (Those made ahead: whoever makes them is waited for only if there is nothing else.)
     if asked.other.is_none() {
-        asked.poll_return();
+        asked.poll_return(sr_key);
         let nothing = asked.feature.is_none() && asked.rays.is_none();
         let ahead = asked.ahead.clone();
         let there = if nothing { Some(held_here(&ahead)) } else { ahead.try_lock().ok() };
@@ -1486,7 +1529,7 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
         leave(asked.rays.take());
         asked.last = asked.last.filter(|rays| !*rays);
     }
-    let refused = asked.feature.is_none() && asked.refused == Some((render, output, asked_model()));
+    let refused = asked.feature.is_none() && asked.refused == Some(sr_key);
     let (hdr, vectors_at_output) = (asked.flags & HDR != 0, asked.flags & VECTORS_AT_OUTPUT != 0);
     let drawn = super::frames::drawn();
     let draws = drawn.saturating_sub(std::mem::replace(&mut asked.drawn, drawn));
@@ -1528,7 +1571,8 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
     let returning = asked.returning.is_some();
     let found = found.filter(|_| !returning);
     let cold = smart_sr() && asked.other.is_none() && asked.feature.is_none() && asked.steady > 0 && !refused;
-    let plainly = menu_or_brief || returning || (found.is_none() && cold);
+    let sr_missing = asked.other.is_none() && asked.feature.is_none() && found.is_none() && !refused;
+    let plainly = menu_or_brief || returning || (found.is_none() && cold) || sr_missing;
     if refused && found.is_none() && !plainly {
         return Err("it was refused for this size and model".into());
     }
@@ -1596,10 +1640,16 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
                 }
             }
         }
-        (clean, guides)
+        let paths = guides.as_ref().and_then(|g| g.as_ref().ok()).and_then(|g| {
+            let colour = clean[0].as_ref().unwrap_or(&color.resource);
+            let given = vipt::guides::Given { guides: g.surfaces, mask: g.mask, colour, view: found.as_ref().and_then(|f| f.view.as_ref()) };
+            // SAFETY: an open list of ours; the textures are at home in it.
+            unsafe { vipt::guides::tell(&renderer.device, batch, frame, render, &given) }
+        });
+        (clean, guides, paths)
     };
     // Ray Reconstruction as it goes on from picture to picture, beside the engine's next frame ([`overlap`]).
-    let goes_on = asked.other.is_none() && asked.last == Some(true) && asked.steady >= STEADY && !reset && !raw::begins();
+    let goes_on = vipt::guides::wanted(frame) == asked.of_paths && asked.other.is_none() && asked.last == Some(true) && asked.steady >= STEADY && !reset && !raw::begins();
     let beside = found.as_ref().filter(|_| goes_on && r.may_end_beside()).zip(asked.rays.as_ref()).zip(NGX.get());
     overlap::lives(beside.is_some());
     if let Some(((found, f), ngx)) = beside {
@@ -1617,7 +1667,7 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
             r.aside(&used, |list| {
                 let _one = held(&ONE);
                 let batch = Batch::new(list);
-                let (clean, guides) = prepare(&batch);
+                let (clean, guides, paths) = prepare(&batch);
                 inputs = super::generate::copied_with_motion(list, &depth, clean[1].as_ref().unwrap_or(&vectors.resource), said);
                 neural = super::neural::copied(list, &depth, &vectors, said, inputs.as_ref().map(|i| &i.copies));
                 // (Pictures between the frames are made of a copy of the depth too: one does for both.)
@@ -1645,7 +1695,7 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
                     let needed = twins.iter().filter(|(tex, _)| tex.id != depth.id || depth_copy.is_none());
                     needed.for_each(|(tex, twin)| overlap::copy(list, &known, tex, &twin.twin));
                 }
-                made = guides.map(|result| result.map(|guides| (clean, guides)));
+                made = guides.map(|result| result.map(|guides| (clean, guides, paths)));
             });
         }
         if let Some(inputs) = inputs.take() {
@@ -1655,7 +1705,8 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
             super::neural::recorded(r.last(), inputs);
         }
         let mut reads = room(&mut asked.reads);
-        let made = made.unwrap_or_else(no_list).and_then(|(clean, guides)| {
+        let made = made.unwrap_or_else(no_list).and_then(|(clean, guides, paths)| {
+            let turned = std::mem::replace(&mut asked.of_paths, paths.is_some()) != paths.is_some();
             // (Of the engine's own textures it reads copies too, once it was seen that the next frame waited for one.)
             let mut seen = |tex: &Arc<super::textures::Tex>, ours: Option<&ID3D12Resource>| {
                 let copy = ours.or_else(|| known.twin(tex.id, overlap::RAYS).filter(|t| !t.late).map(|t| &t.twin)).cloned();
@@ -1664,7 +1715,7 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
                     tex.resource.clone()
                 })
             };
-            let color = seen(&color, clean[0].as_ref());
+            let color = seen(&color, paths.as_ref().map(|p| &p.colour).or(clean[0].as_ref()));
             let depth = seen(&depth, depth_copy.as_ref());
             let vectors = seen(&vectors, clean[1].as_ref().or(vectors_copy.as_ref()));
             let exposure = exposure.as_ref().map(|t| seen(t, None));
@@ -1679,13 +1730,13 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
                     depth: &depth,
                     vectors: &vectors,
                     exposure: exposure.as_ref(),
-                    mask: guides.mask,
+                    mask: paths.as_ref().map(|p| &p.mask).or(guides.mask),
                     out: between.unwrap_or(&out.resource),
                     render,
                     numbers: &numbers,
-                    reset: false,
+                    reset: turned,
                 };
-                let told = tell_guides(f, found, &guides, || tell(ngx, list, f, &told));
+                let told = tell_guides(f, found, &guides, (paths.as_ref(), turned), || tell(ngx, list, f, &told));
                 sharpen::finish(&renderer.device, list, prepared.as_ref(), &out, told.is_ok());
                 done = Some(told);
             };
@@ -1700,6 +1751,7 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
                 rr::made();
                 raw::made(true);
                 raw_shadows::took(true, renderer.space.frames());
+                vipt::pictured(render, frame, true);
                 asked.reconstructed();
                 done_with(&mut asked.used, used);
                 return Ok(());
@@ -1794,14 +1846,14 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
         turn_pair(list, [Some(&out.resource), between], Is::Home, Is::Written);
         // The plain shader clamps +Inf to 65000. Sanitize before interpolation
         // as well as before NGX, including a fallback if the plain pass fails.
-        let (clean, guides) = prepare(&batch);
+        let (clean, guides, paths) = prepare(&batch);
         let source = clean[0].as_ref().unwrap_or(&color.resource);
         let target = between.unwrap_or(&out.resource);
         // What both of its kinds are told; the answer of the library.
         let mut history_reset = true;
-        let mut make = |f: &Feature, fresh: bool, mask: Option<&ID3D12Resource>| {
+        let mut make = |f: &Feature, fresh: bool, mask: Option<&ID3D12Resource>, colour: &ID3D12Resource| {
             let told = Told {
-                color: source,
+                color: colour,
                 depth: &depth.resource,
                 vectors: clean[1].as_ref().unwrap_or(&vectors.resource),
                 exposure: exposure.as_ref().map(|t| &t.resource),
@@ -1823,7 +1875,9 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
                         asked.rays = Some(feature(ngx, list.as_raw(), request, true)?);
                     }
                     let f = asked.rays.as_ref().ok_or("it is not made")?;
-                    tell_guides(f, found, &guides, || make(f, asked.last != Some(true) || raw::begins(), guides.mask))
+                    let turned = std::mem::replace(&mut asked.of_paths, paths.is_some()) != paths.is_some();
+                    let (colour, mask) = paths.as_ref().map_or((source, guides.mask), |p| (&p.colour, Some(&p.mask)));
+                    tell_guides(f, found, &guides, (paths.as_ref(), turned), || make(f, asked.last != Some(true) || raw::begins() || turned, mask, colour))
                 })();
                 match made {
                     Ok(()) => {
@@ -1831,6 +1885,7 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
                         rr::made();
                         raw::made(true);
                         raw_shadows::took(true, renderer.space.frames());
+                        vipt::pictured(render, frame, true);
                         asked.rebuilt = Some(Rebuilt { texture: out.id, shown: super::frames::now() });
                         asked.reconstructed();
                         return Ok(());
@@ -1844,7 +1899,8 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
                 }
             }
             asked.rebuilt = None;
-            if plainly || cold || plain_menu {
+            let need_sr = asked.feature.is_none() && !refused;
+            if plainly || cold || plain_menu || need_sr {
                 let format = |f| super::passes::plain(DXGI_FORMAT(f as i32));
                 if dlss_inputs::large(&renderer.device, list, (source, format(color.format)), (target, format(out.format)), render, output) {
                     // (What comes next begins anew.)
@@ -1853,9 +1909,9 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
                     if plain_menu {
                         leave(asked.feature.take());
                     }
-                    if cold && !returning && !menu_or_brief && !menu {
+                    if (cold || need_sr) && !returning && !menu_or_brief && !menu {
                         raw::made(false);
-                        if !asked.start_return(&renderer.device, request) {
+                        if !asked.start_return(&renderer.device, request, sr_key) {
                             asked.steady = 0;
                         }
                     } else {
@@ -1876,10 +1932,20 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
             // could have rebound the heap since sanitization.
             let reuse = dlss_inputs::rr_gpu_opt() && found.is_none() && !plainly && !cold && asked.feature.is_some();
             if asked.feature.is_none() {
-                match feature(ngx, list.as_raw(), request, false) {
-                    Ok(f) => asked.feature = Some(f),
+                // Always create SR off the engine command list on a dedicated queue + fence.
+                drop(one.take());
+                let created = feature_alone(&renderer.device, request, false);
+                // SAFETY: restore the renderer's descriptor heaps on the aside list after creation;
+                // `reuse` is false here so subsequent compute passes also rebind their root signatures.
+                unsafe { list.SetDescriptorHeaps(&renderer.views.heaps()) };
+                one.get_or_insert_with(|| held(&ONE));
+                match created {
+                    Ok(f) => {
+                        asked.feature = Some(f);
+                        asked.last = None;
+                    }
                     Err(why) => {
-                        asked.refused = Some((render, output, asked_model()));
+                        asked.refused = Some(sr_key);
                         return Err(why);
                     }
                 }
@@ -1892,8 +1958,9 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
                 None => None,
             };
             let mask = made.as_ref().or(masks[0].as_ref().map(|m| &m.resource));
-            let done = make(asked.feature.as_ref().ok_or("it is not made")?, asked.last != Some(false), mask);
+            let done = make(asked.feature.as_ref().ok_or("it is not made")?, asked.last != Some(false), mask, source);
             asked.last = done.is_ok().then_some(false);
+            vipt::pictured(render, frame, false);
             done
         })();
         sharpen::finish(&renderer.device, list, prepared.as_ref(), &out, made.is_ok());
@@ -2249,25 +2316,55 @@ mod tests {
     }
 
     #[test]
-    fn sr_return_is_polled_and_a_failed_worker_gets_a_foreground_retry() {
+    fn sr_return_is_polled_and_refusals_do_not_loop() {
+        let key = ([1280, 720], [1920, 1080], None);
         let (tx, rx) = mpsc::sync_channel(1);
-        let mut asked = Asked { steady: UNWANTED, returning: Some(rx), ..Asked::default() };
-        asked.poll_return();
+        let mut asked = Asked { steady: UNWANTED, returning: Some((key, rx)), ..Asked::default() };
+        asked.poll_return(key);
         assert!(asked.returning.is_some() && asked.feature.is_none());
+        // First explicit failure allows one retry before latching refused.
+        assert!(tx.send(SrReturn { key, result: Err("transient".into()) }).is_ok());
+        asked.poll_return(key);
+        assert_eq!((asked.refused, asked.sr_retries, asked.steady), (None, 1, 0));
+        assert!(asked.returning.is_none() && asked.feature.is_none());
+
+        // Second failure latches refused.
+        let (tx, rx) = mpsc::sync_channel(1);
+        asked.returning = Some((key, rx));
+        assert!(tx.send(SrReturn { key, result: Err("refused".into()) }).is_ok());
+        asked.poll_return(key);
+        assert_eq!(asked.refused, Some(key));
+        assert!(asked.returning.is_none() && asked.feature.is_none());
+
+        // A disconnected (panicked) worker latches refused immediately so it does not respawn infinitely.
+        let (tx, rx) = mpsc::sync_channel(1);
+        asked.refused = None;
+        asked.sr_retries = 0;
+        asked.returning = Some((key, rx));
         drop(tx);
-        asked.poll_return();
-        assert!(asked.returning.is_none() && asked.steady == 0);
+        asked.poll_return(key);
+        assert_eq!((asked.refused, asked.steady), (Some(key), 0));
+        assert!(asked.returning.is_none());
+
+        // Changing resolution or model drops a stale in-flight mailbox cleanly and resets retries.
+        let (_tx, rx) = mpsc::sync_channel(1);
+        asked.sr_retries = 1;
+        asked.returning = Some((key, rx));
+        asked.poll_return(([1920, 1080], [3840, 2160], Some(PRESET_K)));
+        assert!(asked.returning.is_none() && asked.sr_retries == 0);
     }
 
     #[test]
-    fn sr_return_transfers_the_completed_handle_once() {
+    fn sr_return_transfers_the_completed_handle_once_and_resets_history() {
+        let key = ([1280, 720], [1920, 1080], None);
         let (tx, rx) = mpsc::sync_channel(1);
-        let mut asked = Asked { steady: 599, returning: Some(rx), ..Asked::default() };
+        let mut asked = Asked { steady: 599, last: Some(false), returning: Some((key, rx)), ..Asked::default() };
         let feature = Feature { handle: 42, params: 0, render: [1280, 720], output: [1920, 1080], auto_exposure: false, model: None, accepted: 0, rays: false, quality: 2 };
-        assert!(tx.send(Ahead { feature: Some(feature), rays: None }).is_ok());
-        asked.poll_return();
-        asked.poll_return();
+        assert!(tx.send(SrReturn { key, result: Ok(Ahead { feature: Some(feature), rays: None }) }).is_ok());
+        asked.poll_return(key);
+        asked.poll_return(key);
         assert!(asked.returning.is_none());
+        assert_eq!(asked.last, None, "first render with new SR feature must reset history");
         assert_eq!(asked.steady, if dlss_inputs::vram_trim() { 0 } else { 599 });
         asked.steady = STEADY - 1;
         assert!(!asked.idle_sr());
@@ -2341,7 +2438,7 @@ mod tests {
         assert!(!["NVIDIA GeForce RTX 3060", "NVIDIA GeForce RTX 2070", "Quadro RTX 4000", "NVIDIA RTX PRO 6000 Blackwell"].into_iter().any(is_ada));
         assert!(["NVIDIA GeForce RTX 4090", "NVIDIA GeForce RTX 4060 Laptop GPU", "NVIDIA L40S"].into_iter().all(is_ada));
         let asked = |model| [(false, true), (true, true), (true, false)].map(|(performance, has_f)| rays_model(model, performance, has_f));
-        assert_eq!([asked(0), asked(RAYS_F), asked(4)], [[5, 6, 5], [6, 6, 5], [4, 4, 4]]);
+        assert_eq!([asked(0), asked(RAYS_F), asked(4)], [[4, 4, 4], [6, 6, 5], [4, 4, 4]]);
     }
 
     /// Run alone with LARP_PC_DLSS_RESET_RETIRE=0 and 1. Measure the two reported

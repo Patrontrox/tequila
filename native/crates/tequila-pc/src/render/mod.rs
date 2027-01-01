@@ -10,6 +10,7 @@
 //!   programs fit each other; [`formats`]: the engine's formats as the card has them). [`programs`]: the engine's pipeline objects.
 //! * [`card`]: which card, and its device. [`space`]: the title's memory on the card, [`buffers`]: what the engine puts into it. [`textures`], [`targets`], [`views`]: what is
 //!   drawn into and read from. [`files`]: the textures of the game's files. [`rays`]: the structures rays are traced through.
+//! * [`amd_ags`]: the device by way of AMD's own library, where there is one.
 //! * [`device`]: what the engine takes for the console's device; [`objects`], [`resources`], [`samplers`]: what that gives it; [`sizes`], [`pace`],
 //!   [`met`]: what it answers and hears.
 //! * [`engine`]: what is read of the engine's state. [`recorder`]: draws, dispatches, clears, copies and queries, made of it; [`layouts`]: the
@@ -22,6 +23,7 @@
 //!   [`broken`]: those its compiler crashes on.
 mod ab;
 mod ahead;
+mod amd_ags;
 mod asked;
 pub mod bindings;
 mod broken;
@@ -80,6 +82,10 @@ pub(crate) mod figures;
 mod filling;
 mod finished;
 mod gbuffer_fast;
+mod gdeflate_bridge;
+mod gdeflate_store;
+pub(crate) mod gdeflate_loader;
+pub mod gdeflate_encode;
 pub mod generate;
 mod given_back;
 pub(crate) mod files;
@@ -94,13 +100,14 @@ mod handle_api;
 // Keep the file identity at the two ends of a streamed handle's lifetime.
 pub(crate) mod handles {
     pub(crate) use super::handle_api::*;
-    pub(crate) use super::views::fade::{hand_out, release};
+    // (They go through [`super::views::fade`], and may have another source than the game's files.)
+    pub(crate) use super::gdeflate_loader::{hand_out, release, set_levels, wants_reads};
 }
 pub(crate) mod hdr;
 mod hdr_hooks;
 mod hitch_chain;
 mod hooks;
-pub use hooks::{handset_geometry, handset_texture};
+pub use hooks::{handset_geometry, handset_texture, refresh_geometry};
 pub(crate) mod kept;
 pub(crate) mod labels;
 pub(crate) mod laid;
@@ -136,9 +143,11 @@ mod shelf;
 pub(crate) mod places;
 mod preload;
 mod prepare;
+mod prepare_dedup;
 pub(crate) mod pressure;
 pub(crate) mod refresh;
 pub(crate) mod programs;
+mod proton_eh;
 pub(crate) mod raw;
 mod raw_seen;
 mod raw_shadows;
@@ -168,7 +177,17 @@ mod sides;
 mod start;
 mod stock;
 pub(crate) mod strayed;
-pub(crate) mod streamline;
+#[path = "streamline.rs"]
+mod streamline_impl;
+pub(crate) mod streamline {
+    pub(crate) use super::streamline_impl::*;
+
+    /// The player ends the game: what makers' libraries hold of the card is let go of.
+    pub(crate) fn ended_in_good_order() {
+        super::streamline_impl::ended_in_good_order();
+        super::amd_ags::end();
+    }
+}
 pub(crate) mod submit;
 pub(crate) mod targets;
 mod tex_fast_eh;
@@ -189,9 +208,11 @@ mod xess;
 mod tokens;
 mod trail;
 mod trial;
+mod true_native;
 mod turns;
 mod unlock;
 pub(crate) mod views;
+pub(crate) mod vipt;
 mod vblanks;
 mod vram_tune_eh;
 mod waits;
@@ -215,6 +236,16 @@ pub fn card() -> Result<(), String> {
     let made = card::make().map_err(|e| format!("PC renderer: {e}"));
     driver_cache_eh::settled();
     made
+}
+
+/// Opens the optional DirectStorage Fast-Stream Cache store & background encoder after all mods are known.
+pub(crate) fn start_gdeflate_cache(cache_root: &std::path::Path) {
+    gdeflate_bridge::start(cache_root);
+}
+
+/// Stops background GDeflate encoding and flushes the Fast-Stream Cache store cleanly before process exit.
+pub(crate) fn flush_gdeflate_cache() {
+    gdeflate_bridge::flush();
 }
 
 /// Replaces the engine's graphics functions ([`start::install`]), and then how it fills the tables its passes share ([`desc_eh`]).
@@ -340,6 +371,12 @@ pub(crate) fn card_memory_short() -> bool {
 
 pub(crate) fn card_memory_pressure() -> (bool, bool) {
     match limit::pressure() { limit::Pressure::Normal => (false, false), limit::Pressure::Small => (true, false), limit::Pressure::Tight => (false, true) }
+}
+
+/// Free local VRAM bytes from the last frame-end sample (`None` when unknown or refused).
+pub(crate) fn card_memory_headroom() -> Option<u64> {
+    let [used, room] = card::seen();
+    (room != 0).then(|| room.saturating_sub(used))
 }
 
 /// The card's name.

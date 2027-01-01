@@ -1216,37 +1216,9 @@ fn layer_constants_param(visibility: D3D12_SHADER_VISIBILITY) -> D3D12_ROOT_PARA
 }
 
 /// Whether DXIL container `dxil` binds the layer's constants: a CBV range in its PSV0
-/// resource bindings that holds `b13` of `space50` (`crate::tonemap`). This is what the
-/// translator's `Shader::layer_constants_handle` (larp-shader `hdr_join`) and a replacement
-/// reading `RenoDXConfig` declare, so the host's root signature matches the code exactly.
-pub(crate) fn declares_layer_constants(dxil: &[u8]) -> bool {
-    /// `PSVResourceType::CBV`.
-    const CBV: u32 = 2;
-    let Some(psv) = larp_shader::Container::parse(dxil)
-        .ok()
-        .and_then(|c| c.part(larp_shader::FourCC::PSV0).map(|p| p.data))
-    else {
-        return false;
-    };
-    let word = |at: usize| psv.get(at..at.checked_add(4)?).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-    let Some(at) = word(0).map(|info| 4 + info as usize) else {
-        return false;
-    };
-    // The record size follows the count only when there are records.
-    let (Some(count), Some(size)) = (word(at), word(at + 4)) else {
-        return false;
-    };
-    let (register, space) = (crate::tonemap::LAYER_CONSTANTS_REGISTER, crate::tonemap::LAYER_CONSTANTS_SPACE);
-    let size = size as usize;
-    size >= 16
-        && (0..count as usize).any(|i| {
-            let r = at + 8 + i * size;
-            word(r) == Some(CBV)
-                && word(r + 4) == Some(space)
-                && word(r + 8).is_some_and(|lower| lower <= register)
-                && word(r + 12).is_some_and(|upper| upper >= register)
-        })
-}
+/// resource bindings that holds `b13` of `space50` (`crate::tonemap`). Shared with
+/// `larp_shader::emit` so runtime and offline checks use one source of truth.
+pub(crate) use larp_shader::emit::declares_layer_constants;
 
 /// The visibility of the one layer-constants root CBV of a pipeline whose stage `i` has
 /// visibility `visibilities[i]` and declares the constants when `declares(i)`: that stage's

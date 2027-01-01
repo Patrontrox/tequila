@@ -257,6 +257,8 @@ struct Pair {
     allocator: ID3D12CommandAllocator,
     list: ID3D12GraphicsCommandList7,
     kind: usize,
+    /// How often its memory was begun anew ([`uses`]).
+    used: u32,
     /// It is begun, and the card is not through with it; and whether it was sent to a queue.
     begun: bool,
     sent: bool,
@@ -268,6 +270,22 @@ struct Pair {
     /// Overlap copies and views are borrowed by D3D12 until this list's landing.
     twins: Vec<Arc<overlap::Twin>>,
     textures: Vec<Arc<super::textures::Tex>>,
+}
+
+/// How often a list's memory is begun anew before new memory takes its place, 0: it is kept for good. vkd3d-proton gives none of it back when it
+/// is begun anew, so each stays as large as the longest list it ever held, and every one of them holds a long list some day: in an hour-long
+/// test drive that took 249 MiB of an RTX 3070's room, 22 with this. Not measured on Windows, so only under Wine by itself. `LARP_PC_LIST_USES=0`: never.
+fn uses() -> u32 {
+    static USES: OnceLock<u32> = OnceLock::new();
+    *USES.get_or_init(|| uses_of(std::env::var("LARP_PC_LIST_USES").ok().as_deref(), crate::panels::f1::base::rig::on_wine()))
+}
+
+fn uses_of(asked: Option<&str>, wine: bool) -> u32 {
+    asked.and_then(|v| v.trim().parse().ok()).unwrap_or(if wine { 100 } else { 0 })
+}
+
+fn is_old(used: u32, limit: u32) -> bool {
+    limit != 0 && used >= limit
 }
 
 /// What pairs kept for the card, on its way out. To drop the last of a texture or a room calls the driver or takes another lock: none of that
@@ -455,6 +473,8 @@ pub(crate) struct Counts {
     soon: AtomicU64,
     /// Lists that were begun anew when somebody wanted one, not ahead of that, and the microseconds that took.
     unready: AtomicU64,
+    /// Those that got new memory ([`uses`]).
+    renewed: AtomicU64,
     waited: AtomicU64,
 }
 
@@ -1514,10 +1534,29 @@ impl Submission {
 
     /// Begins a pair anew that nobody uses.
     fn anew(&self, number: usize) -> Result<(), String> {
-        let (allocator, list) = {
-            let p = &lock(&self.pairs)[number];
-            (p.allocator.clone(), p.list.clone())
+        let (allocator, list, kind, old) = {
+            let p = &mut lock(&self.pairs)[number];
+            p.used = p.used.saturating_add(1);
+            (p.allocator.clone(), p.list.clone(), p.kind, is_old(p.used, uses()))
         };
+        if old {
+            let of = [D3D12_COMMAND_LIST_TYPE_DIRECT, self.dispatch_type][kind];
+            // SAFETY: a plain creation; the list is closed, the card is through with it, and nobody else has it.
+            let new: ID3D12CommandAllocator = unsafe {
+                let new = self.device.CreateCommandAllocator(of).map_err(err("new memory for a list"))?;
+                list.Reset(&new, None).map_err(err("a list again, with new memory"))?;
+                new
+            };
+            let before = {
+                let p = &mut lock(&self.pairs)[number];
+                p.used = 0;
+                std::mem::replace(&mut p.allocator, new)
+            };
+            // (The driver frees it here, not under the lock.)
+            drop((before, allocator));
+            self.counts.renewed.fetch_add(1, Relaxed);
+            return Ok(());
+        }
         // SAFETY: the card is through with them, and nobody else has them.
         unsafe {
             allocator.Reset().map_err(err("a list's memory again"))?;
@@ -1606,7 +1645,7 @@ impl Submission {
         }
         format!(
             "lists: {} run in {} calls, on the graphics queue, the four compute queues, the one for builds beside them ({} times a list waited for \
-             those, {} times they were through by then) and the two for the end of a frame{}, {} of them behind a word that others wait for; {:.1} ms in those calls; {} signals; {} lists made, {} begun anew only \
+             those, {} times they were through by then) and the two for the end of a frame{}, {} of them behind a word that others wait for; {:.1} ms in those calls; {} signals; {} lists made, {} given new memory, {} begun anew only \
              when wanted, {:.1} ms; the card was \
              through with one {} ms after its beginning at the latest since the last line, {open} are begun now, the oldest {} ms ago; {} \
              never ran because the engine's list began anew, {} had none to run in, {} of the wrong kind, {} torn from the one they go on from; {}; the engine's threads waited for a queue {} times \
@@ -1621,6 +1660,7 @@ impl Submission {
             n(&c.microseconds) as f64 / 1000.0,
             n(&c.signals),
             made,
+            n(&c.renewed),
             n(&c.unready),
             n(&c.waited) as f64 / 1000.0,
             c.longest.swap(0, Relaxed) / 1000,
@@ -1681,7 +1721,7 @@ impl Lists for Submission {
             (allocator, list.cast::<ID3D12GraphicsCommandList7>().map_err(err("a list that knows barriers"))?)
         };
         let pair = Pair {
-            allocator, list: list.clone(), kind, begun: true, sent: false, since: Instant::now(), ending: None,
+            allocator, list: list.clone(), kind, used: 0, begun: true, sent: false, since: Instant::now(), ending: None,
             holds: Vec::new(), twins: Vec::new(), textures: Vec::new(),
         };
         let number = {
@@ -2959,4 +2999,11 @@ fn a_batch_is_never_told_of_before_its_words() {
         assert_ne!(s.counts.longest.load(Relaxed), 0);
     }
     assert_eq!(gpu.complaints(), Vec::<String>::new());
+}
+
+#[test]
+fn a_lists_memory_is_kept_or_goes_after_so_many_uses() {
+    assert!([1, 1000, u32::MAX].iter().all(|&used| !is_old(used, 0)), "0 keeps it");
+    assert_eq!((1..=5).map(|used| is_old(used, 4)).collect::<Vec<_>>(), [false, false, false, true, true]);
+    assert_eq!([(None, true), (None, false), (Some("0"), true), (Some(" 1000 "), false), (Some("x"), true)].map(|(asked, wine)| uses_of(asked, wine)), [100, 0, 0, 1000, 100]);
 }

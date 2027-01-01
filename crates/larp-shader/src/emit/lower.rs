@@ -15720,13 +15720,14 @@ impl<'a> Lower<'a> {
 
     /// [`Self::view_shift_bounded`] of `index`, the word of `src`: avoids `in_heap` branches for
     /// raw UAVs (`allow_in_heap == false`), folds constant table indices directly, deduplicates
-    /// per block, and masks `BYTES_IN_HEAP` words to slot 0 before `shift_at` in mixed tables to
-    /// prevent cold tail misses in `t253`.
+    /// per block, and masks `BYTES_IN_HEAP` words to slot 0 before `shift_at` in mixed or
+    /// non-tabled raw SRV paths to prevent cold tail misses in `t253`.
     fn listed_shift_bounded(&mut self, src: &Source, index: V, allow_in_heap: bool) -> (V, u32) {
-        if !self.through_tables(src, false) {
+        let any_tabled = self.through_tables(src, false);
+        if !any_tabled && !allow_in_heap {
             return (self.shift_at(index), 12);
         }
-        let all_tabled = self.through_tables(src, true);
+        let all_tabled = any_tabled && self.through_tables(src, true);
         let key = (self.cur, index, all_tabled, allow_in_heap);
         if let Some(&v) = self.listed_shifts.get(&key) {
             return v;
@@ -24753,6 +24754,68 @@ mod lower_opt_tests {
             assert_eq!(count_ll_rec(&pre_srv, 29), 2, "mixed SRV shift selects slot 0 and offset");
             let dxil_srv = l.s.finish();
             assert!(count_ll_rec(&dxil_srv, 28) >= 1, "mixed SRV shift keeps in_heap icmp after opt");
+        });
+    }
+
+    #[test]
+    fn listed_shift_bounded_handles_in_heap_when_not_through_tables() {
+        let mut native = image_program(&[0xBF81_0000]);
+        native.layout.clear();
+        native.layout.push(root_param(0, RootType::ResourceHeap));
+        with_test_lower(native, |mut l| {
+            l.packed_shifts = true;
+            l.scalar.insert((0, 0), Address { param: 0, offset: 0, dynamic: None });
+            let heap_src = Source::Loaded { load: (0, 0), first: 0 };
+            assert!(!l.through_tables(&heap_src, false));
+
+            // Constant with BYTES_IN_HEAP folds to byte offset with zero emitted ops.
+            let n0 = l.s.m.inst_count();
+            let heap_k = l.s.m.i32(BYTES_IN_HEAP | 10);
+            let (hv, hbound) = l.listed_shift_bounded(&heap_src, heap_k, true);
+            assert_eq!(l.s.m.int_k(hv), Some((32, 160)));
+            assert_eq!(hbound, 160);
+            assert_eq!(l.s.m.inst_count(), n0);
+
+            // Same constant with allow_in_heap = false must not hit the allow_in_heap = true cache.
+            let (uv, ubound) = l.listed_shift_bounded(&heap_src, heap_k, false);
+            assert_ne!(uv, hv);
+            assert_eq!(ubound, 12);
+
+            // Non-heap constant still resolves via shift_at with bound 12.
+            let plain_k = l.s.m.i32(7);
+            let (_, pbound) = l.listed_shift_bounded(&heap_src, plain_k, true);
+            assert_eq!(pbound, 12);
+        });
+
+        // Dynamic index on !through_tables with allow_in_heap = true checks bit 31,
+        // passes slot 0 to shift_at when in_heap, and deduplicates per block.
+        let mut native = image_program(&[0xBF81_0000]);
+        native.layout.clear();
+        native.layout.push(root_param(0, RootType::ResourceHeap));
+        with_test_lower(native, |mut l| {
+            l.packed_shifts = false;
+            l.scalar.insert((0, 0), Address { param: 0, offset: 0, dynamic: None });
+            let heap_src = Source::Loaded { load: (0, 0), first: 0 };
+            assert!(!l.through_tables(&heap_src, false));
+
+            let ptr = l.s.m.global("w", l.s.t.i32, 3);
+            let dyn_w = l.s.m.load(l.cur, ptr);
+            let (v_srv, sbound) = l.listed_shift_bounded(&heap_src, dyn_w, true);
+            assert_eq!(sbound, super::super::shader::CONSTANTS_REACH as u32);
+            let n_after = l.s.m.inst_count();
+            let (v_srv_dup, sbound_dup) = l.listed_shift_bounded(&heap_src, dyn_w, true);
+            assert_eq!((v_srv_dup, sbound_dup), (v_srv, sbound));
+            assert_eq!(l.s.m.inst_count(), n_after, "second call in same block deduplicates");
+
+            let out = l.s.m.global("out", l.s.t.i32, 3);
+            l.s.m.store(l.cur, out, v_srv);
+            l.s.m.terminate(l.cur, Term::Ret);
+            l.s.threads = Some([1, 1, 1]);
+            let pre = l.s.m.write();
+            assert_eq!(count_ll_rec(&pre, 28), 1, "non-tabled SRV shift emits in_heap icmp");
+            assert_eq!(count_ll_rec(&pre, 29), 2, "non-tabled SRV shift selects slot 0 and offset");
+            let dxil = l.s.finish();
+            assert!(count_ll_rec(&dxil, 28) >= 1, "non-tabled SRV shift keeps in_heap icmp after opt");
         });
     }
 

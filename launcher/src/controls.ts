@@ -37,6 +37,14 @@ export const pathFields: PathFieldMeta[] = [
     help: 'Compiled shaders and pipeline cache',
   },
   {
+    key: 'fastStreamDir',
+    label: 'Fast-Stream Cache Folder',
+    shortLabel: 'Fast-Stream',
+    optional: true,
+    advanced: true,
+    help: 'Leave blank to use <Cache Folder>/gdeflate, or pick another SSD',
+  },
+  {
     key: 'bindings',
     label: 'Mouse & Keyboard Bindings',
     shortLabel: 'Bindings',
@@ -102,18 +110,25 @@ export const nativeOnlyFields: string[] = [
   'steadyLight',
   'fineHair',
   'rtFarObjects',
+  'consoleDetail',
   'rdna2ShadowFix',
   'fsrFgMotion',
   'waterSparkles',
+  'gdeflateCacheMode',
+  'scriptFixes',
+  'preinputPacing',
+  'amdAgs',
   'fastStartup',
   'memoryGovernor',
   'sharper_textures',
   'padMenu',
+  'dsPhoneCalls',
   'smoothTurns',
   'fgFillGaps',
   // Upscaling / DLSS / FSR / Neural Rendering (Native)
   'dlss_preset',
   'fsr4_int8',
+  'cutscene_gate',
   'nr_passes',
   'nr_color_tone',
   // Ray Tracing & Lighting (Native)
@@ -157,9 +172,9 @@ export const nativeOnlyFields: string[] = [
   'preload_workers',
   'mip_bias',
   'leave_out',
+  'menu_key',
   'nvapi_cvv',
   'hud_scale',
-  'panel_side',
   'overlay_mode',
   'overlay_key',
   'first_person_key',
@@ -209,6 +224,9 @@ export const nativeBadgeKeys: ReadonlySet<string> = new Set([
   'ray_tracing',
   'path_tracing',
   'standalone_rtao',
+  'vipt',
+  'vipt_profile',
+  'vipt_split',
 ])
 
 export const launchFields: LaunchFieldMeta[] = [
@@ -265,25 +283,25 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'amdFoliageFix',
     label: 'AMD Foliage Fix (RX 6000)',
-    description: 'Reduces dark, jagged outlines around trees on AMD GPUs in Classic and Native. Tested on RX6000 series, support for 7000 and 9000 series is experimental. Changing this setting can rebuild shaders, turn it off if the driver crashes.',
+    description: '(AMD Radeon) Reduces dark, jagged outlines around trees on AMD GPUs in Classic and Native. Tested on RX6000 series, support for 7000 and 9000 series is experimental. Changing this setting can rebuild shaders, turn it off if the driver crashes.',
     control: 'toggle',
   },
   {
     key: 'rdna2ShadowFix',
     label: 'AMD RT shadow fix',
-    description: 'Keeps the existing RX 6000 daytime and nighttime fixes. Support for RX 7000 and selected RX 9000 cards is experimental. Tested on RX6000 series.',
+    description: '(AMD Radeon) Keeps the existing RX 6000 daytime and nighttime fixes. Support for RX 7000 and selected RX 9000 cards is experimental. Tested on RX6000 series.',
     control: 'toggle',
   },
   {
     key: 'fsrFgMotion',
     label: 'FSR car ghosting reduction',
-    description: 'On by default on AMD. Reduces trails and shadow flicker under cars with FSR 3.1 frame generation. May soften nearby road detail. Tested on RX6000 series.',
+    description: '(AMD Radeon) On by default on AMD. Reduces trails and shadow flicker under cars with FSR 3.1 frame generation. May soften nearby road detail. Tested on RX6000 series.',
     control: 'toggle',
   },
   {
     key: 'waterSparkles',
     label: 'Water sparkle workaround',
-    description: 'Off by default. Disables async compute during Native play and shader preparation to prevent flashing water reflections. May reduce performance. Tested on RX6000 series.',
+    description: '(AMD Radeon) Off by default. Disables async compute during Native play and shader preparation to prevent flashing water reflections. May reduce performance. Tested on RX6000 series.',
     control: 'toggle',
   },
   {
@@ -331,7 +349,7 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'frameCap',
     label: 'Total FPS Cap',
-    description: 'Highest number of frames shown per second, generated ones included. With 60 and 2× Frame Generation the game draws 30; where nothing is generated, as on the map, it draws up to 60. Auto stays just below your screen\'s refresh rate, for G-SYNC and FreeSync. The frame rate setting above still limits the game\'s own frames: with RivaTuner or another limiter, pick 240 there and leave this off. From the next start.',
+    description: 'Highest number of frames shown per second, generated ones included. With 60 and 2× Frame Generation the game draws 30; where nothing is generated, as on the map, it draws up to 60. Auto stays just below your screen\'s refresh rate, for G-SYNC and FreeSync. The frame rate setting above still limits the game\'s own frames: with RivaTuner or another limiter, pick 240 there and leave this off. The field takes any whole number from 10 to 1000. From the next start.',
     control: 'segmented',
     choices: [['off', 'Off'], ['auto', 'Auto'], ['30', '30'], ['60', '60'], ['90', '90'], ['120', '120'], ['144', '144'], ['165', '165'], ['180', '180'], ['240', '240']],
   },
@@ -463,8 +481,14 @@ export const launchFields: LaunchFieldMeta[] = [
     choices: [
       ['off', 'All off'],
       ['police', 'Only police radio'],
-      ['all', 'All on (radio, phone calls, menu sounds)'],
+      ['all', 'All on (radio, menu sounds)'],
     ],
+  },
+  {
+    key: 'dsPhoneCalls',
+    label: 'Phone Calls on Controller',
+    description: 'Off by default: voices of phone calls play on your main output with the rest of the game. Turn it on to hear them from the controller\'s own speaker instead. Needs DualSense Speaker set to All on.',
+    control: 'toggle',
   },
   {
     key: 'dsPs5Feel',
@@ -531,6 +555,12 @@ export const launchFields: LaunchFieldMeta[] = [
     key: 'rtFarObjects',
     label: 'Far RT Reflections',
     description: 'Includes cars and pedestrians in ray-traced reflections from farther away (reduces reflection pop-in on wet roads, uses more CPU; applies on next launch).',
+    control: 'toggle',
+  },
+  {
+    key: 'consoleDetail',
+    label: 'Console-Level Detail',
+    description: 'Native draws and loads more than a console does: finer models above 1080p, finer textures for DLSS, FSR and XeSS and at driving speed, trees farther into reflections, longer fades. On keeps the game\'s own distances and fades, which is lighter on the PC and loads less. Sharper Textures and the Debug tab keep their say. Requires Native (applies on next launch).',
     control: 'toggle',
   },
   {
@@ -617,9 +647,9 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'rrPreset',
     label: 'DLSS Ray Reconstruction Preset',
-    description: 'Applies when Ray Reconstruction is on. Auto keeps your in-game choice. With no override, DLSS uses E and requests F for Performance and Ultra Performance where supported.',
+    description: 'Applies when Ray Reconstruction is on. Auto keeps your in-game choice. With no override, DLSS uses preset D.',
     control: 'select',
-    choices: [['default', 'Auto (E · Perf: F)'], ...pairChoices('F', 'E', 'D')],
+    choices: [['default', 'Auto (D)'], ...pairChoices('F', 'E', 'D')],
   },
   {
     key: 'dlssInt8',
@@ -693,6 +723,31 @@ export const launchFields: LaunchFieldMeta[] = [
     unit: 'GB',
   },
   {
+    key: 'gdeflateCacheMode',
+    label: 'DirectStorage Fast-Stream Cache',
+    description: 'Off by default. Keeps textures on disk in a form the graphics card unpacks by itself, so they can load with less work for the processor. 8, 16 or 32 GB is the most it may use: what was not used for longest goes first. Full has no limit and can take about 190 GB.',
+    control: 'segmented',
+    choices: [['off', 'Off'], ['8gb', '8 GB'], ['16gb', '16 GB'], ['32gb', '32 GB'], ['full', 'Full']],
+  },
+  {
+    key: 'scriptFixes',
+    label: 'In-Memory Script Repairs',
+    description: 'Off by default. Corrects known mistakes in the scripts of missions and minigames, and timers that run wrong at high frame rates, each time the game loads them. No game file is changed.',
+    control: 'toggle',
+  },
+  {
+    key: 'preinputPacing',
+    label: 'Pre-Input Frame Pacing',
+    description: 'Off by default. When a frame rate limit makes the game wait, it waits before your input is read and not after, which can lower the input delay. No effect without a limit.',
+    control: 'toggle',
+  },
+  {
+    key: 'amdAgs',
+    label: 'AMD AGS Runtime',
+    description: '(AMD Radeon) Off by default. Uses AMD\'s own library amd_ags_x64.dll if you put it beside the native program. Tequila does not include it. The first start after a change compiles shaders again.',
+    control: 'toggle',
+  },
+  {
     key: 'mfgUnlocker',
     label: 'Custom MFG-Unlocker DLL',
     description: 'Optional override DLL path. Leave blank to use the built-in verified mfg/MFGUnlocker.dll.',
@@ -715,6 +770,7 @@ export const launchFields: LaunchFieldMeta[] = [
 export const settingsTabs: { id: SettingsTab; label: string }[] = [
   { id: 'graphics', label: 'Display' },
   { id: 'upscaling', label: 'Upscaling' },
+  { id: 'framegen', label: 'Frame generation' },
   { id: 'raytracing', label: 'Ray Tracing' },
   { id: 'hdrfx', label: 'HDR & FX' },
   { id: 'world', label: 'World' },
@@ -826,6 +882,7 @@ export const keybindGroups: KeybindGroupMeta[] = [
       { key: 'ToggleCursorLock', label: 'Release Mouse', pad: 'Hotkey', description: 'Releases the mouse from the game window and takes it back (F6 by default).' },
       { key: 'ToggleFirstPerson', label: 'First Person', pad: 'Hotkey', description: 'Changes between first and third person (F7 by default).' },
       { key: 'CycleAutoCenter', label: 'Vehicle Camera Auto-Center', pad: 'Hotkey', description: 'Goes through the auto-center modes (F8 by default).' },
+      { key: 'Screenshot', label: 'Screenshot', pad: 'Hotkey', description: 'Saves a screenshot as PNG (F12 by default). Remove the key to turn it off.' },
     ],
   },
   {
@@ -839,45 +896,6 @@ export const keybindGroups: KeybindGroupMeta[] = [
       { key: 'LookRight', label: 'Right Stick Right', pad: 'RS Right', description: 'Keyboard Right Stick right fallback (L by default).' },
     ],
   },
-]
-
-/** Player-facing Graphics tab — Display & Window section. */
-export const graphicsTabFields: string[] = [
-  'console',
-  'display_mode',
-  'aspectRatio',
-  'resolution',
-  'aspect_ratio',
-  'supersampling',
-  'stretch',
-  'ultrawide',
-  'allowTearing',
-  'vsync',
-  'frame_rate',
-  'frameCap',
-  'pace',
-  'sync_interval',
-  'scaling_mode',
-  'adapter',
-  'dark_title',
-  'cutscene_bars',
-  'pause_bars',
-]
-
-/** HDR, Exposure & Color section under Graphics. */
-export const hdrColorFields: string[] = [
-  'hdr',
-  'hdr_peak_brightness',
-  'hdr_black_level',
-  'hdr_brightness',
-  'hdr_paper_white',
-  'hdr_brightness_multiplier',
-  'hdr_peak_nits',
-  'dolby_vision',
-  'exposure',
-  'gamma',
-  'color_temperature',
-  'yellow_filter',
 ]
 
 // The Aspect ratio choice is adapted from VK (GPL-3.0-or-later, `launcher/src/controls.ts` of 3592afcf, by skuzadev):
@@ -922,6 +940,7 @@ const titleSizes: readonly [number, number][] = [[3840, 2160], [2560, 1440], [19
 /**
  * What Resolution on Auto comes to (`auto_size` and `output_size` in src-tauri/src/hardware.rs); undefined while the screen is unknown.
  * `inFile`: the Resolution chosen in the game's menu, which counts before the screen.
+ * `offered`: the sizes the Resolution option lists. The screen's own is taken where it is one of them.
  */
 export function autoResolution(
   launch: { console: string; ultrawide: boolean; engine?: string; display?: string },
@@ -931,6 +950,7 @@ export function autoResolution(
     monitors?: readonly { index: number; width: number; height: number }[]
   } | null,
   inFile?: string | null,
+  offered: readonly string[] = [],
 ): string | undefined {
   // (Ultrawide takes the screen's size in the place of one of the game's own.)
   if (inFile && !(launch.ultrawide && titleSizes.some(([w, h]) => `${w}x${h}` === inFile))) return inFile
@@ -941,6 +961,8 @@ export function autoResolution(
   if (!width || !height) return undefined
   if (launch.ultrawide) return `${width}x${height}`
   const most = launch.console === 'series-x' ? 3840 : 1920
+  // Never more pixels than the console's picture (16:9).
+  if (offered.includes(`${width}x${height}`) && width * height <= most * most * 9 / 16) return `${width}x${height}`
   const [w, h] = titleSizes.find(size => size[0] <= Math.min(width, most) && size[1] <= height) ?? titleSizes[titleSizes.length - 1]
   return `${w}x${h}`
 }
@@ -955,150 +977,10 @@ export const dualsenseFields: string[] = [
   'dsHaptics',
   'dsHapticsGainDb',
   'dsSpeaker',
+  'dsPhoneCalls',
   'dsSpeakerGainDb',
   'dsPs5Feel',
   'dsHapticsLog',
-]
-
-/** Post-processing, screen effects & weather toggles shown under Graphics. */
-export const postfxFields: string[] = [
-  'depth_of_field',
-  'vignette',
-  'aim_vignette',
-  'dark_edges',
-  'screen_overlay',
-  'darkening_strength',
-  'heat_haze',
-  'lens_flare',
-  'motion_blur',
-  'motion_blur_limit',
-  'motion_blur_scale',
-  'taa',
-  'fogFilter',
-  'rain_fix',
-  'weather',
-  'sharpShadows',
-]
-
-/** World detail, population & texture streaming shown under Game & Paths. */
-export const worldFields: string[] = [
-  'draw_scale',
-  'crowd_density',
-  'traffic_density',
-  'texture_detail',
-  'sharper_textures',
-  'mip_bias',
-]
-
-/** Camera controls shown under Game & Paths. */
-export const cameraFields: string[] = [
-  'first_person',
-  'first_person_fov',
-  'third_person_fov',
-  'first_person_key',
-  'pad_first_person',
-  'first_person_prompt',
-]
-
-/** F10 menu, F9 performance overlay & HUD controls shown under Game & Paths. */
-export const interfaceOverlayFields: string[] = [
-  'f10_style',
-  'perfOverlay',
-  'overlay_mode',
-  'overlay_key',
-  'panel_side',
-  'panel_scale',
-  'panel_opacity',
-  'perf_alerts',
-  'hidePipelineBanner',
-  'hud_placement',
-  'hud_scale',
-  'camera_notice',
-]
-
-/** Dedicated Upscaling & Frame Gen tab fields. */
-export const upscalingCoreFields: string[] = [
-  'upscaler',
-  'upscaler_mode',
-  'upscaler_sharpening',
-  'upscaler_sharpener',
-  'dlssPreset',
-  'dlss_preset',
-  'dlssInt8',
-  'dlssInt8FgEngine',
-  'fsr4_int8',
-]
-
-export const frameGenFields: string[] = [
-  'frame_generation',
-  'frame_generator',
-  'fgFillGaps',
-  'optiscalerXefg',
-  'optiscalerXefgMultiplier',
-  'useMfgUnlocker',
-  'xemfgStandalone',
-  'fgCamera',
-  'reflex',
-  'frame_warp',
-  'frame_warp_reach',
-]
-
-export const neuralRenderingFields: string[] = [
-  'neural_rendering',
-  'neural_rendering_scale',
-  'nr_preset',
-  'nr_style',
-  'nr_passes',
-  'nr_color_tone',
-  'nr_intensity',
-  'nr_structure',
-  'nr_tone',
-  'nr_skin',
-]
-
-export const upscalingTabFields: string[] = [
-  ...upscalingCoreFields,
-  ...frameGenFields,
-  ...neuralRenderingFields,
-]
-
-/** Dedicated Ray Tracing & Lighting tab fields. */
-export const rayTracingCoreFields: string[] = [
-  'ray_tracing',
-  'ray_reconstruction',
-  'rrPreset',
-  'rrWater',
-  'rr_preset',
-  'beer_rr',
-  'path_tracing',
-  'standalone_rtao',
-  'full_reflections',
-  'steadyLight',
-  'rtFarObjects',
-  'distant_rt_shadows',
-  'softer_shadow_noise',
-]
-
-export const rayTracingHwFields: string[] = [
-  'hw_rt_host',
-  'hw_rt_positions',
-  'hw_rt_compact',
-]
-
-export const rayTracingFallbackFields: string[] = [
-  'light_estimate',
-  'neutral_probe',
-  'reflection_estimate',
-  'mirror_light',
-  'fog_cap',
-  'water_light',
-  'shadow_lift',
-]
-
-export const rayTracingTabFields: string[] = [
-  ...rayTracingCoreFields,
-  ...rayTracingHwFields,
-  ...rayTracingFallbackFields,
 ]
 
 /** The Sound page, after COROQ 1.5.1 (GPL-3.0-or-later). Only the native engine has it. */
@@ -1128,68 +1010,6 @@ export const gameTabLaunchFields: string[] = [
 ]
 export const gameTabPathKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'bindings']
 
-/** The Tests tab. F10 has the same rows on a page of its own. (`fineHair`, `memoryGovernor` and `smoothTurns` of the launcher are `fine_hair`,
- * `memory_guard` and `texture_pacing` here, which also change in play, so they have no second row; nor has `rrWater` with Native.) */
-export const testPictureFields: string[] = [
-  'steady_leaves',
-  'leaf_shadows',
-  'fine_hair',
-  'facade_programs',
-  'fine_reflections',
-  'traced_light',
-  'traced_view',
-  'traced_glow',
-  'traced_bounces',
-  'traced_lamps',
-  'full_paths',
-  'lively_reflections',
-  'traced_mirrors',
-  'traced_water',
-  'traced_glass',
-  'mirror_screen',
-  'vertex_shapes',
-  'rr_water',
-  'glass_guard',
-]
-export const testSpeedFields: string[] = [
-  'tick_pacing',
-  'reflex_within',
-  'texture_pacing',
-  'memory_guard',
-  'engine_functions',
-  'less_ram',
-  'detailed_log',
-]
-export const testFields: string[] = [...testPictureFields, ...testSpeedFields]
-
-/** Advanced tuning fields moved cleanly out of everyday tabs. */
-export const advancedEngineFields: string[] = [
-  'cpuProfile',
-  'asyncCompute',
-  'avx512',
-  'lazyPipelines',
-  'subrenderWorkers',
-  'prepareMode',
-  'preload_workers',
-  'record_side',
-  'nvapi_cvv',
-  'leave_out',
-  'mipBias',
-  'streamBudget',
-  'cardBudget',
-  'keptMipsMb',
-  'texturePolicy',
-  'quadPrewarm',
-  'rainBarriers',
-  'amdFoliageFix',
-  'rdna2ShadowFix',
-  'fsrFgMotion',
-  'waterSparkles',
-  'dstorageCacheGb',
-]
-
-export const advancedOverrideFields: string[] = ['mfgUnlocker', 'ultimateEdition', 'viceCityPack']
-
 /** Friendly player-facing description overrides for common settings.ini fields. */
 export const friendlyDescriptions: Record<string, string> = {
   display_mode: 'Borderless fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed uses a standard movable frame. Alt+Enter toggles anytime.',
@@ -1199,7 +1019,7 @@ export const friendlyDescriptions: Record<string, string> = {
   upscaler: 'Render at a lower internal resolution and reconstruct cleanly with DLSS, FSR, or XeSS.',
   upscaler_mode: 'Higher quality renders more native pixels; Performance gives more FPS. Native / DLAA renders at full resolution for the best image (needs the most VRAM; Series S supports DLAA and Native renderer FSR Native AA at selected resolutions up to 2560×1440).',
   neural_rendering: 'Experimental DLSS 5 lighting and detail. Requires native Windows, a current driver and an active upscaler. Install the signed RTX 50 or unsigned openNR RTX 20/30/40 package in Runtimes. Force on skips VRAM pressure, over-budget, guardrail and backoff pauses; it can overfill the card\'s memory and cause stutter. Uses more VRAM and reduces FPS.',
-  nr_preset: 'Selects DLSS 5 model preset (0 to 3). Unavailable presets fall back to the DLL default; changing reloads the model.',
+  nr_preset: 'Selects DLSS 5 model preset (Auto, A, B or 3; B is the newer, faster model). Unavailable presets fall back to the DLL default; changing reloads the model.',
   nr_style: 'Selects DLSS 5 look (DLSSNR.Style): Standard (0), Natural (1), Cinematic (2) or Style 3 (3). Applies live.',
   frame_warp: 'Experimental camera correction just before display. Requires an RTX GPU, an upscaler and nvngx_latewarp.dll from Runtimes. Works with frame generation off or set to DLSS.',
   frame_warp_reach: 'Limits rotation per frame. Values above the default of 1.9° can smear the edges of the image.',
@@ -1228,8 +1048,9 @@ export const friendlyDescriptions: Record<string, string> = {
   f10_style: "Tequila: translucent Liquid Glass menu (default). Game: dark monochrome style matching the game's own pause and settings menu. Applies immediately.",
   aspect_ratio: 'Native renderer INI aspect ratio for 2560x1440 (e.g. 21:9 gives 3440x1440). Applies on next launch. The Aspect ratio selector above updates Resolution for both engines.',
   supersampling: 'Renders larger than Resolution and downsamples to fit. Up to 3840x2160 (2560x1440 on Series S). Requires Native; applies on next launch.',
+  fsr_version: 'FSR 3.1 instead of the version AMD\'s library picks for this card (FSR 4 where it can). If the library does not have 3.1, Auto is used. Frame Generation keeps its own version.',
   dlss_preset: 'Native INI override for the DLSS Super Resolution model (K/J/M/L). Changes apply immediately.',
-  rr_preset: 'Native INI override for the Ray Reconstruction model (D/E/F). Auto uses E, or F in Performance modes where supported.',
+  rr_preset: 'Native INI override for the Ray Reconstruction model (D/E/F). Auto uses preset D.',
   mip_bias: 'Native INI texture LOD bias. Below 0 sharpens textures (may shimmer). Stable tracks the upscaler render scale safely. Applies on next launch.',
   skip_intro: 'Native INI intro video setting. On skips videos before the menu; All skips the menu background movies too.',
   nr_passes: 'Runs DLSS 5 Neural Rendering on its own output up to 10 times. Each pass adds GPU time and VRAM usage; changing reloads the model.',
@@ -1296,9 +1117,9 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: 'force on', label: 'Force on' },
   ],
   nr_preset: [
-    { value: 'default', label: '0', matches: ['default', '0'] },
-    { value: '1', label: '1' },
-    { value: '2', label: '2' },
+    { value: 'default', label: 'Auto', matches: ['default', '0'] },
+    { value: '1', label: 'A' },
+    { value: '2', label: 'B' },
     { value: '3', label: '3' },
   ],
   nr_style: [
@@ -1332,6 +1153,20 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: 'off', label: 'Off', matches: ['default', 'off'] },
     { value: 'on', label: 'On' },
   ],
+  vipt: [
+    { value: 'off', label: 'Off', matches: ['default', 'off'] },
+    { value: 'on', label: 'On' },
+  ],
+  vipt_profile: [
+    { value: 'light', label: 'Light' },
+    { value: 'normal', label: 'Normal', matches: ['default', 'normal'] },
+    { value: 'high', label: 'High' },
+    { value: 'max', label: 'Max' },
+  ],
+  vipt_split: [
+    { value: 'off', label: 'Off', matches: ['default', 'off'] },
+    { value: 'on', label: 'On' },
+  ],
   sharper_textures: [
     { value: 'off', label: 'Off', matches: ['default', 'off'] },
     { value: 'on', label: 'On' },
@@ -1344,6 +1179,10 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
   beer_rr: [
     { value: 'off', label: 'Off', matches: ['default', 'off'] },
     { value: 'on', label: 'On' },
+  ],
+  fsr_version: [
+    { value: 'default', label: 'Auto', matches: ['default', 'auto'] },
+    { value: '3.1', label: 'FSR 3.1' },
   ],
   upscaler_sharpener: [
     { value: 'default', label: 'RCAS', matches: ['default', 'rcas'] },
@@ -1395,9 +1234,11 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: 'default', label: 'Tequila', matches: ['default', 'tequila'] },
     { value: 'game', label: 'Game' },
   ],
-  panel_side: [
-    { value: 'default', label: 'Left', matches: ['default', 'left'] },
-    { value: 'right', label: 'Right' },
+  panel_corner: [
+    { value: 'default', label: 'Top left', matches: ['default', 'top-left'] },
+    { value: 'top-right', label: 'Top right' },
+    { value: 'bottom-left', label: 'Bottom left' },
+    { value: 'bottom-right', label: 'Bottom right' },
   ],
   hud_placement: [
     { value: 'default', label: 'Centered', matches: ['default', 'centered'] },
@@ -1469,7 +1310,7 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: 'l', label: 'L' },
   ],
   rr_preset: [
-    { value: 'default', label: 'Auto' },
+    { value: 'default', label: 'Auto (D)' },
     { value: 'd', label: 'D' },
     { value: 'e', label: 'E' },
     { value: 'f', label: 'F' },
@@ -1507,6 +1348,19 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
 
 export function isBinarySwitchDef(def: Definition): boolean {
   return def.choices.length === 2 && def.choices[0] === 'off' && def.choices[1] === 'on'
+}
+
+/** Friendly labels for select-rendered choices (such as pad_first_person, whose 5 verbose options stay in a <select>). */
+export const choiceLabels: Record<string, string> = {
+  square_dpad_down: 'Square/X + D-Pad Down',
+  triangle_dpad_down: 'Triangle/Y + D-Pad Down',
+  stick_clicks: 'L3 + R3',
+  steam_grip: 'Steam Grip',
+}
+
+/** Display order override for select-rendered settings so related chords sit together. */
+export const choiceOrder: Record<string, readonly string[]> = {
+  pad_first_person: ['off', 'square_dpad_down', 'triangle_dpad_down', 'stick_clicks', 'steam_grip'],
 }
 
 export function advancedGroup({ key }: Definition): string {

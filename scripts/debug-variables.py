@@ -74,9 +74,11 @@ def owned():
     keys = process.split('const MANAGED_LARP_ENV_KEYS')[1].split('];')[0]
     names = set(re.findall(rf'"({NAME})"', keys))
     settings = read('crates', 'larp-game', 'src', 'settings.rs')
-    # (The RenoDX rows, and by the names of their fields the others.)
-    rows = read('crates', 'larp-game', 'src', 'reno4_rows.rs')
-    return names | set(re.findall(rf'env: Some\(\s*"({NAME})"', settings)) | set(re.findall(rf'Some\(\s*"({NAME})"', rows))
+    owned_names = names | set(re.findall(rf'env: Some\(\s*"({NAME})"', settings))
+    for included in re.findall(r'include!\("([^"]+)"\)', settings):
+        extra = read('crates', 'larp-game', 'src', included)
+        owned_names |= set(re.findall(rf'\bSome\(\s*"({NAME})"', extra))
+    return owned_names
 
 
 def main():
