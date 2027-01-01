@@ -2090,6 +2090,8 @@
         "setting.leaf_shadows.label": "PS5 Pro leaf shadows",
         "setting.facade_programs.about": "Our own shaders for building fronts and layered surfaces. Turn it off if walls turn black: the game's own run then.",
         "setting.facade_programs.label": "Our facade shaders",
+        "setting.fine_reflections.about": "Reflections see through the holes in leaves and fences. With ray tracing on Ultra, people and cars in them keep their detail farther away. Costs some of the card's time.",
+        "setting.fine_reflections.label": "Finer ray-traced reflections",
         "setting.engine_functions.about": "Some of the engine's functions run in a version made for your processor (AVX2 or AVX-512).",
         "setting.engine_functions.label": "Faster engine functions",
         "setting.less_ram.about": "Memory the game only keeps for the processor fills as it is used, not all at once. Saves up to 1.1 GB of the PC's memory.",

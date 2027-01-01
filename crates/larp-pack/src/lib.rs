@@ -1111,7 +1111,7 @@ mod tests {
             files.iter().flat_map(|f| f.lines()).filter(|l| !l.contains("LOOKED_AT: &str")).for_each(|l| _ = all.update(l.as_bytes()).update(b"\n"));
             all.finalize().to_hex()[..16].to_owned()
         };
-        const LOOKED_AT: &str = "2bcfba1207d6993d";
+        const LOOKED_AT: &str = "e7b23f814cfdf1e2";
         assert_eq!(word(&MAKER), LOOKED_AT);
         // A card without rays has packs of its own.
         assert_ne!(identity(CARD), identity(Card { no_rays: true, ..CARD }));

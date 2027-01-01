@@ -266,11 +266,13 @@ fn the_engine_has_the_numbers_for_rays_that_are_known() {
     let far = |m: f32| m.to_bits();
     sets(2);
     let lower = people();
-    larp_rays::frame();
+    larp_rays::frame(None);
     assert_eq!(people(), lower, "a lower level stays the engine's");
     sets(3);
     assert_eq!(people(), [8, far(4.0), far(8.0), far(12.0), far(16.0), far(6.0)]);
     assert_eq!([1, 2, 3].map(holes), [[0x83, 0x82, 0x84, 8, 6, 8]; 3], "ours, from the first time on");
-    larp_rays::frame();
+    larp_rays::frame(None);
     assert_eq!(people(), [16, far(12.0), far(24.0), far(36.0), far(48.0), far(12.0)]);
+    larp_rays::frame(Some(false));
+    assert_eq!((people(), holes(1)), ([8, far(4.0), far(8.0), far(12.0), far(16.0), far(6.0)], [1, 1, 4, 4, 3, 4]), "turned off while it runs");
 }

@@ -2089,6 +2089,8 @@
         "setting.leaf_shadows.label": "Cienie liści z PS5 Pro",
         "setting.facade_programs.about": "Własne shadery fasad i warstwowych powierzchni. Wyłącz, gdy ściany robią się czarne: działają wtedy te z gry.",
         "setting.facade_programs.label": "Nasze shadery fasad",
+        "setting.fine_reflections.about": "Odbicia widzą przez dziury w liściach i płotach. Z ray tracingiem na Ultra ludzie i auta zachowują szczegóły dalej. Kosztuje trochę pracy karty.",
+        "setting.fine_reflections.label": "Dokładniejsze odbicia RT",
         "setting.engine_functions.about": "Część funkcji silnika działa w wersji dla twojego procesora (AVX2 lub AVX-512).",
         "setting.engine_functions.label": "Szybsze funkcje silnika",
         "setting.less_ram.about": "Pamięć, którą gra trzyma tylko dla procesora, zapełnia się w miarę użycia, nie od razu. Oszczędza do 1,1 GB RAM.",

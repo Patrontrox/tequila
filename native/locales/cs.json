@@ -2089,6 +2089,8 @@
         "setting.leaf_shadows.label": "Stíny listů z PS5 Pro",
         "setting.facade_programs.about": "Vlastní shadery pro fasády a vrstvené povrchy. Vypněte, když stěny zčernají: poběží ty ze hry.",
         "setting.facade_programs.label": "Naše shadery fasád",
+        "setting.fine_reflections.about": "Odrazy vidí skrz mezery v listí a plotech. S ray tracingem na Ultra si lidé a auta drží detaily dál. Stojí trochu výkonu karty.",
+        "setting.fine_reflections.label": "Jemnější RT odrazy",
         "setting.engine_functions.about": "Některé funkce enginu běží ve verzi pro váš procesor (AVX2 nebo AVX-512).",
         "setting.engine_functions.label": "Rychlejší funkce enginu",
         "setting.less_ram.about": "Paměť, kterou hra drží jen pro procesor, se plní podle potřeby, ne celá najednou. Ušetří až 1,1 GB RAM.",

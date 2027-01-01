@@ -119,8 +119,9 @@ fn wanted(said: Option<&str>) -> bool {
     !said.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
 }
 
-/// Now and then while the game runs: a few reads, and writes only where the engine has made its settings anew.
-pub fn frame() {
+/// Now and then while the game runs: a few reads, and writes only where the engine has made its settings anew. `said`: what the player chose for both,
+/// which may change while it runs; else the variables say.
+pub fn frame(said: Option<bool>) {
     static WANTED: OnceLock<[bool; 2]> = OnceLock::new();
     static SAID: [Said; 2] = [const { Said(AtomicU8::new(0), AtomicU32::new(0)) }; 2];
     let base = BASE.load(Relaxed);
@@ -128,13 +129,17 @@ pub fn frame() {
         return;
     }
     let [bodies, holes] = *WANTED.get_or_init(|| ["LARP_RAY_BODIES", "LARP_RAY_CUTOUTS"].map(|name| wanted(std::env::var(name).ok().as_deref())));
+    let [bodies, holes] = [bodies, holes].map(|usual| said.unwrap_or(usual));
     // SAFETY: the program of this build is mapped there.
     unsafe {
-        if bodies && let Some(at) = numbers(base) {
-            SAID[0].tell(takes(at, &BODIES, true), "reflected rays meet people and cars with finer models");
+        if let Some(at) = numbers(base) {
+            let took = takes(at, &BODIES, bodies);
+            if bodies {
+                SAID[0].tell(took, "reflected rays meet people and cars with finer models");
+            }
         }
+        let rows = [1, 2, 3].map(|row| takes(base + ROWS + ROW * row, &CUTOUTS, holes));
         if holes {
-            let rows = [1, 2, 3].map(|row| takes(base + ROWS + ROW * row, &CUTOUTS, true));
             SAID[1].tell(rows == [true; 3], "every reflected ray looks for holes in leaves and fences");
         }
     }

@@ -285,9 +285,11 @@ bool eval_rt_stochastic(
     bool gbufBit3, float3 V, float3 specN,
     float specRoughAdj, float roughCurve, float4 rtCurve)
 {
-    // The frame's number whole and not modulo 8, as the title has it: an upscaler's jitter comes round after a multiple of 8 frames, so
-    // each of its places met one noise for good, and that stood as grain on half-rough floors. (After Mandy 270303044, GPL-3.0-or-later.)
-    float ign = eval_ign(pCenter, (float)((frameIdx5504 + 4u) & 255u));
+    // The title moves the noise by the frame's number modulo 8, and an upscaler's jitter comes round after 8 frames or a multiple of them: each of its places
+    // met one number for good, a grain that stood on half-rough floors. Here one noise goes round by 0.6031 of its range a frame: whoever sees every frame, or
+    // one in 8, 18, 24, 32 or 72, meets high and low by turns, so neither a grain that stands nor much of one that moves is left; nor is it what lies between a
+    // pixel and the next, by which the noise would seem to flow over the floor. (After Mandy 649b2a69a and e22a08f7b, GPL-3.0-or-later.)
+    float ign = frac(eval_ign(pCenter, 4.0f) + (float)(frameIdx5504 * 0x9A618125u) * 2.3283064365386963e-10f);
     float ndv = dot(V, specN);
     float2 sc = gbufBit3 ? rtCurve.xy : rtCurve.zw;
     float t1 = saturate(mad(ndv + specRoughAdj, sc.x, sc.y)) * roughCurve;

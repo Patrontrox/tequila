@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicI8, Ordering::Relaxed};
 use larp_game::settings::{Ours, SETTINGS, Target};
 
 const UNSAID: i8 = -1;
-const KNOWN: [Ours; 26] = [
+const KNOWN: [Ours; 27] = [
     Ours::SteadyLight,
     Ours::SteadyLeaves,
     Ours::TickPacing,
@@ -30,6 +30,7 @@ const KNOWN: [Ours; 26] = [
     Ours::VertexShapes,
     Ours::LeafShadows,
     Ours::FacadePrograms,
+    Ours::FineReflections,
     Ours::EngineFunctions,
     Ours::LessRam,
     Ours::FineHair,

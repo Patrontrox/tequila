@@ -259,6 +259,8 @@ pub enum Ours {
     LeafShadows,
     /// Our programs for facades and layered surfaces in the place of the pack's (`render::pack`).
     FacadePrograms,
+    /// Holes in leaves for every reflected ray, and finer people and cars for them (`larp-rays`).
+    FineReflections,
     /// Functions of the engine in a version of ours (`engine::hot_functions`).
     EngineFunctions,
     /// The heaps only the processor uses come into memory as they are used.
@@ -434,7 +436,7 @@ impl Ours {
         match self {
             Self::DolbyVision | Self::SteadyLight | Self::SofterShadows => "off",
             Ours::SteadyLeaves | Ours::LeafShadows | Ours::EngineFunctions | Ours::LessRam | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog => "off",
-            Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::TracedGlow | Ours::TracedWater | Ours::TracedGlass => "on",
+            Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::FineReflections | Ours::TracedGlow | Ours::TracedWater | Ours::TracedGlass => "on",
             Ours::TickPacing => "try",
             Ours::TracedBounces => "1",
             Ours::TexturePacing | Ours::TracedLight => "usual",
@@ -2607,6 +2609,15 @@ pub const SETTINGS: &[Setting] = &[
         Ours::FacadePrograms,
         SWITCH,
         When::Start("the programs are chosen before the pipelines are made"),
+        None,
+    ),
+    ours(
+        "fine_reflections",
+        "Finer ray-traced reflections",
+        "Reflections see through the holes in leaves and fences. With ray tracing on Ultra, people and cars in them keep their detail farther away. Costs some of the card's time.",
+        Ours::FineReflections,
+        SWITCH,
+        When::Now,
         None,
     ),
     ours(

@@ -2093,6 +2093,8 @@
         "setting.leaf_shadows.label": "Blattschatten der PS5 Pro",
         "setting.facade_programs.about": "Eigene Shader für Fassaden und geschichtete Flächen. Aus, wenn Wände schwarz werden: dann laufen die des Spiels.",
         "setting.facade_programs.label": "Unsere Fassaden-Shader",
+        "setting.fine_reflections.about": "Spiegelungen sehen durch die Löcher in Blättern und Zäunen. Mit Raytracing auf Ultra behalten Menschen und Autos darin weiter weg ihre Details. Kostet etwas Grafikleistung.",
+        "setting.fine_reflections.label": "Feinere Raytracing-Spiegelungen",
         "setting.engine_functions.about": "Einige Funktionen der Engine laufen in einer Fassung für deinen Prozessor (AVX2 oder AVX-512).",
         "setting.engine_functions.label": "Schnellere Engine-Funktionen",
         "setting.less_ram.about": "Speicher, den das Spiel nur für den Prozessor hält, füllt sich nach Bedarf statt auf einmal. Spart bis zu 1,1 GB RAM.",

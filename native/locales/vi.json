@@ -2089,6 +2089,8 @@
         "setting.leaf_shadows.label": "Bóng lá như PS5 Pro",
         "setting.facade_programs.about": "Shader riêng cho mặt tiền và bề mặt nhiều lớp. Tắt nếu tường bị đen: khi đó dùng shader của game.",
         "setting.facade_programs.label": "Shader mặt tiền riêng",
+        "setting.fine_reflections.about": "Phản chiếu nhìn xuyên qua kẽ lá và hàng rào. Với dò tia ở mức Ultra, người và xe giữ chi tiết ở xa hơn. Tốn thêm một chút GPU.",
+        "setting.fine_reflections.label": "Phản chiếu RT chi tiết hơn",
         "setting.engine_functions.about": "Một số hàm của engine chạy bản dành cho bộ xử lý của bạn (AVX2 hoặc AVX-512).",
         "setting.engine_functions.label": "Hàm engine nhanh hơn",
         "setting.less_ram.about": "Bộ nhớ trò chơi chỉ dành cho bộ xử lý được lấp dần khi dùng, không phải tất cả cùng lúc. Tiết kiệm tới 1,1 GB RAM.",

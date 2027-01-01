@@ -2092,6 +2092,8 @@
         "setting.leaf_shadows.label": "PS5 Pro 樹葉陰影",
         "setting.facade_programs.about": "用於建築外牆和多層表面的自製著色器。若牆面變黑請關閉，將改用遊戲內建的。",
         "setting.facade_programs.label": "自製外牆著色器",
+        "setting.fine_reflections.about": "反射能透過樹葉和圍欄的空隙。光線追蹤為「極高」時，反射中的人物和車輛在更遠處仍保留細節。會佔用一些顯示卡效能。",
+        "setting.fine_reflections.label": "更精細的光追反射",
         "setting.engine_functions.about": "部分引擎函式使用為你的處理器製作的版本（AVX2 或 AVX-512）。",
         "setting.engine_functions.label": "更快的引擎函式",
         "setting.less_ram.about": "遊戲僅供處理器使用的記憶體依需求占用，而非一次占滿。最多節省 1.1 GB 記憶體。",

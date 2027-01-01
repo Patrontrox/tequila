@@ -407,7 +407,7 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 
 /// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
 /// runs, so those that can change in play do.
-fn native_tests() -> [FileSetting; 25] {
+fn native_tests() -> [FileSetting; 26] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -446,6 +446,13 @@ fn native_tests() -> [FileSetting; 25] {
             "facade_programs",
             "Our facade shaders",
             "Our own shaders for building fronts and layered surfaces. Turn it off if walls turn black: the game's own run then. Applies at the next launch.",
+            SWITCH,
+            "on",
+        ),
+        native(
+            "fine_reflections",
+            "Finer ray-traced reflections",
+            "Reflections see through the holes in leaves and fences. With ray tracing on Ultra, people and cars in them keep their detail farther away. Costs some of the card's time.",
             SWITCH,
             "on",
         ),

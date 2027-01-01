@@ -2090,6 +2090,8 @@
         "setting.leaf_shadows.label": "Ombre foglie PS5 Pro",
         "setting.facade_programs.about": "Shader nostri per facciate e superfici a strati. Spegni se vedi muri neri: si usano quelli del gioco.",
         "setting.facade_programs.label": "Nostri shader facciate",
+        "setting.fine_reflections.about": "I riflessi vedono attraverso i buchi di foglie e recinzioni. Con ray tracing su Ultra persone e auto restano dettagliate più lontano. Costa un po' di GPU.",
+        "setting.fine_reflections.label": "Riflessi ray tracing più fini",
         "setting.engine_functions.about": "Alcune funzioni del motore usano una versione fatta per il tuo processore (AVX2 o AVX-512).",
         "setting.engine_functions.label": "Funzioni motore più veloci",
         "setting.less_ram.about": "La memoria che il gioco riserva al solo processore si riempie con l'uso, non tutta subito. Risparmia fino a 1,1 GB di RAM.",

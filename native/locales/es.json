@@ -2102,6 +2102,8 @@
     "setting.leaf_shadows.label": "Sombras de hojas de PS5 Pro",
     "setting.facade_programs.about": "Shaders propios para fachadas y superficies con capas. Apágalo si ves paredes negras: se usan los del juego.",
     "setting.facade_programs.label": "Nuestros shaders de fachadas",
+    "setting.fine_reflections.about": "Los reflejos ven a través de los huecos de hojas y vallas. Con trazado de rayos en Ultra, personas y coches mantienen su detalle más lejos. Cuesta algo de gráfica.",
+    "setting.fine_reflections.label": "Reflejos con más detalle",
     "setting.engine_functions.about": "Algunas funciones del motor usan una versión hecha para tu procesador (AVX2 o AVX-512).",
     "setting.engine_functions.label": "Funciones del motor más rápidas",
     "setting.less_ram.about": "La memoria que el juego reserva solo para el procesador se ocupa según se usa, no toda de golpe. Ahorra hasta 1,1 GB de RAM.",

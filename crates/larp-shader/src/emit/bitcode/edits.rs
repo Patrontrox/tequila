@@ -154,7 +154,7 @@ impl Module {
                 let (signature, column, value) = (self.int_value(args[1]), self.int_value(args[3]), args[4]);
                 let slot = match (signature, column) {
                     (Some(0), Some(n @ 0..=3)) => &mut place[n as usize],
-                    _ if !self.is_float(value) => &mut number,
+                    _ if !self.gives_float(value) => &mut number,
                     _ => continue,
                 };
                 if slot.replace((line, value)).is_some() {
@@ -214,7 +214,7 @@ impl Module {
             if !matches!(v, V::Inst(_)) || !seen.insert(v) {
                 continue;
             }
-            if let Some([a, b]) = self.product(v) {
+            if let Some([a, b]) = self.factors(v) {
                 let greater = |v: V| matches!(self.dx_call(v), Some((35, _)));
                 // (For some cards the greater of two is chosen apart where both are nought.)
                 let is_corner = |v: V| greater(v) || matches!(self.made_by(v), Some(&Op::Select(_, a, b)) if greater(a) || greater(b));
@@ -511,11 +511,11 @@ impl Module {
         let cell = self.one_way(one, |m, v| matches!(m.made_by(v), Some(Op::Cast(Cast::FpToUi, _)))).ok_or("a write into a cell that is not a pixel's")?;
         let Some(&Op::Cast(_, across)) = self.made_by(cell) else { return Err("a cell") };
         // (For some cards nought times anything is made nought by a select around the product.)
-        let across = self.one_way(across, |m, v| m.product(v).is_some()).ok_or("a cell that is no product")?;
-        let [a, b] = self.product(across).ok_or("a cell that is no product")?;
+        let across = self.one_way(across, |m, v| m.factors(v).is_some()).ok_or("a cell that is no product")?;
+        let [a, b] = self.factors(across).ok_or("a cell that is no product")?;
         let middle = |m: &Self, v: V| {
-            let place = m.one_way(v, |m, v| m.product(v).is_some_and(|[a, b]| m.middle(a).or(m.middle(b)).is_some()))?;
-            let [a, b] = m.product(place)?;
+            let place = m.one_way(v, |m, v| m.factors(v).is_some_and(|[a, b]| m.middle(a).or(m.middle(b)).is_some()))?;
+            let [a, b] = m.factors(place)?;
             m.middle(b).map(|pixel| (a, pixel)).or_else(|| m.middle(a).map(|pixel| (b, pixel)))
         };
         let (cells, (part, pixel)) =
@@ -666,7 +666,7 @@ impl Module {
         // The light of a room is multiplied by what a curtain lets through where there is one.
         let (covered, most) = self
             .only(|m, v| {
-                let [a, b] = m.product(v)?;
+                let [a, b] = m.factors(v)?;
                 let through = |v: V| match m.made_by(v) {
                     Some(Op::Select(c, ..)) => m.both(*c).is_some_and(|two| two.iter().any(|v| over(m, *v, 0.15686275))),
                     _ => false,
@@ -843,9 +843,9 @@ impl Module {
         found
     }
 
-    fn product(&self, v: V) -> Option<[V; 2]> {
+    fn factors(&self, v: V) -> Option<[V; 2]> {
         match self.made_by(v)? {
-            Op::Bin(Bin::Mul | Bin::ExactMul, a, b) if self.is_float(v) => Some([*a, *b]),
+            Op::Bin(Bin::Mul | Bin::ExactMul, a, b) if self.gives_float(v) => Some([*a, *b]),
             _ => None,
         }
     }
@@ -886,7 +886,7 @@ impl Module {
         }
     }
 
-    fn is_float(&self, v: V) -> bool {
+    fn gives_float(&self, v: V) -> bool {
         self.types[self.type_of(v).0 as usize] == TypeDef::Float
     }
 
@@ -942,7 +942,7 @@ mod tests {
         let short = |x: f64| f64::from(x as f32);
         let V::Inst(id) = v else { panic!("{v:?} is not known here") };
         match &m.insts[id as usize].op {
-            Op::Bin(Bin::Add | Bin::ExactAdd, a, b) => if m.is_float(v) { short(of(*a) + of(*b)) } else { of(*a) + of(*b) },
+            Op::Bin(Bin::Add | Bin::ExactAdd, a, b) => if m.gives_float(v) { short(of(*a) + of(*b)) } else { of(*a) + of(*b) },
             Op::Bin(Bin::Sub, a, b) => short(of(*a) - of(*b)),
             Op::Bin(Bin::Mul | Bin::ExactMul, a, b) => short(of(*a) * of(*b)),
             Op::Bin(Bin::SDiv, a, b) => short(of(*a) / of(*b)),
@@ -994,7 +994,7 @@ mod tests {
     }
 
     /// A product as the translation writes it for some cards: nought times anything is nought.
-    fn product(m: &mut Module, block: usize, a: V, b: V, guarded: bool) -> V {
+    fn factors(m: &mut Module, block: usize, a: V, b: V, guarded: bool) -> V {
         let x = m.bin(block, Bin::Mul, a, b);
         if !guarded {
             return x;
@@ -1023,7 +1023,7 @@ mod tests {
         let place = m.bin(b, Bin::Mul, one, middle);
         let is_dry = m.cmp(b, pred::OEQ, one, nought);
         let place = if dry { m.select(b, is_dry, nought, place) } else { place };
-        let across = product(&mut m, b, cells, place, guarded);
+        let across = factors(&mut m, b, cells, place, guarded);
         let cell = m.cast(b, Cast::FpToUi, across, i32t);
         let cell = m.select(b, is_dry, zero, cell);
         let (undef, all, slice) = (m.undef(i32t), m.i8(15), m.i32(7));
@@ -1172,7 +1172,7 @@ mod tests {
         let row = m.bin(with, Bin::Add, base, more);
         let row = m.dx_op(with, "cbufferLoadLegacy.f32", row_ty, 59, &[h, row]);
         let most = m.extract(with, row, 1);
-        let covered = product(&mut m, with, most, through, guarded);
+        let covered = factors(&mut m, with, most, through, guarded);
         m.terminate(with, Term::Br(end));
         m.terminate(without, Term::Br(end));
         let light = m.phi(end, f32t);
@@ -1426,7 +1426,7 @@ mod tests {
         } else {
             corners
         };
-        let [w, l] = [(corners[0], width), (corners[1], length)].map(|(c, s)| product(&mut m, b, c, s, guarded));
+        let [w, l] = [(corners[0], width), (corners[1], length)].map(|(c, s)| factors(&mut m, b, c, s, guarded));
         let lens = m.f32((LENS as f32).to_bits());
         let middle = m.f32(0.25f32.to_bits());
         let x = m.dx_op(b, "tertiary.f32", f32t, 46, &[w, lens, middle]);

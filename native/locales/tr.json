@@ -2090,6 +2090,8 @@
         "setting.leaf_shadows.label": "PS5 Pro yaprak gölgeleri",
         "setting.facade_programs.about": "Cepheler ve katmanlı yüzeyler için kendi shader'larımız. Duvarlar kararırsa kapatın: oyununkiler çalışır.",
         "setting.facade_programs.label": "Cephe shader'larımız",
+        "setting.fine_reflections.about": "Yansımalar yaprak ve çit boşluklarının arkasını görür. Işın izleme Ultra iken insanlar ve arabalar daha uzakta ayrıntılı kalır. Biraz GPU süresi harcar.",
+        "setting.fine_reflections.label": "Daha ayrıntılı RT yansımaları",
         "setting.engine_functions.about": "Motorun bazı işlevleri işlemcinize göre yapılmış sürümle çalışır (AVX2 veya AVX-512).",
         "setting.engine_functions.label": "Hızlı motor işlevleri",
         "setting.less_ram.about": "Oyunun yalnızca işlemci için ayırdığı bellek bir anda değil, kullanıldıkça dolar. 1,1 GB'a kadar RAM kazandırır.",
