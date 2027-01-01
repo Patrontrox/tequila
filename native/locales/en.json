@@ -2224,6 +2224,8 @@
         "setting.sharpen_intensity.label": "Sharpening strength (adv.)",
         "setting.sharper_textures.about": "Load up to one finer texture level when upscaling and keep loading detail at high speed. Uses more video memory. Off by default.",
         "setting.sharper_textures.label": "Sharper textures",
+        "setting.shorter_lights.about": "Shorter shaders for the light of lamps and the sun on surfaces. They take less of the card's time and draw the same picture. NVIDIA only. Turn it off if lamps look wrong.",
+        "setting.shorter_lights.label": "Shorter lamp and sun light shaders",
         "setting.side_by_side.about": "The card runs ray tracing work at once where the game does not ask it to wait. auto: on NVIDIA cards only. Turn it off if lamps or their shadows flicker.",
         "setting.side_by_side.label": "Graphics work side by side",
         "setting.skip_intro.about": "On leaves out the videos before the menu; all leaves out the menu's moving pictures as well.",

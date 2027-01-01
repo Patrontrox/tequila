@@ -4484,6 +4484,8 @@ export default {
   "PS5 Pro leaf shadows": "Sombras de hojas de PS5 Pro",
   "Fine hair": "Pelo fino",
   "Our facade shaders": "Nuestros shaders de fachadas",
+  "Shorter lamp and sun light shaders": "Shaders de luz más cortos",
+  "Shorter shaders for the light of lamps and the sun on surfaces. They take less of the card's time and draw the same picture. NVIDIA only. Turn it off if lamps look wrong. Applies at the next launch.": "Shaders más cortos para la luz de las lámparas y del sol sobre las superficies. Ocupan menos tiempo a la tarjeta gráfica y dibujan la misma imagen. Solo NVIDIA. Apágalo si ves mal la luz de las lámparas. Se aplica en el próximo inicio.",
   "Finer ray-traced reflections": "Reflejos con más detalle",
   "Reflections see through the holes in leaves and fences. With ray tracing on Ultra, people and cars in them keep their detail farther away. Costs some of the card's time.": "Los reflejos ven a través de los huecos de hojas y vallas. Con trazado de rayos en Ultra, personas y coches mantienen su detalle más lejos. Cuesta algo de gráfica.",
   "Cars and people in far reflections": "Coches y gente en reflejos lejanos",

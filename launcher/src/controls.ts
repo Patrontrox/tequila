@@ -194,6 +194,7 @@ export const nativeOnlyFields: string[] = [
   'leaf_shadows',
   'fine_hair',
   'facade_programs',
+  'shorter_lights',
   'fine_reflections',
   'farther_reflections',
   'lighting_parts',

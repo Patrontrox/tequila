@@ -2226,6 +2226,8 @@
         "setting.sharpen_intensity.label": "Резкость (доп.)",
         "setting.sharper_textures.about": "Загружает до одного более детального уровня текстур при апскейлинге и продолжает подгружать детали на высокой скорости. Расходует больше видеопамяти. По умолчанию выкл.",
         "setting.sharper_textures.label": "Более чёткие текстуры",
+        "setting.shorter_lights.about": "Более короткие шейдеры для света ламп и солнца на поверхностях. Занимают видеокарту меньше, изображение то же. Только NVIDIA. Выключите, если свет ламп выглядит неверно.",
+        "setting.shorter_lights.label": "Короткие шейдеры света",
         "setting.side_by_side.about": "Видеокарта выполняет независимые задачи трассировки одновременно. auto: только на картах NVIDIA. Выключите, если мерцают фонари или их тени.",
         "setting.side_by_side.label": "Параллельная работа видеокарты",
         "setting.skip_intro.about": "On leaves out the videos before the menu; all leaves out the menu's moving pictures as well.",

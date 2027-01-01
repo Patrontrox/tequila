@@ -93,7 +93,7 @@ export const settingsLayout = {
     {
       title: 'Picture',
       keys: [
-        'steady_leaves', 'leaf_shadows', 'fine_hair', 'facade_programs', 'fine_reflections', 'farther_reflections', 'traced_light', 'traced_view', 'traced_glow',
+        'steady_leaves', 'leaf_shadows', 'fine_hair', 'facade_programs', 'shorter_lights', 'fine_reflections', 'farther_reflections', 'traced_light', 'traced_view', 'traced_glow',
         'traced_bounces', 'traced_lamps', 'full_paths', 'lively_reflections', 'traced_mirrors', 'traced_water', 'traced_glass', 'mirror_screen',
         'vertex_shapes', 'gates_apart', 'rr_water', 'glass_guard',
       ],

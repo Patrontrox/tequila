@@ -2227,6 +2227,8 @@
         "setting.sharpen_intensity.label": "Netteté (avancé)",
         "setting.sharper_textures.about": "Charge jusqu'à un niveau de texture plus fin lors de la mise à l'échelle et continue de charger les détails à grande vitesse. Utilise plus de mémoire vidéo. Désactivé par défaut.",
         "setting.sharper_textures.label": "Textures plus nettes",
+        "setting.shorter_lights.about": "Shaders plus courts pour la lumière des lampes et du soleil sur les surfaces. Ils prennent moins de temps à la carte graphique et dessinent la même image. NVIDIA uniquement. Désactivez si les lampes s'affichent mal.",
+        "setting.shorter_lights.label": "Shaders de lumière plus courts",
         "setting.side_by_side.about": "La carte exécute ensemble les travaux de ray tracing indépendants. auto : cartes NVIDIA seulement. Désactivez si les lampes ou leurs ombres scintillent.",
         "setting.side_by_side.label": "Travaux graphiques en parallèle",
         "setting.skip_intro.about": "On leaves out the videos before the menu; all leaves out the menu's moving pictures as well.",

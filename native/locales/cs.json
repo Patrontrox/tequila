@@ -2223,6 +2223,8 @@
         "setting.sharpen_intensity.label": "Síla doostření (pokročilé)",
         "setting.sharper_textures.about": "Při upscalingu načítá až o jednu jemnější úroveň textur a zachovává načítání detailů ve vysoké rychlosti. Používá více videopaměti. Ve výchozím nastavení vypnuto.",
         "setting.sharper_textures.label": "Ostřejší textury",
+        "setting.shorter_lights.about": "Kratší shadery pro světlo lamp a slunce na površích. Zaberou grafické kartě méně času a kreslí stejný obraz. Jen NVIDIA. Vypněte, když světlo lamp vypadá špatně.",
+        "setting.shorter_lights.label": "Kratší shadery světla",
         "setting.side_by_side.about": "Karta dělá nezávislé úlohy ray tracingu najednou. auto: jen karty NVIDIA. Vypněte, pokud lampy nebo jejich stíny blikají.",
         "setting.side_by_side.label": "Práce karty souběžně",
         "setting.skip_intro.about": "On leaves out the videos before the menu; all leaves out the menu's moving pictures as well.",

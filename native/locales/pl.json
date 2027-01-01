@@ -2223,6 +2223,8 @@
         "setting.sharpen_intensity.label": "Siła wyostrzania (zaaw.)",
         "setting.sharper_textures.about": "Ładuje do jednego ostrzejszego poziomu tekstur podczas skalowania i nadal doczytuje detale przy dużej prędkości. Zużywa więcej pamięci wideo. Domyślnie wyłączone.",
         "setting.sharper_textures.label": "Ostrzejsze tekstury",
+        "setting.shorter_lights.about": "Krótsze shadery światła lamp i słońca na powierzchniach. Zajmują karcie mniej czasu i rysują ten sam obraz. Tylko NVIDIA. Wyłącz, jeśli światło lamp wygląda źle.",
+        "setting.shorter_lights.label": "Krótsze shadery światła",
         "setting.side_by_side.about": "Karta wykonuje naraz niezależne zadania ray tracingu. auto: tylko karty NVIDIA. Wyłącz, jeśli lampy lub ich cienie migoczą.",
         "setting.side_by_side.label": "Praca karty równolegle",
         "setting.skip_intro.about": "On leaves out the videos before the menu; all leaves out the menu's moving pictures as well.",

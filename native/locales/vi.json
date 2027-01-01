@@ -2223,6 +2223,8 @@
         "setting.sharpen_intensity.label": "Độ sắc nét (nâng cao)",
         "setting.sharper_textures.about": "Nạp thêm tối đa một mức texture nét hơn khi upscaling và tiếp tục nạp chi tiết khi di chuyển nhanh. Dùng nhiều bộ nhớ đồ họa hơn. Mặc định tắt.",
         "setting.sharper_textures.label": "Texture nét hơn",
+        "setting.shorter_lights.about": "Shader ngắn hơn cho ánh sáng của đèn và mặt trời trên bề mặt. Tốn ít thời gian của card hơn và vẽ cùng một hình ảnh. Chỉ NVIDIA. Tắt nếu ánh đèn trông sai.",
+        "setting.shorter_lights.label": "Shader ánh sáng ngắn hơn",
         "setting.side_by_side.about": "Card chạy cùng lúc các việc dò tia độc lập. auto: chỉ trên card NVIDIA. Hãy tắt nếu đèn hoặc bóng của chúng nhấp nháy.",
         "setting.side_by_side.label": "Việc đồ họa song song",
         "setting.skip_intro.about": "On leaves out the videos before the menu; all leaves out the menu's moving pictures as well.",

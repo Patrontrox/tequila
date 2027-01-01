@@ -2224,6 +2224,8 @@
         "setting.sharpen_intensity.label": "Keskinleştirme (gel.)",
         "setting.sharper_textures.about": "Ölçekleme sırasında bir kademeye kadar daha keskin doku yükler ve yüksek hızda ayrıntı yüklemeye devam eder. Daha fazla video belleği kullanır. Varsayılan olarak kapalıdır.",
         "setting.sharper_textures.label": "Daha keskin dokular",
+        "setting.shorter_lights.about": "Lambaların ve güneşin yüzeylerdeki ışığı için daha kısa shader'lar. Ekran kartının daha az zamanını alır, aynı görüntüyü çizer. Yalnızca NVIDIA. Lambalar yanlış görünürse kapatın.",
+        "setting.shorter_lights.label": "Daha kısa ışık shader'ları",
         "setting.side_by_side.about": "Kart, bağımsız ışın izleme işlerini aynı anda yapar. auto: yalnızca NVIDIA kartlarında. Lambalar veya gölgeleri titrerse kapatın.",
         "setting.side_by_side.label": "Paralel grafik işleri",
         "setting.skip_intro.about": "On leaves out the videos before the menu; all leaves out the menu's moving pictures as well.",

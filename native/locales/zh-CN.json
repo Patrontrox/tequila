@@ -2221,6 +2221,8 @@
         "setting.sharpen_intensity.label": "锐化强度 (高级)",
         "setting.sharper_textures.about": "off 关闭（默认），on 开启。 使用超分时最多提高一级纹理细节，高速移动时也会加载，更耗显存。",
         "setting.sharper_textures.label": "更锐利的纹理",
+        "setting.shorter_lights.about": "用于灯光和阳光照射表面的更短着色器。占用显卡的时间更少，画面相同。仅限 NVIDIA。若灯光显示异常请关闭。",
+        "setting.shorter_lights.label": "更短的光照着色器",
         "setting.side_by_side.about": "显卡同时执行互不依赖的光追任务。auto：仅在 NVIDIA 显卡上开启。若路灯或其阴影闪烁，请关闭。",
         "setting.side_by_side.label": "显卡任务并行",
         "setting.skip_intro.about": "off 正常播放，on 跳过主菜单前的片头，all 同时跳过菜单动画。",

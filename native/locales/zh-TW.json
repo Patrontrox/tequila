@@ -2226,6 +2226,8 @@
         "setting.sharpen_intensity.label": "銳化強度 (進階)",
         "setting.sharper_textures.about": "啟用超解析度時最多載入高一級更精細的紋理，並在高速移動時持續載入細節。消耗更多顯示記憶體。預設關閉。",
         "setting.sharper_textures.label": "更銳利的紋理",
+        "setting.shorter_lights.about": "用於燈光和陽光照射表面的更短著色器。佔用顯示卡的時間更少，畫面相同。僅限 NVIDIA。若燈光顯示異常請關閉。",
+        "setting.shorter_lights.label": "更短的光照著色器",
         "setting.side_by_side.about": "顯示卡同時執行互不相依的光追工作。auto：僅在 NVIDIA 顯示卡上開啟。若路燈或其陰影閃爍，請關閉。",
         "setting.side_by_side.label": "顯示卡工作並行",
         "setting.skip_intro.about": "On leaves out the videos before the menu; all leaves out the menu's moving pictures as well.",

@@ -424,7 +424,35 @@ const BUILTIN_NATIVE: &[BuiltinNative] = &[
     BuiltinNative { hash: 0xee41_ebc3_eb3f_bbdc, stage: Stage::Quad, expected_binds: "4ee8e35acbdeeaa1", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/ee41ebc3eb3fbbdc.quad-mask-pixel.dxil") },
     BuiltinNative { hash: 0xf95c_2dcd_205a_0f5f, stage: Stage::Pixel, expected_binds: "fbe6f47bcb52d0af", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/f95c2dcd205a0f5f.pixel.dxil") },
     BuiltinNative { hash: 0xf95c_2dcd_205a_0f5f, stage: Stage::Quad, expected_binds: "218866be2844fb73", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/f95c2dcd205a0f5f.quad-mask-pixel.dxil") },
+    // The title has these twice, word for word under another hash (found by OreoFR for Mandy): the same programs, where the pack binds them the same.
+    BuiltinNative { hash: 0x317f_9d22_d946_ff2e, stage: Stage::Compute, expected_binds: "5379b7b3fb0f5842", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/291822a279c07067.compute.dxil") },
+    BuiltinNative { hash: 0xe8da_e012_dd07_a9ba, stage: Stage::Compute, expected_binds: "c2ee60c672aa3234", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/764ca63daec9c616.compute.dxil") },
+    BuiltinNative { hash: 0xfc5e_66f8_f873_d3bb, stage: Stage::Compute, expected_binds: "2b5799969c905409", nvidia_only: false, dxil: include_bytes!("../../shaders/native_overrides/3b471c122be79b3e.compute.dxil") },
+    BuiltinNative { hash: 0xf5dc_2be6_1fb3_6c88, stage: Stage::Pixel, expected_binds: "5ffd2b5aba98ac49", nvidia_only: false, dxil: include_bytes!("../../shaders/native_overrides/e819d0b31c213166.pixel.dxil") },
+    BuiltinNative { hash: 0xf5dc_2be6_1fb3_6c88, stage: Stage::Quad, expected_binds: "c5e2251f43c92423", nvidia_only: false, dxil: include_bytes!("../../shaders/native_overrides/e819d0b31c213166.quad-mask-pixel.dxil") },
+    BuiltinNative { hash: 0x8535_538a_2dae_5ebc, stage: Stage::Pixel, expected_binds: "452d6c98eec1dfd0", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/84fa3f0e36ec63f4.pixel.dxil") },
+    BuiltinNative { hash: 0x8535_538a_2dae_5ebc, stage: Stage::Quad, expected_binds: "0a57d7f7de663c1c", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/84fa3f0e36ec63f4.quad-mask-pixel.dxil") },
+    BuiltinNative { hash: 0x69ef_3d22_31f5_f202, stage: Stage::Pixel, expected_binds: "0dab370b0cb23469", nvidia_only: false, dxil: include_bytes!("../../shaders/native_overrides/c9443dc523f51e29.pixel.dxil") },
+    BuiltinNative { hash: 0x69ef_3d22_31f5_f202, stage: Stage::Quad, expected_binds: "308f379835fde5ee", nvidia_only: false, dxil: include_bytes!("../../shaders/native_overrides/c9443dc523f51e29.quad-mask-pixel.dxil") },
+    BuiltinNative { hash: 0xb5cb_75bd_9334_af0e, stage: Stage::Pixel, expected_binds: "29de5d2dc6a5a9cc", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/3711fdad456538a1.pixel.dxil") },
+    BuiltinNative { hash: 0xb5cb_75bd_9334_af0e, stage: Stage::Quad, expected_binds: "2b5a498b7e774c44", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/3711fdad456538a1.quad-mask-pixel.dxil") },
 ];
+
+/// Shorter programs for the light of lamps and the sun (`shaders/native/tiled_lighting.hlsli`, after Mandy's), while the switch `shorter_lights` is on.
+/// Each comes before the row of [`BUILTIN_NATIVE`] or the pack's own, and steps aside for it where the pack binds otherwise.
+const SHORTER_LIGHTS: &[BuiltinNative] = &[
+    BuiltinNative { hash: 0x1cd9_bc63_4417_a981, stage: Stage::Pixel, expected_binds: "4d93db00c20d3b89", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/1cd9bc634417a981.shorter.pixel.dxil") },
+    BuiltinNative { hash: 0x1cd9_bc63_4417_a981, stage: Stage::Quad, expected_binds: "51f4f822aafab98d", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/1cd9bc634417a981.shorter.quad-mask-pixel.dxil") },
+    BuiltinNative { hash: 0xa9a0_b814_cd93_8ec0, stage: Stage::Pixel, expected_binds: "4d93db00c20d3b89", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/a9a0b814cd938ec0.shorter.pixel.dxil") },
+    BuiltinNative { hash: 0xa9a0_b814_cd93_8ec0, stage: Stage::Quad, expected_binds: "51f4f822aafab98d", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/a9a0b814cd938ec0.shorter.quad-mask-pixel.dxil") },
+    BuiltinNative { hash: 0x48e7_4d16_cbfa_45e3, stage: Stage::Pixel, expected_binds: "42fdd800ffe05c54", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/48e74d16cbfa45e3.shorter.pixel.dxil") },
+    BuiltinNative { hash: 0x48e7_4d16_cbfa_45e3, stage: Stage::Quad, expected_binds: "734ee5d5ecc0cbad", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/48e74d16cbfa45e3.shorter.quad-mask-pixel.dxil") },
+    BuiltinNative { hash: 0x1702_071f_810b_ed34, stage: Stage::Pixel, expected_binds: "8ae1c9f9b46b7775", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/1702071f810bed34.shorter.pixel.dxil") },
+    BuiltinNative { hash: 0x1702_071f_810b_ed34, stage: Stage::Quad, expected_binds: "b042e4a383356aa8", nvidia_only: true, dxil: include_bytes!("../../shaders/native_overrides/1702071f810bed34.shorter.quad-mask-pixel.dxil") },
+];
+/// The sun's shadow where see-through things throw it too. A shorter one is written (`shaders/native/922e1d0ee1e19a85.compute.hlsl`) and stays out
+/// until the digest of the pack's bindings is known: the log says it.
+const UNKNOWN_BINDS: u64 = 0x922e_1d0e_e1e1_9a85;
 
 /// The packed forms ([`PACKED`]) of embedded mesh programs, from the same source with `PACKED_HALVES=1`. An embedded program without one is drawn
 /// as it is: what it would be packed as is another program ([`Pack::packed`]).
@@ -484,6 +512,8 @@ const WINDOWS: [u64; 2] = [0x7bde_fdfd_e461_f6e3, 0xee41_ebc3_eb3f_bbdc];
 struct Builtins {
     enabled: bool,
     shaders: &'static [BuiltinNative],
+    /// [`SHORTER_LIGHTS`], or none.
+    shorter: &'static [BuiltinNative],
     packed: &'static [(u64, &'static [u8])],
     nvidia: bool,
     road_normals: bool,
@@ -528,9 +558,10 @@ impl Builtins {
         let lamp_tile_mean = !opt_out(std::env::var("LARP_PC_LAMP_TILE_MEAN").ok().as_deref());
         let layered = crate::settings::trials::on(larp_game::settings::Ours::FacadePrograms, || super::dlss_inputs::says("LARP_PC_LAYERED_GBUFFER"));
         let windows = super::dlss_inputs::says("LARP_TOWER_WINDOWS");
+        let shorter = !off && nvidia && crate::settings::trials::on(larp_game::settings::Ours::ShorterLights, || false);
         let mesh_twins = !std::env::var("LARP_PC_MESH_TWINS").is_ok_and(|v| v.trim() == "0");
         Self {
-            enabled: !off, shaders: if off { &[] } else { shaders }, packed: if off { &[] } else { BUILTIN_PACKED }, nvidia, road_normals, mesh_2ee0, hair_search, lamp_tile_mean, layered, windows, mesh_twins,
+            enabled: !off, shaders: if off { &[] } else { shaders }, shorter: if shorter { SHORTER_LIGHTS } else { &[] }, packed: if off { &[] } else { BUILTIN_PACKED }, nvidia, road_normals, mesh_2ee0, hair_search, lamp_tile_mean, layered, windows, mesh_twins,
             meshes: OnceLock::new(), usual: super::prepare::fast().then(OnceLock::new),
         }
     }
@@ -544,6 +575,17 @@ impl Builtins {
     fn builtin_native(&self, hash: u64, stage: Stage, bindings_bytes: &[u8]) -> Option<Code> {
         if !self.includes(hash) {
             return None;
+        }
+        if hash == UNKNOWN_BINDS && stage == Stage::Compute {
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            ONCE.call_once(|| tracing::info!("PC renderer: program {hash:016x} binds {}", &blake3::hash(bindings_bytes).to_hex()[..16]));
+        }
+        if let Some(short) = self.shorter.iter().find(|s| s.hash == hash && s.stage == stage && (!s.nvidia_only || self.nvidia)).filter(|_| !theirs::wanted(hash)) {
+            let digest = blake3::hash(bindings_bytes).to_hex();
+            if short.expected_binds == &digest[..16] {
+                return Some(Code(Source::Embedded(short.dxil)));
+            }
+            refused(hash, stage, short.expected_binds, &digest[..16]);
         }
         let shader = self.shaders.iter().find(|s| s.hash == hash && s.stage == stage && (!s.nvidia_only || self.nvidia))?;
         // A title may itself be form 0. Respect the per-hash exclusions and the separate mesh switch in that case too.
@@ -562,7 +604,7 @@ impl Builtins {
     fn name(&self) -> super::compiled::Name {
         use super::compiled::{NAMELESS, name};
         let twins = self.mesh_twins && self.shaders.iter().any(|s| s.stage == Stage::Mesh);
-        let named = self.shaders.iter().filter(|s| self.includes(s.hash)).fold(name(NAMELESS, super::meshtrim::version()), |of, s| {
+        let named = self.shorter.iter().chain(self.shaders).filter(|s| self.includes(s.hash)).fold(name(NAMELESS, super::meshtrim::version()), |of, s| {
             let of = name(name(of, &s.hash.to_le_bytes()), &[s.stage as u8, u8::from(s.nvidia_only)]);
             name(name(of, s.expected_binds.as_bytes()), blake3::hash(s.dxil).as_bytes())
         });
@@ -1398,6 +1440,31 @@ pub(crate) mod tests {
         assert_ne!(named_by(&[ONE], true, false), named_by(&[BuiltinNative { hash: 2, ..ONE }], true, false));
     }
 
+    /// Chosen they come first, and where the pack binds otherwise the ones before them run. What was compiled of the others has another name.
+    #[test]
+    fn shorter_lights_come_first_only_where_they_fit() {
+        const SYNTH: [BuiltinNative; 2] = [
+            BuiltinNative { hash: 7, stage: Stage::Pixel, expected_binds: "af1349b9f5f9a1a6", nvidia_only: true, dxil: b"short" }, // blake3::hash(b"")
+            BuiltinNative { hash: 8, stage: Stage::Pixel, expected_binds: "0000000000000000", nvidia_only: true, dxil: b"short" },
+        ];
+        const USUAL: [BuiltinNative; 2] = [
+            BuiltinNative { hash: 7, stage: Stage::Pixel, expected_binds: "af1349b9f5f9a1a6", nvidia_only: false, dxil: b"usual" },
+            BuiltinNative { hash: 8, stage: Stage::Pixel, expected_binds: "af1349b9f5f9a1a6", nvidia_only: false, dxil: b"usual" },
+        ];
+        let of = |shorter, nvidia| Builtins { shorter, ..Builtins::new(&USUAL, None, nvidia) };
+        let code = |b: &Builtins, hash| b.builtin_native(hash, Stage::Pixel, b"").map(|c| c.to_vec());
+        let (on, off) = (of(&SYNTH, true), of(&[], true));
+        assert_eq!((code(&on, 7).as_deref(), code(&on, 8).as_deref()), (Some(&b"short"[..]), Some(&b"usual"[..])));
+        assert_eq!((code(&off, 7).as_deref(), code(&of(&SYNTH, false), 7).as_deref()), (Some(&b"usual"[..]), Some(&b"usual"[..])));
+        assert!(on.name() != off.name());
+        for s in SHORTER_LIGHTS {
+            assert!(s.nvidia_only && SHORTER_LIGHTS.iter().filter(|o| (o.hash, o.stage) == (s.hash, s.stage)).count() == 1);
+            if let Some(usual) = BUILTIN_NATIVE.iter().find(|u| (u.hash, u.stage) == (s.hash, s.stage)) {
+                assert_eq!(s.expected_binds, usual.expected_binds, "{:016x}", s.hash);
+            }
+        }
+    }
+
     #[test]
     fn layered_surfaces_go_back_to_the_pack_together() {
         for hash in LAYERED {
@@ -1720,7 +1787,7 @@ pub(crate) mod tests {
     fn every_embedded_program_fits_the_pack() -> Result<(), String> {
         let pack = Pack::open(&real())?;
         let mut wrong = Vec::new();
-        for s in BUILTIN_NATIVE {
+        for s in BUILTIN_NATIVE.iter().chain(SHORTER_LIGHTS) {
             let Some(entry) = pack.entry((s.hash, s.stage, USUAL)) else {
                 wrong.push(format!("{:016x} {}: not in the pack", s.hash, name(s.stage)));
                 continue;

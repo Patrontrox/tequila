@@ -2224,6 +2224,8 @@
         "setting.sharpen_intensity.label": "Intensità nitidezza (avanz.)",
         "setting.sharper_textures.about": "Carica fino a un livello di texture più fine durante l'upscaling e continua a caricare dettagli ad alta velocità. Usa più memoria video. Disattivato per impostazione predefinita.",
         "setting.sharper_textures.label": "Texture più nitide",
+        "setting.shorter_lights.about": "Shader più corti per la luce di lampade e sole sulle superfici. Richiedono meno tempo alla scheda grafica e disegnano la stessa immagine. Solo NVIDIA. Spegni se le lampade si vedono male.",
+        "setting.shorter_lights.label": "Shader di luce più corti",
         "setting.side_by_side.about": "La scheda esegue insieme i lavori di ray tracing indipendenti. auto: solo schede NVIDIA. Disattivalo se i lampioni o le loro ombre sfarfallano.",
         "setting.side_by_side.label": "Lavori grafici in parallelo",
         "setting.skip_intro.about": "On leaves out the videos before the menu; all leaves out the menu's moving pictures as well.",
