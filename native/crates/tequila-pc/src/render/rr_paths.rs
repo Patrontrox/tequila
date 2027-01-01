@@ -77,7 +77,7 @@ impl Recorder {
         let mut all = held(&COPIES);
         let all = all.get_or_insert_default();
         let from: Vec<_> = if hash == RESOLVE {
-            std::mem::take(&mut all.hit).upgrade().map(|t| (2, t)).into_iter().collect()
+            Tex::still(&std::mem::take(&mut all.hit)).map(|t| (2, t)).into_iter().collect()
         } else {
             let mut seen = |i: usize| match unsafe { self.says(pipe, OF_WATER[i].0, OF_WATER[i].1) } {
                 // SAFETY: (above) the caller's.

@@ -243,7 +243,7 @@ impl Recorder {
             let (picture, source) = {
                 let pending = held(&PENDING);
                 let pre = pending.water.as_ref().filter(|p| p.picture.frame == frame && p.ready && p.resolved != Some(true))?;
-                (pre.picture, pre.source.as_ref()?.upgrade()?)
+                (pre.picture, Tex::still(pre.source.as_ref()?)?)
             };
             let (from, format) = (0..16).filter_map(|i| unsafe { self.reflection_view(pipe, 1, i, false) })
                 .find(|(tex, f)| Arc::ptr_eq(tex, &source) && *f == VECTORS)?;
