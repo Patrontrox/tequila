@@ -101,7 +101,7 @@ fn way(may: bool, paths: bool, reads: bool, on: bool) -> Way {
 /// Says for this run which is kept. Call it when the pack is whole, and before the first structure.
 pub(in super::super) fn settle(pack: &Pack) {
     let older = std::env::var("LARP_LEGACY_PT").is_ok_and(|said| said == "1");
-    let traced = older || super::super::pt::boot_override().is_some_and(|mode| mode as u8 != 0) || super::super::pt::gi_only_asked();
+    let traced = older || super::super::full_pt::enabled() || super::super::pt::boot_override().is_some_and(|mode| mode as u8 != 0) || super::super::pt::gi_only_asked();
     let vendor = super::super::card::get().map_or(0, |card| card.vendor);
     let paths = may_trace_paths(vendor, super::super::card::traces());
     let reads = std::env::var(CAREFUL).map_or(VIPT_READS_DIRECTIONS, |said| said == "0");
