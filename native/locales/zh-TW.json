@@ -1912,6 +1912,8 @@
         "setting.bvh_quality.label": "光追結構品質",
         "setting.camera_notice.about": "Show First person or Third person when switching views with F7 or the controller shortcut.",
         "setting.camera_notice.label": "Camera switch notice",
+        "setting.card_load.about": "在選單和黑屏後面給顯示卡一點工作，畫面回來時能立刻恢復速度。預設關閉，因為在部分 NVIDIA 顯示卡上可能使遊戲在啟動時卡死。",
+        "setting.card_load.label": "黑屏時給顯示卡少量工作",
         "setting.color_temperature.about": "讓畫面偏向冷色調的藍色或暖色調的黃色。設為 0% 時顏色不變。獨立介面維持自身顏色。",
         "setting.color_temperature.label": "色溫",
         "setting.cores_apart.about": "準備圖形工作的每個執行緒各有自己的核心，而不是兩個共用一個。適用於有六個或更多相同核心、每核兩執行緒的處理器，例如 Ryzen。",

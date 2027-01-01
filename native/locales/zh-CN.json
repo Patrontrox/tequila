@@ -1907,6 +1907,8 @@
         "setting.bvh_quality.label": "光追加速结构质量",
         "setting.camera_notice.about": "off 关闭，on 开启。 使用 F7 或手柄快捷键切换视角时，显示第一人称或第三人称提示。",
         "setting.camera_notice.label": "视角切换提示",
+        "setting.card_load.about": "在菜单和黑屏后面给显卡一点工作，画面回来时能立刻恢复速度。默认关闭，因为在部分 NVIDIA 显卡上可能使游戏在启动时卡死。",
+        "setting.card_load.label": "黑屏时给显卡少量工作",
         "setting.color_temperature.about": "向冷色调调整会让画面偏蓝，向暖色调调整会让画面偏黄。0% 保留原色，不影响独立绘制的界面。",
         "setting.color_temperature.label": "色温",
         "setting.cores_apart.about": "准备图形工作的每个线程各有自己的核心，而不是两个共用一个。适用于有六个或更多相同核心、每核两线程的处理器，例如 Ryzen。",

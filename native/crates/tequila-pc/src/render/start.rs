@@ -81,8 +81,9 @@ impl Standing {
     }
 }
 
-/// The threads first and the driver last: asked about a card that hangs, it may never answer.
-fn tell_standing(stacks: bool, threads: impl FnOnce(), card: impl FnOnce() -> String, mut say: impl FnMut(&str)) {
+/// The queues first, which only asks fences, then the threads, and the driver last: asked about a card that hangs, it may never answer.
+fn tell_standing(stacks: bool, queues: impl FnOnce() -> String, threads: impl FnOnce(), card: impl FnOnce() -> String, mut say: impl FnMut(&str)) {
+    say(&format!("while the game stands still {}", queues()));
     if stacks {
         say("the game stands still, and this is where its threads are (LARP_STALL_STACKS=0: not told):");
         threads();
@@ -366,7 +367,9 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
                 if let Some(waiting) = stands {
                     let stacks = standing.stacks(waiting);
                     // (On a thread of its own: this one still has its turns to do if the driver does not answer.)
-                    let tell = move || tell_standing(stacks, larp_loader::dump_stacks, card::standing, |line| tracing::warn!("PC renderer: {line}"));
+                    let lists = lists.clone();
+                    let queues = move || format!("{}; {}", lists.standing(), super::cardawake::standing());
+                    let tell = move || tell_standing(stacks, queues, larp_loader::dump_stacks, card::standing, |line| tracing::warn!("PC renderer: {line}"));
                     if let Err(e) = std::thread::Builder::new().name("pc-stall".into()).spawn(tell) {
                         tracing::warn!("PC renderer: no thread to look at the others: {e}");
                     }
@@ -549,13 +552,18 @@ mod tests {
                 told.borrow_mut().push("driver".to_owned());
                 "it hangs".to_owned()
             };
-            tell_standing(stacks, threads, card, |line| told.borrow_mut().push(line.to_owned()));
+            let queues = || {
+                told.borrow_mut().push("queues".to_owned());
+                "they wait".to_owned()
+            };
+            tell_standing(stacks, queues, threads, card, |line| told.borrow_mut().push(line.to_owned()));
             told.take()
         };
         let all = tell(true);
-        assert_eq!(all.len(), 4);
-        assert!(all[0].contains("where its threads are") && all[1..3] == ["threads", "driver"] && all[3].ends_with("it hangs"), "{all:?}");
-        assert_eq!(tell(false), ["driver", "while the game stands still it hangs"]);
+        assert_eq!(all.len(), 6);
+        assert_eq!(all[..2], ["queues", "while the game stands still they wait"]);
+        assert!(all[2].contains("where its threads are") && all[3..5] == ["threads", "driver"] && all[5].ends_with("it hangs"), "{all:?}");
+        assert_eq!(tell(false), ["queues", "while the game stands still they wait", "driver", "while the game stands still it hangs"]);
     }
 
     #[test]

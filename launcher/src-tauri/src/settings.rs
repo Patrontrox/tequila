@@ -466,7 +466,7 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 
 /// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
 /// runs, so those that can change in play do.
-fn native_tests() -> [FileSetting; 36] {
+fn native_tests() -> [FileSetting; 37] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -578,6 +578,13 @@ fn native_tests() -> [FileSetting; 36] {
             "Shaders of glass and other see-through objects that the game only asks for when it first shows one are made before play. Fewer stutters the first time. The first start takes a little longer. Applies at the next launch.",
             SWITCH,
             "on",
+        ),
+        native(
+            "card_load",
+            "Work for the card on black screens",
+            "The graphics card gets a little work behind menus and black screens, so that it is fast again at once when the picture comes back. Off because it could hang the game at the start on some NVIDIA cards. Applies at the next launch.",
+            SWITCH,
+            "off",
         ),
         native(
             "side_by_side",

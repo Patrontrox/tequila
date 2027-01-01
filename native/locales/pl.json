@@ -1909,6 +1909,8 @@
         "setting.bvh_quality.label": "Struktury ray tracingu",
         "setting.camera_notice.about": "Show First person or Third person when switching views with F7 or the controller shortcut.",
         "setting.camera_notice.label": "Camera switch notice",
+        "setting.card_load.about": "Karta graficzna dostaje trochę pracy za menu i czarnymi ekranami, aby od razu była szybka, gdy obraz wróci. Wyłączone, bo na niektórych kartach NVIDIA mogło zawiesić grę przy starcie.",
+        "setting.card_load.label": "Praca dla karty na czarnym ekranie",
         "setting.color_temperature.about": "Ochładza scenę w stronę błękitu lub ociepla ją w stronę żółci. Przy 0% kolory pozostają bez zmian. Oddzielny interfejs zachowuje własne kolory.",
         "setting.color_temperature.label": "Temperatura barwowa",
         "setting.cores_apart.about": "Każdy wątek przygotowujący pracę karty dostaje własny rdzeń, zamiast dwóch na jednym. Dla procesorów z co najmniej sześcioma równymi rdzeniami i dwoma wątkami na każdym, np. Ryzen.",

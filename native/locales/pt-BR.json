@@ -1903,6 +1903,8 @@
         "setting.bvh_quality.label": "Qualidade de estruturas RT",
         "setting.camera_notice.about": "Show First person or Third person when switching views with F7 or the controller shortcut.",
         "setting.camera_notice.label": "Camera switch notice",
+        "setting.card_load.about": "A placa de vídeo recebe um pouco de trabalho atrás dos menus e das telas pretas, para estar rápida assim que a imagem volta. Desligado porque podia travar o jogo ao iniciar em algumas placas NVIDIA.",
+        "setting.card_load.label": "Trabalho para a placa em telas pretas",
         "setting.color_temperature.about": "Esfria a cena para o azul ou aquece para o amarelo. Em 0%, as cores não mudam. A interface separada mantém suas próprias cores.",
         "setting.color_temperature.label": "Temperatura de cor",
         "setting.cores_apart.about": "Cada thread que prepara o trabalho gráfico tem seu próprio núcleo, em vez de duas no mesmo. Para processadores com seis ou mais núcleos iguais e duas threads em cada, como os Ryzen.",

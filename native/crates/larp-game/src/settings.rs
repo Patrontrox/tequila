@@ -288,6 +288,8 @@ pub enum Ours {
     FastReads,
     /// Pipelines of see-through things are made before play (`render/ahead.rs`, `with_two_colours`).
     SeeThroughAhead,
+    /// The card is given something to count behind black pictures (`render/cardawake.rs`).
+    CardLoad,
     /// Dispatches nothing waits between run side by side (`render/parts.rs`).
     SideBySide,
     /// Functions of the engine in a version of ours (`engine::hot_functions`).
@@ -478,7 +480,7 @@ impl Ours {
     pub const fn usual(self) -> &'static str {
         match self {
             Self::DolbyVision | Self::SteadyLight | Self::SofterShadows => "off",
-            Ours::SteadyLeaves | Ours::LeafShadows | Ours::EngineFunctions | Ours::LessRam | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog | Ours::FartherReflections | Ours::LightsFirst | Ours::WorkersYield | Ours::CoresApart => "off",
+            Ours::SteadyLeaves | Ours::LeafShadows | Ours::EngineFunctions | Ours::LessRam | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog | Ours::FartherReflections | Ours::LightsFirst | Ours::WorkersYield | Ours::CoresApart | Ours::CardLoad => "off",
             Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::FineReflections | Ours::WorkersLook | Ours::GatesApart | Ours::FastReads | Ours::SeeThroughAhead | Ours::TracedGlow | Ours::TracedWater | Ours::TracedGlass => "on",
             Ours::TickPacing => "try",
             Ours::LightingParts | Ours::SideBySide => "auto",
@@ -2887,6 +2889,15 @@ pub const SETTINGS: &[Setting] = &[
         Ours::SeeThroughAhead,
         SWITCH,
         When::Start("they are made before play"),
+        None,
+    ),
+    ours(
+        "card_load",
+        "Work for the card on black screens",
+        "The graphics card gets a little work behind menus and black screens, so that it is fast again at once when the picture comes back. Off because it could hang the game at the start on some NVIDIA cards.",
+        Ours::CardLoad,
+        SWITCH,
+        When::Start("it is decided as the game begins"),
         None,
     ),
     ours(

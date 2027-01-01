@@ -1912,6 +1912,8 @@
         "setting.bvh_quality.label": "Качество структур RT (BVH)",
         "setting.camera_notice.about": "Show First person or Third person when switching views with F7 or the controller shortcut.",
         "setting.camera_notice.label": "Camera switch notice",
+        "setting.card_load.about": "Видеокарта получает немного работы за меню и чёрными экранами, чтобы сразу быть быстрой, когда изображение вернётся. Выключено, потому что на некоторых картах NVIDIA игра могла зависнуть при запуске.",
+        "setting.card_load.label": "Работа для видеокарты на чёрном экране",
         "setting.color_temperature.about": "Охлаждает сцену в сторону синего или утепляет в сторону жёлтого. При 0% цвета не меняются. Отдельный интерфейс сохраняет свои цвета.",
         "setting.color_temperature.label": "Цветовая температура",
         "setting.cores_apart.about": "Каждый поток, готовящий работу видеокарты, получает своё ядро, а не одно на двоих. Для процессоров с шестью и более одинаковыми ядрами и двумя потоками на каждом, например Ryzen.",

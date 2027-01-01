@@ -1910,6 +1910,8 @@
         "setting.bvh_quality.label": "Ray-tracing structure quality",
         "setting.camera_notice.about": "Show First person or Third person when switching views with F7 or the controller shortcut.",
         "setting.camera_notice.label": "Camera switch notice",
+        "setting.card_load.about": "The graphics card gets a little work behind menus and black screens, so that it is fast again at once when the picture comes back. Off because it could hang the game at the start on some NVIDIA cards.",
+        "setting.card_load.label": "Work for the card on black screens",
         "setting.color_temperature.about": "Cool the scene toward blue or warm it toward yellow. At 0% the colors are unchanged. The separate interface keeps its own colors.",
         "setting.color_temperature.label": "Color temperature",
         "setting.cores_apart.about": "The threads that prepare the graphics work each get a core of their own, not two on one core. For processors with six or more equal cores and two threads on each, such as Ryzen.",

@@ -1910,6 +1910,8 @@
         "setting.bvh_quality.label": "Qualità delle strutture di ray tracing",
         "setting.camera_notice.about": "Show First person or Third person when switching views with F7 or the controller shortcut.",
         "setting.camera_notice.label": "Camera switch notice",
+        "setting.card_load.about": "La scheda grafica riceve un po' di lavoro dietro i menu e gli schermi neri, per essere subito veloce quando torna l'immagine. Disattivato perché poteva bloccare il gioco all'avvio su alcune schede NVIDIA.",
+        "setting.card_load.label": "Lavoro per la scheda a schermo nero",
         "setting.color_temperature.about": "Raffredda la scena verso il blu o la scalda verso il giallo. A 0% i colori restano invariati. L'interfaccia separata mantiene i propri colori.",
         "setting.color_temperature.label": "Temperatura colore",
         "setting.cores_apart.about": "Ogni thread che prepara il lavoro grafico ha un core tutto suo, invece di dividerlo in due. Per processori con almeno sei core uguali e due thread ciascuno, come i Ryzen.",

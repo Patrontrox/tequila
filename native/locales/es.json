@@ -1911,6 +1911,8 @@
     "setting.bvh_quality.label": "Calidad de estructuras de trazado",
     "setting.camera_notice.about": "Muestra «Primera persona» o «Tercera persona» al cambiar de vista con F7 o con el mando.",
     "setting.camera_notice.label": "Aviso al cambiar de cámara",
+    "setting.card_load.about": "La tarjeta gráfica recibe un poco de trabajo tras los menús y las pantallas negras, para estar rápida en cuanto vuelve la imagen. Viene apagado porque podía colgar el juego al arrancar en algunas tarjetas NVIDIA.",
+    "setting.card_load.label": "Trabajo para la tarjeta en pantallas negras",
     "setting.color_temperature.about": "Enfría la escena hacia el azul o la calienta hacia el amarillo. Al 0 % los colores no cambian. La interfaz separada conserva sus propios colores.",
     "setting.color_temperature.label": "Temperatura de color",
     "setting.cores_apart.about": "Cada hilo que prepara el trabajo de la gráfica tiene su propio núcleo, en vez de ir dos en el mismo. Para procesadores con seis núcleos iguales o más y dos hilos en cada uno, como los Ryzen.",

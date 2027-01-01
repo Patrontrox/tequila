@@ -1913,6 +1913,8 @@
         "setting.bvh_quality.label": "Raytracing-Struktur",
         "setting.camera_notice.about": "Show First person or Third person when switching views with F7 or the controller shortcut.",
         "setting.camera_notice.label": "Camera switch notice",
+        "setting.card_load.about": "Die Grafikkarte bekommt hinter Menüs und schwarzen Bildern etwas zu tun, damit sie sofort wieder schnell ist, wenn das Bild zurückkommt. Aus, weil das Spiel dadurch auf einigen NVIDIA-Karten beim Start hängen konnte.",
+        "setting.card_load.label": "Arbeit für die Karte bei schwarzem Bild",
         "setting.color_temperature.about": "Kühlt die Szene Richtung Blau ab oder wärmt sie Richtung Gelb auf. Bei 0 % bleiben die Farben unverändert. Die separate Oberfläche behält ihre eigenen Farben.",
         "setting.color_temperature.label": "Farbtemperatur",
         "setting.cores_apart.about": "Die Threads, die die Grafikarbeit vorbereiten, bekommen je einen eigenen Kern statt zu zweit einen. Für Prozessoren mit mindestens sechs gleichen Kernen und je zwei Threads, etwa Ryzen.",

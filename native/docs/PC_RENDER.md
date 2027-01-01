@@ -94,10 +94,11 @@ are, and one picture waits for its turn at the most (`vblanks.rs`, from Tequila'
 quarters of a frame between two ticks after a late one; off, as in Tequila. With `pause_idle`, a game paused and untouched for that long makes five frames a second until somebody
 touches something: a pad, a key, the mouse (its cursor on the map and in a menu too) or a DualSense's touchpad on the map; F9 and F10 name it meanwhile. That is a longer wait in our own clock; the card's clocks and power are not touched.
 
-`cardawake.rs` (`LARP_CARD_AWAKE`) gives the card a little to do behind menus and black pictures, so that its clocks are up when the world is back. It stands
-back while `idle.rs` rests. What the card is given on a black screen goes there in pieces of 1.3 ms, one behind the other, from a thread of its own (`pc-awake`),
+`cardawake.rs` (`LARP_CARD_AWAKE`) asks the driver to keep the card's clocks up behind menus and black pictures, until the world is back. It stands back while
+`idle.rs` rests. With `LARP_CARD_AWAKE=1` the card is given something to do on a black screen too. That is off by itself: on an RTX 4070 Ti the first such piece
+now and then never came back, and the game stood still at its start. It goes there in pieces of 1.3 ms, one behind the other, from a thread of its own (`pc-awake`),
 which stops as soon as the engine draws again: the graphics queue waits until such a piece is over. In Tequila one takes 42 ms and goes out with every empty
-frame, the one between two shots too, and the frame behind it stood for 39.5 ms (`LARP_CARD_AWAKE=boost`: no pieces at all). `LARP_FRAME_CAP` (`off`, `auto`, a rate) limits what is shown, generated pictures counted, `LARP_UNFOCUSED_FPS` the
+frame, the one between two shots too, and the frame behind it stood for 39.5 ms. `LARP_FRAME_CAP` (`off`, `auto`, a rate) limits what is shown, generated pictures counted, `LARP_UNFOCUSED_FPS` the
 engine's frames while another program is in front; both are off by themselves.
 
 After the player raises the frame rate the engine asks for the old length once more and then for nothing, so a game that went from 30 to 60 stayed at 30

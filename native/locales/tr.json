@@ -1910,6 +1910,8 @@
         "setting.bvh_quality.label": "Işın izleme yapısı",
         "setting.camera_notice.about": "Show First person or Third person when switching views with F7 or the controller shortcut.",
         "setting.camera_notice.label": "Camera switch notice",
+        "setting.card_load.about": "Ekran kartına menülerin ve siyah ekranların arkasında biraz iş verilir; görüntü geri geldiğinde hemen hızlı olur. Bazı NVIDIA kartlarında oyunu başlangıçta dondurabildiği için kapalıdır.",
+        "setting.card_load.label": "Siyah ekranda karta iş",
         "setting.color_temperature.about": "Sahneyi maviye doğru soğutur veya sarıya doğru ısıtır. %0 değerinde renkler değişmez. Ayrı arayüz kendi renklerini korur.",
         "setting.color_temperature.label": "Renk sıcaklığı",
         "setting.cores_apart.about": "Grafik işini hazırlayan her iş parçacığı, ikisi aynı çekirdekte olmak yerine kendi çekirdeğini alır. Altı veya daha çok eş çekirdekli ve çekirdek başına iki iş parçacıklı işlemciler için, örneğin Ryzen.",
