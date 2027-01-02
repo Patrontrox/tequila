@@ -1408,7 +1408,10 @@ PixelOut main(noperspective float4 pos : SV_Position)
             {
                 const float4 deep = asfloat(rim.Load4(144u + at_rim));
                 const float3 turned = asfloat(rim.Load3(164u + at_rim));
-                const float at_edge = mad(turned.y - turned.x, exp2(select(deep.w == 0.0f, 0.0f, deep.w * log2(saturate(1.0f - nv)))), turned.x);
+                // (The exponent is asked for nought by its bits. A question of floats is `fast` here, and a driver may leave it out: seen straight on, the logarithm is
+                // endless, and nought times that is no number. Mandy `3bd8b5ade` by underlight3d, GPL-3.0-or-later.)
+                const bool flat = (asuint(deep.w) & 0x7f800000u) == 0u;
+                const float at_edge = mad(turned.y - turned.x, exp2(select(flat, 0.0f, deep.w * log2(saturate(1.0f - nv)))), turned.x);
                 part = (saturate(turned.z + p.n.z) * mad(deep.z - deep.y, saturate(over(depth, deep.x)), deep.y)) * at_edge;
             }
             const float3 more = asfloat(rim.Load3(at_rim)) * (asfloat(rim.Load(24u + at_rim)) * part);

@@ -47,6 +47,10 @@ struct Output {
 
 uint heapSlot(uint word) { return min(word & 134217727u, 606782u); }
 
+// `x == 0 ? 0 : x * r`, asked of the bits of x: a question of floats is `fast`, a driver may leave it out, and the logarithm of an opacity of nought is
+// endless. After Mandy `025626391` by underlight3d, GPL-3.0-or-later.
+float times(float x, float r) { return (asuint(x) & 0x7f800000u) == 0u ? 0.0f : x * r; }
+
 Output main(Input input)
 {
 #ifdef QUAD_MASK
@@ -220,10 +224,10 @@ Output main(Input input)
 
     Output o;
     o.color = float4(color, alpha);
-    o.normal = float4(0.0f, 0.00392156886f * float2(kept), mul0(m7.y, exp2(mul0(m7.z, level))));
+    o.normal = float4(0.0f, 0.00392156886f * float2(kept), times(m7.y, exp2(times(m7.z, level))));
     o.cover = float4(0.0f, 0.0f, 0.0f, alpha);
-    o.dither = float4(saturate(0.5f + offset), saturate(offset), 1.0f, mul0(m7.w, exp2(mul0(specular, level))));
-    o.world = float4(mad(n, 0.5f, 0.5f), mul0(m6.w, exp2(mul0(m7.x, level))));
+    o.dither = float4(saturate(0.5f + offset), saturate(offset), 1.0f, times(m7.w, exp2(times(specular, level))));
+    o.world = float4(mad(n, 0.5f, 0.5f), times(m6.w, exp2(times(m7.x, level))));
     o.light = float4(0.0f, 0.0f, 0.0f, (m6.x * alpha2) * (1.0f - luma));
     return o;
 }
