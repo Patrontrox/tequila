@@ -1015,6 +1015,7 @@
 {"name": "LARP_PC_VRAM_TUNE_EH"},
 {"name": "LARP_PC_WARM_OPT", "about": "(Without LARP_PC_WARM_OPT there is one marker, and the last start's is the only one.)"},
 {"name": "LARP_PC_WINDOW_OPT", "about": "Whether pictures of this size are larger than its screen."},
+{"name": "LARP_PC_WRITTEN_PARTS", "about": "written_parts in the page Tests, at once, else LARP_PC_WRITTEN_PARTS, on unless 0."},
 {"name": "LARP_PED_FIELD_GUARD", "about": "A query that resolves the player handle and reads [rax+0x2b8] without checking for NULL (can fire before the world spawns when a host runs script hooks on the first tick)."},
 {"name": "LARP_PEOPLE_DETAIL", "about": "Output is a launch setting."},
 {"name": "LARP_PERF_MINI", "about": "Drawn on the same worker as the full panel, four times a second at most, and only when what it says has changed (Key): a strip that says the same keeps its upload. LARP_PERF_MINI=0: the small card of before in its place.", "value": "0"},

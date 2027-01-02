@@ -389,7 +389,7 @@ fn find_mfg_unlocker(root: &Path, game_dir: &Path, launch: &config::LaunchOption
 }
 
 /// The same for preparing and for playing: it goes into what the prepared programs are known by.
-fn steady_glow_env(child: &mut Command, launch: &config::LaunchOptions) {
+fn pack_options_env(child: &mut Command, launch: &config::LaunchOptions) {
     for name in ["LARP_PACK_STEADY_HALOS", "LARP_PACK_MOVING_LIGHT"] {
         child.env(name, if launch.steady_glow { "1" } else { "0" });
     }
@@ -1238,7 +1238,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             .env("LARP_ENGINE", config::ENGINE_NATIVE)
             .env("LARP_OVERLAY_THEME", overlay_theme_env(&config.theme))
             .env("LARP_STEADY_INDIRECT_LIGHT", if launch.steady_light { "1" } else { "0" });
-        steady_glow_env(&mut child, launch);
+        pack_options_env(&mut child, launch);
         if launch.water_sparkles {
             child.env("LARP_ASYNC_COMPUTE", "0");
         }
@@ -1574,7 +1574,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             .env("LARP_STEADY_INDIRECT_LIGHT", if launch.steady_light { "1" } else { "0" })
             .env("LARP_RT_FAR_OBJECTS", if launch.rt_far_objects { "1" } else { "0" })
             .env("LARP_AVX512", if launch.avx512 { "1" } else { "0" });
-        steady_glow_env(&mut child, launch);
+        pack_options_env(&mut child, launch);
         if launch.console_detail {
             apply_console_detail(&mut child, |name| crate::debug_vars::given(&debug, name));
         }
@@ -4303,7 +4303,7 @@ mod tests {
     }
 
     #[test]
-    fn steadier_halos_are_the_same_for_preparation_and_play() {
+    fn what_goes_into_the_programs_is_the_same_for_preparation_and_play() {
         let temp = tempfile::tempdir().unwrap();
         let (root, game) = (temp.path().join("launcher"), temp.path().join("game"));
         fs::create_dir_all(&game).unwrap();

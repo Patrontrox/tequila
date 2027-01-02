@@ -2492,6 +2492,8 @@
         "setting.workers_yield.label": "Потоки уступают место",
         "setting.world_height_shadow_quality.about": "Качество теней по карте высот мира.",
         "setting.world_height_shadow_quality.label": "Тени карты высот",
+        "setting.written_parts.about": "Копировать только записанное",
+        "setting.written_parts.label": "Некоторые большие списки игры, в основном для трассировки лучей, в каждом кадре заполняются лишь частично. Читается и копируется для видеокарты только эта часть, и у процессора меньше работы. Пока не измерено.",
         "setting.yellow_filter.about": "How much of the game's warm yellow-green tint stays. 100% is the game's own look, 0% has none. (1.0.2.1)",
         "setting.yellow_filter.label": "Yellow filter",
         "share.cancelled": "Импорт отменён.",

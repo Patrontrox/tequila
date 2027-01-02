@@ -2489,6 +2489,8 @@
         "setting.workers_yield.label": "Các luồng nhường chỗ",
         "setting.world_height_shadow_quality.about": "Chất lượng bóng đổ height-map của thế giới.",
         "setting.world_height_shadow_quality.label": "Chất lượng bóng height-map",
+        "setting.written_parts.about": "Chỉ sao chép phần đã ghi",
+        "setting.written_parts.label": "Một số danh sách lớn của trò chơi, phần lớn cho dò tia, chỉ được điền một phần trong mỗi khung hình. Chỉ phần đó được đọc và sao chép cho card, nên bộ xử lý ít việc hơn. Chưa được đo.",
         "setting.yellow_filter.about": "How much of the game's warm yellow-green tint stays. 100% is the game's own look, 0% has none. (1.0.2.1)",
         "setting.yellow_filter.label": "Yellow filter",
         "share.cancelled": "Đã hủy nhập.",

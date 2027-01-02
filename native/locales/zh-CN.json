@@ -2433,6 +2433,8 @@
         "setting.workers_yield.label": "空闲线程让位",
         "setting.world_height_shadow_quality.about": "世界高度图阴影质量。",
         "setting.world_height_shadow_quality.label": "高度图阴影质量",
+        "setting.written_parts.about": "只复制写入的部分",
+        "setting.written_parts.label": "游戏的一些大型列表（大多用于光线追踪）每帧只填充一部分。现在只读取并为显卡复制这一部分，处理器的工作更少。尚未测量。",
         "setting.yellow_filter.about": "调整原版暖黄绿色调的保留程度。100% 保留原色，0% 完全移除。仅适用于 1.0.2.1。",
         "setting.yellow_filter.label": "黄色滤镜",
         "share.cancelled": "已取消导入。",

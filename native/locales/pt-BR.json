@@ -2429,6 +2429,8 @@
         "setting.workers_yield.label": "As threads cedem lugar",
         "setting.world_height_shadow_quality.about": "Qualidade das sombras do mapa de altura do mundo.",
         "setting.world_height_shadow_quality.label": "Qualidade sombra do relevo",
+        "setting.written_parts.about": "Copiar só o que foi escrito",
+        "setting.written_parts.label": "Algumas listas grandes do jogo, quase todas do ray tracing, só são preenchidas em parte a cada quadro. Só essa parte é lida e copiada para a placa, e o processador trabalha menos. Ainda não medido.",
         "setting.yellow_filter.about": "O quanto fica do tom quente amarelo-esverdeado do jogo. 100% é o visual do próprio jogo; 0% remove tudo. (1.0.2.1)",
         "setting.yellow_filter.label": "Filtro amarelo",
         "share.cancelled": "Importação cancelada.",

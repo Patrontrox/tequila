@@ -2491,6 +2491,8 @@
     "setting.workers_yield.label": "Los hilos ceden el sitio",
     "setting.world_height_shadow_quality.about": "Calidad de las sombras del mapa de alturas del mundo.",
     "setting.world_height_shadow_quality.label": "Sombras del mapa de alturas",
+    "setting.written_parts.about": "Copiar solo lo escrito",
+    "setting.written_parts.label": "Algunas listas grandes del juego, casi todas del trazado de rayos, solo se llenan en parte en cada fotograma. Solo esa parte se lee y se copia para la gráfica, y el procesador tiene menos trabajo. Aún no está medido.",
     "setting.yellow_filter.about": "Intensidad del tinte cálido amarillo-verdoso del juego. 100% original, 0% sin tinte. (1.0.2.1)",
     "setting.yellow_filter.label": "Filtro amarillo",
     "share.cancelled": "Importación cancelada.",

@@ -2489,6 +2489,8 @@
         "setting.workers_yield.label": "Vlákna uvolní místo",
         "setting.world_height_shadow_quality.about": "Kvalita stínů z výškové mapy herního světa.",
         "setting.world_height_shadow_quality.label": "Kvalita stínů z výškové mapy",
+        "setting.written_parts.about": "Kopírovat jen zapsané",
+        "setting.written_parts.label": "Některé velké seznamy hry, většinou pro ray tracing, se v každém snímku plní jen zčásti. Čte a kopíruje se pro kartu jen tato část, takže procesor má méně práce. Zatím nezměřeno.",
         "setting.yellow_filter.about": "How much of the game's warm yellow-green tint stays. 100% is the game's own look, 0% has none. (1.0.2.1)",
         "setting.yellow_filter.label": "Yellow filter",
         "share.cancelled": "Import byl zrušen.",

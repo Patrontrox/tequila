@@ -210,7 +210,7 @@ pub(super) fn page_of_key(key: &str) -> Option<usize> {
         | "traced_water" | "traced_glass" | "traced_lamps" | "full_paths" | "lively_reflections" | "mirror_screen"
         | "vertex_shapes" | "shorter_lights" | "shared_rays" | "fine_reflections" | "farther_reflections" | "workers_look"
         | "lights_first" | "workers_yield" | "cores_apart" | "gates_apart" | "fast_reads" | "see_through_ahead"
-        | "card_load" | "side_by_side" | "engine_functions" | "less_ram" | "more_textures" | "detailed_log" => TESTS_PAGE,
+        | "card_load" | "side_by_side" | "engine_functions" | "less_ram" | "more_textures" | "written_parts" | "detailed_log" => TESTS_PAGE,
 
         _ => return None,
     })

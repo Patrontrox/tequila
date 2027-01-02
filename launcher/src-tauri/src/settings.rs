@@ -496,7 +496,7 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 
 /// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
 /// runs, so those that can change in play do.
-fn native_tests() -> [FileSetting; 40] {
+fn native_tests() -> [FileSetting; 41] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -783,6 +783,13 @@ fn native_tests() -> [FileSetting; 40] {
             "Textures that went out of sight stay on the card for longer, up to 2.5 GB, so that fewer are read again. For cards of 12 GB and more. It makes room by itself when memory runs short. Changes at once, also while you play.",
             SWITCH,
             "off",
+        ),
+        native(
+            "written_parts",
+            "Copy only what was written",
+            "Some large lists of the game, most of them for ray tracing, are only partly filled in each frame. Only that part is read and copied for the card, which leaves the processor less to do. Not measured yet. Changes at once, also while you play.",
+            SWITCH,
+            "on",
         ),
         native(
             "detailed_log",

@@ -2490,6 +2490,8 @@
         "setting.workers_yield.label": "İş parçacıkları yer açar",
         "setting.world_height_shadow_quality.about": "Dünya yükseklik haritası gölge kalitesi.",
         "setting.world_height_shadow_quality.label": "Yükseklik gölgeleri",
+        "setting.written_parts.about": "Yalnızca yazılanı kopyala",
+        "setting.written_parts.label": "Oyunun çoğu ışın izleme için olan bazı büyük listeleri her karede yalnızca kısmen dolar. Yalnızca bu kısım okunur ve kart için kopyalanır, işlemciye daha az iş kalır. Henüz ölçülmedi.",
         "setting.yellow_filter.about": "How much of the game's warm yellow-green tint stays. 100% is the game's own look, 0% has none. (1.0.2.1)",
         "setting.yellow_filter.label": "Yellow filter",
         "share.cancelled": "İçe aktarma iptal edildi.",

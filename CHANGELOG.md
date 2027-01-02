@@ -6,7 +6,9 @@
 - **Native only:** Classic is no longer built, tested or shipped here. The last build with it is `v1.0.1-test.28`; Tequila's own is 2.0.0-legacy. Saves, settings, key bindings and mods are kept.
 - **Tequila 2.0.0-rc1 is in this build,** see its own list below. Shaders are prepared again once, and the changes here that need that came with it.
 - **Steadier lamp halos and fog (Native, Tests page, on):** halos around lamps do not blink from afar, and fog in the beam of a moving car shows no grid. Tequila has both as variables that are off (EngineHook). Changing the switch prepares the shaders again.
+- **Copy only what was written (Native, Tests page, on):** six large buffers, most of them for ray tracing, are read and copied only as far as the game filled them in the frame. After **Mandy** (`6ef00b432` by Tweek). Not measured here. Changes at once.
 - **Leaves that come off plants (Native):** where more than 65,535 groups are asked for in a row, the rest is no longer left out. After **Mandy** (`bf69d26ba`).
+- **No endless light in reflections (Native):** twelve more programs that blend the rays of reflections leave a ray of endless light out, as the console does. Otherwise it could become no number and spread as a black spot. After **Mandy** (`67c977d15` by underlight3d). Not seen in the game.
 - **Six shaders of reflections and light (Native)** no longer keep a memory nobody reads. Same picture. After **Darner** by **klm92** (`2769db70`).
 - **Native stable 30/60 FPS benchmark:** check every camera separately. A short sample can guide the search, but each final stop needs at least 100 valid frames.
 - **Native memory:** retry decommit in 1 MiB batches before falling back to 64 KiB pages around pinned allocations.

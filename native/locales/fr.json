@@ -2493,6 +2493,8 @@
         "setting.workers_yield.label": "Les threads cèdent la place",
         "setting.world_height_shadow_quality.about": "Qualité des ombres de carte de hauteur.",
         "setting.world_height_shadow_quality.label": "Ombres relief monde",
+        "setting.written_parts.about": "Copier seulement ce qui est écrit",
+        "setting.written_parts.label": "Certaines grandes listes du jeu, la plupart pour le ray tracing, ne sont remplies qu'en partie à chaque image. Seule cette partie est lue et copiée pour la carte, ce qui allège le processeur. Pas encore mesuré.",
         "setting.yellow_filter.about": "How much of the game's warm yellow-green tint stays. 100% is the game's own look, 0% has none. (1.0.2.1)",
         "setting.yellow_filter.label": "Yellow filter",
         "share.cancelled": "Import annulé.",

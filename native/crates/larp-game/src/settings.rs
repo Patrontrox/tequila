@@ -304,6 +304,8 @@ pub enum Ours {
     LessRam,
     /// Up to 2,560 MiB of the textures nobody shows stay on the card while it has room (`render/files.rs`).
     MoreTextures,
+    /// Of buffers the engine fills in part only that part is looked at (`render/written.rs`).
+    WrittenParts,
     /// Finer strands of hair. The launcher tells it to whoever makes the pack, too (`LARP_PC_RENDER_HAIR`).
     FineHair,
     /// The card's clock and the way through long frames, for the log (`render::clock`, `render::hitch_chain`).
@@ -489,7 +491,7 @@ impl Ours {
         match self {
             Self::DolbyVision | Self::SteadyLight | Self::SofterShadows => "off",
             Ours::SteadyLeaves | Ours::LeafShadows | Ours::SharedRays | Ours::ShorterLights | Ours::EngineFunctions | Ours::LessRam | Ours::MoreTextures | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog | Ours::FartherReflections | Ours::LightsFirst | Ours::WorkersYield | Ours::CoresApart | Ours::CardLoad => "off",
-            Ours::FineHair | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::FineReflections | Ours::WorkersLook | Ours::GatesApart | Ours::FastReads | Ours::SeeThroughAhead | Ours::TracedGlow | Ours::TracedWater | Ours::TracedGlass => "on",
+            Ours::FineHair | Ours::WrittenParts | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::FineReflections | Ours::WorkersLook | Ours::GatesApart | Ours::FastReads | Ours::SeeThroughAhead | Ours::TracedGlow | Ours::TracedWater | Ours::TracedGlass => "on",
             Ours::TickPacing => "try",
             Ours::LightingParts | Ours::SideBySide => "auto",
             Ours::TracedBounces => "1",
@@ -2968,6 +2970,15 @@ pub const SETTINGS: &[Setting] = &[
         "Keep more textures",
         "Textures that went out of sight stay on the card for longer, up to 2.5 GB, so that fewer are read again. For cards of 12 GB and more. It makes room by itself when memory runs short.",
         Ours::MoreTextures,
+        SWITCH,
+        When::Now,
+        None,
+    ),
+    ours(
+        "written_parts",
+        "Copy only what was written",
+        "Some large lists of the game, most of them for ray tracing, are only partly filled in each frame. Only that part is read and copied for the card, which leaves the processor less to do. Not measured yet.",
+        Ours::WrittenParts,
         SWITCH,
         When::Now,
         None,

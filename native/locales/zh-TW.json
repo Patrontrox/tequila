@@ -2492,6 +2492,8 @@
         "setting.workers_yield.label": "閒置執行緒讓位",
         "setting.world_height_shadow_quality.about": "世界高度圖陰影品質。",
         "setting.world_height_shadow_quality.label": "高度圖陰影品質",
+        "setting.written_parts.about": "只複製寫入的部分",
+        "setting.written_parts.label": "遊戲的一些大型清單（大多用於光線追蹤）每個畫格只填入一部分。現在只讀取並為顯示卡複製這一部分，處理器的工作更少。尚未測量。",
         "setting.yellow_filter.about": "保留遊戲暖黃綠色調的程度。100% 為原版畫面，0% 完全移除。(1.0.2.1)",
         "setting.yellow_filter.label": "黃色濾鏡",
         "share.cancelled": "已取消匯入。",

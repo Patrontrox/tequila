@@ -12,6 +12,7 @@ chocaría cada fusión; cuando Tequila lo quite, se va.
 La receta de `render.pack` cambia: los shaders se preparan una vez, y la caché rápida de texturas empieza de cero. En la misma preparación van:
 - hojas sueltas de las plantas (Mandy `bf69d26ba`): las que pasan de 65.535 grupos ya no se pierden;
 - seis shaders de reflejos y luz sin una memoria que nadie leía (Darner `2769db70`). Lo otro de Darner (`9d465339`) ya lo teníamos;
+- doce shaders de reflejos que respetan la regla de la consola con una luz infinita, contra puntos negros (Mandy `67c977d15`);
 - halos y niebla más estables (EngineHook, apagados en Tequila): aquí con interruptor en Pruebas, encendido.
 
 De Mandy, el mismo día: las estructuras de rayos que se actualizan no vuelven a desempaquetar sus triángulos (`073bfcb2e`). **Ya lo tenemos** (`ib_cache` en `render/rays.rs` y

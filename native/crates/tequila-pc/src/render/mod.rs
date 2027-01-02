@@ -238,6 +238,7 @@ pub(crate) mod vipt;
 mod vblanks;
 mod vram_tune_eh;
 mod waits;
+mod written;
 pub(crate) mod warp;
 pub(crate) mod work;
 #[cfg(test)]

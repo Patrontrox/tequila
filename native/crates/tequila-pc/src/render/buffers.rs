@@ -1695,11 +1695,12 @@ impl Buffers {
         self.took(began);
     }
 
-    /// The processor is through with writing, by the engine's record of its lock (before the engine's own function ends that).
+    /// The processor is through with writing, by the engine's record of its lock (before the engine's own function ends that). `written`: how many bytes
+    /// from the first on it wrote, where that is known without the record ([`super::written::bytes`]).
     ///
     /// # Safety
     /// `lock` is a lock of the engine's (64 bytes), its object and the memory it hands out alive for the call.
-    pub(crate) unsafe fn unlocked(&self, lock: usize) {
+    pub(crate) unsafe fn unlocked_as_far(&self, lock: usize, written: Option<u64>) {
         const TO_READ: u8 = 1;
         // SAFETY: the caller's.
         let (from, object, mode) = unsafe { (get::<usize>(lock), get::<usize>(lock + 0x30), get::<u8>(lock + 0x3c)) };
@@ -1767,6 +1768,12 @@ impl Buffers {
             self.took(began);
             return;
         }
+        // (Behind it nothing has changed since the unlock before, or since the buffer was made: the card has that.)
+        let (partial, len) = match written.filter(|_| !inside && !partial && at == 0).and_then(|w| super::written::part_of(Some(w), len)) {
+            Some(0) => return self.took(began),
+            Some(written) => (true, written),
+            None => (partial, len),
+        };
         // (Inside another object's bytes the pointer says where.)
         let address = if inside { from as u64 } else { s.address };
         let candidate = self.space.shadows.as_ref().filter(|shadows| {
@@ -1821,6 +1828,16 @@ impl Buffers {
                 k.same += same;
             });
         }
+    }
+
+    /// The same where nothing more is known.
+    ///
+    /// # Safety
+    /// As [`Self::unlocked_as_far`].
+    #[cfg(test)]
+    pub(crate) unsafe fn unlocked(&self, lock: usize) {
+        // SAFETY: the caller's.
+        unsafe { self.unlocked_as_far(lock, None) };
     }
 
     /// The processor wrote a buffer's bytes without a lock (the engine's copies of vertices for its editor).
@@ -1993,6 +2010,7 @@ impl Buffers {
             n(&c.already_there) >> 20, n(&c.streamed), n(&c.remade), n(&c.stream_ranges)
         )
             + &format!("; diff: {} MiB unchanged, {} shadow invalidations, {} bypasses", n(&c.skipped) >> 20, self.space.shadows.as_ref().map_or(0, |s| n(&s.invalidated)), n(&c.bypasses))
+            + &super::written::line()
             + &self.profile.as_deref().map_or_else(String::new, Profile::line)
     }
 }
@@ -4003,6 +4021,15 @@ mod tests {
         assert_eq!(on_card(m + 0x100), 1);
         unsafe { buffers.unlocked(lock(m + 0x100, at(&a), [0, 0], 2).as_ptr() as usize) };
         assert_eq!([0, 4, 8].map(|i| on_card(m + 0x100 + i)), [11, 21, 30]);
+        // The engine wrote only so far, and nobody looks at what lies behind; nothing, or more than half of it, and then all of all.
+        let as_far = |written| unsafe { buffers.unlocked_as_far(lock(m + 0x100, at(&a), [0, 0], 2).as_ptr() as usize, Some(written)) };
+        put(m + 0x100, [13u32, 23, 33]);
+        as_far(0);
+        assert_eq!([0, 4, 8].map(|i| on_card(m + 0x100 + i)), [11, 21, 30]);
+        as_far(8);
+        assert_eq!([0, 4, 8].map(|i| on_card(m + 0x100 + i)), [13, 23, 30]);
+        as_far(20);
+        assert_eq!([0, 4, 8].map(|i| on_card(m + 0x100 + i)), [13, 23, 33]);
         // Without a lock.
         put(m + 0x100, 12u32);
         unsafe { buffers.filled(at(&a)) };

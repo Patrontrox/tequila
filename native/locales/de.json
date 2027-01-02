@@ -2493,6 +2493,8 @@
         "setting.workers_yield.label": "Threads machen Platz",
         "setting.world_height_shadow_quality.about": "Qualität der Welt-Höhenkarten-Schatten.",
         "setting.world_height_shadow_quality.label": "Höhenkarten-Schatten",
+        "setting.written_parts.about": "Nur Geschriebenes kopieren",
+        "setting.written_parts.label": "Einige große Listen des Spiels, meist für Raytracing, werden in jedem Bild nur zum Teil gefüllt. Nur dieser Teil wird gelesen und für die Karte kopiert; der Prozessor hat weniger zu tun. Noch nicht gemessen.",
         "setting.yellow_filter.about": "How much of the game's warm yellow-green tint stays. 100% is the game's own look, 0% has none. (1.0.2.1)",
         "setting.yellow_filter.label": "Yellow filter",
         "share.cancelled": "Import abgebrochen.",

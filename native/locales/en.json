@@ -2490,6 +2490,8 @@
         "setting.workers_yield.label": "Workers make room",
         "setting.world_height_shadow_quality.about": "Quality of the world height-map shadows.",
         "setting.world_height_shadow_quality.label": "Height-map shadow quality",
+        "setting.written_parts.about": "Copy only what was written",
+        "setting.written_parts.label": "Some large lists of the game, most of them for ray tracing, are only partly filled in each frame. Only that part is read and copied for the card, which leaves the processor less to do. Not measured yet.",
         "setting.yellow_filter.about": "How much of the game's warm yellow-green tint stays. 100% is the game's own look, 0% has none. (1.0.2.1)",
         "setting.yellow_filter.label": "Yellow filter",
         "share.cancelled": "Import cancelled.",

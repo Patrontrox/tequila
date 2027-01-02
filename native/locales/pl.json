@@ -2489,6 +2489,8 @@
         "setting.workers_yield.label": "Wątki ustępują miejsca",
         "setting.world_height_shadow_quality.about": "Jakość cieni z mapy wysokości świata.",
         "setting.world_height_shadow_quality.label": "Cienie mapy wysokości",
+        "setting.written_parts.about": "Kopiuj tylko to, co zapisano",
+        "setting.written_parts.label": "Niektóre duże listy gry, głównie do ray tracingu, są w każdej klatce wypełniane tylko częściowo. Tylko ta część jest czytana i kopiowana dla karty, więc procesor ma mniej pracy. Jeszcze nie zmierzono.",
         "setting.yellow_filter.about": "How much of the game's warm yellow-green tint stays. 100% is the game's own look, 0% has none. (1.0.2.1)",
         "setting.yellow_filter.label": "Yellow filter",
         "share.cancelled": "Import anulowany.",
