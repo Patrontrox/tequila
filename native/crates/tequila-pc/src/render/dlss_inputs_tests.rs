@@ -130,7 +130,7 @@ fn a_broken_texel_takes_those_around_it_and_a_broken_movement_is_none() {
         (10, 8) => four([NONE, ONE, ONE, ONE]),
         (11, 8) => four([TWO, TWO, TWO, ONE]),
         (20, 8) => four([0xbc00, ONE, ONE, ONE]),
-        (24.., 0..8) => four([ENDLESS; 4]),
+        (24.., 0..8) | (12, 7) => four([ENDLESS; 4]),
         _ => four([ONE; 4]),
     };
     fill(&gpu, &color.resource, DXGI_FORMAT_R16G16B16A16_FLOAT, texel);
@@ -143,8 +143,9 @@ fn a_broken_texel_takes_those_around_it_and_a_broken_movement_is_none() {
         let at = |x: u32, y: u32| -> [u16; 3] { std::array::from_fn(|i| u16::from_le_bytes([clean[(y * PITCH + 8 * x) as usize + 2 * i], clean[(y * PITCH + 8 * x) as usize + 2 * i + 1]])) };
         assert_eq!(at(10, 8), if fills { [ONE; 3] } else { [0, ONE, ONE] });
         assert_eq!((at(11, 8), at(20, 8), at(5, 5)), ([TWO; 3], [0, ONE, ONE], [ONE; 3]));
-        // (Too far inside for the ones around it.)
-        assert_eq!((at(31, 0), at(24, 4)), ([0; 3], if fills { [ONE; 3] } else { [0; 3] }));
+        // Far inside the patch too, where four texels away all are broken. Light without an end takes the brightest: TWO is one of those beside (12, 7).
+        assert_eq!([at(31, 0), at(24, 4)], [if fills { [ONE; 3] } else { [0; 3] }; 2]);
+        assert_eq!(at(12, 7), if fills { [TWO; 3] } else { [0; 3] });
         assert_eq!((&moved[12..16], &moved[16..20]), (&[0, 0, 0, 0xbc][..], &[0, 0xbc, 0, 0x3c][..]));
     }
     assert!(gpu.complaints().is_empty(), "{:?}", gpu.complaints());
