@@ -522,7 +522,8 @@ seen that this never comes, the switch stays off. How much it saves in play depe
 
 The engine keeps each of its models in one of six pools and in one table of them all, and ends itself where either is full. `engine/object_room.rs` gives the
 largest pool 100,000 places in place of 55,000, and `engine/model_table.rs` the table as many more (60,000 to 105,000). Both come out of one heap of the engine's, which gets
-10 MiB more. `LARP_PC_MODEL_TABLE=0` leaves the table as the engine has it. Not seen in play.
+10 MiB more. The title also decides by that table's size what of its map it loads; that one question gets its own number, and the pool of what some
+models have beside them has 40,000 places in place of 24,000. `LARP_PC_MODEL_TABLE=0` leaves the table as the engine has it. Not seen in play.
 
 ## Memory goes back
 
