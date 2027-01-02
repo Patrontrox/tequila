@@ -8,7 +8,7 @@ Clases de prueba, de menos a más: **código** (solo leído), **sintética** (pr
 | Interruptor | Viene | Prueba de hoy | Qué falta |
 |---|---|---|---|
 | `steady_leaves` | sí, desde test.28 | en juego, sin cifras | vídeo de árboles con viento, sí y no |
-| `engine_functions` | no | en juego, sin cifras | ms de procesador en calle llena, sí y no |
+| `engine_functions` | no | dos en juego, sin cifras; tres nuevas solo con tests. Mandy midió unos 0,5 ms menos en una RTX 4070 portátil | ms de procesador en calle llena, sí y no |
 | `leaf_shadows` | sí, desde test.28 | código | captura de sombra de palmera al mediodía |
 | `fine_hair` | sí | código | captura de un primer plano |
 | `facade_programs` | sí | sintética | capturas de fachadas; paredes negras |

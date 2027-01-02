@@ -136,6 +136,7 @@ mod script_rate;
 mod script_time;
 pub mod shapes;
 mod reflected;
+mod seen_and_waited;
 mod shared_pages;
 mod shared_shader;
 mod slots;
@@ -332,7 +333,10 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         indirect_mesh::install(base);
         far_objects::install(crate::title::BUILD, base);
         larp_rays::install(base);
-        tick_96f50::install(crate::title::BUILD, base);
+        // (Ours in the place of a whole function that the next one changes a few bytes of.)
+        if !seen_and_waited::install(base) {
+            tick_96f50::install(crate::title::BUILD, base);
+        }
         steady_reflections::install(crate::title::BUILD, base);
         photo_mode::install(crate::title::BUILD, base);
         streamed_geom_eh::install(crate::title::BUILD, base)?;

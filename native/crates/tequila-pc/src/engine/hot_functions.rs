@@ -1,5 +1,5 @@
 //! Two small functions the engine runs many times a frame, written anew with the same result in fewer steps. Opt-in, not compared in the game yet:
-//! `LARP_PC_HOT_FUNCTIONS=1` for both, or one of the names.
+//! `LARP_PC_HOT_FUNCTIONS=1` for both and those of [`super::seen_and_waited`], or some of the names.
 //!
 //! - `buckets`: a hash table's nodes go back to its free list. Empty buckets, nearly all of them, are passed over sixteen at a time and not written
 //!   again. With AVX-512 (Ryzen 7000 and 9000) a table of 4,096 buckets and 64 nodes took 23% less time than with AVX2, on a Xeon outside the game.
@@ -39,17 +39,21 @@ fn functions() -> [Function; 2] {
 }
 
 /// Which of them somebody asked for.
-fn asked(said: Option<&str>, name: &str) -> bool {
+pub(super) fn asked(said: Option<&str>, name: &str) -> bool {
     said.is_some_and(|said| said.split(',').map(str::trim).any(|word| word == "1" || word.eq_ignore_ascii_case(name)))
+}
+
+/// What the switch says, which is for all of them, or the variable, which may name some.
+pub(super) fn said() -> Option<String> {
+    match crate::settings::trials::said(larp_game::settings::Ours::EngineFunctions) {
+        Some(on) => Some(on.to_string()),
+        None => std::env::var("LARP_PC_HOT_FUNCTIONS").ok(),
+    }
 }
 
 /// Call before the game runs.
 pub(super) fn install(base: usize) {
-    // (The switch is for all of them; the variable may name some.)
-    let said = match crate::settings::trials::said(larp_game::settings::Ours::EngineFunctions) {
-        Some(on) => Some(on.to_string()),
-        None => std::env::var("LARP_PC_HOT_FUNCTIONS").ok(),
-    };
+    let said = said();
     let avx512 = is_x86_feature_detected!("avx512f");
     if !is_x86_feature_detected!("avx2") {
         return;

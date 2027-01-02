@@ -25,16 +25,20 @@ lleva la estable 1.1.0.
    - ocho hilos de grabación con 16 procesadores lógicos: la nativa ya usa 7 en un 9700X, u 8 sin cómputo asíncrono (`engine/threads.rs`). Nada que traer;
    - nitidez de la sombra del sol (`sunreach.rs`): achica el sol para las sombras de mapa. No: con trazado de rayos no es lo que se ve, y es menos real;
    - sonido en hilos propios: ya está, y el juego no los espera. Convertirlo una sola vez, como CNF v2, ahorraría poco.
-   Falta: el resto de su código.
+   - el resto (2 de enero), por lo que dice cada fichero que solo tiene él, no línea a línea: la clásica, con piezas que aquí ya están en la nativa (Salir del juego, tiempo y lluvia,
+     caché de NVIDIA fuera de la RAM, perfil del driver). Los 64 programas que corrige por su nombre también se conocen aquí. No se trae: menos gente y tráfico, porque es menos juego;
+     posiciones desde la estructura de rayos (modelo 6.10), porque pide el modo de desarrollador de Windows.
 1. `fsamareanu/CNF-Larp-Custom`: leídas sus mediciones (RTX 4090, 4K DLSS, límite de 60; versión clásica sobre LarpCity). Lo suyo son parches de la clásica.
    - conservar más texturas que ya no se ven: de 13 a 2 fotogramas de más de 35 ms en su ruta corta, peor fotograma de 47 a 42 ms, memoria de la gráfica de 10,5 a 15,3 GB; con las
      transiciones incluidas el peor empeora. La nativa ya sabía hacerlo (`LARP_PC_KEPT_ROOMY`), escondido: ahora es el interruptor `more_textures`, hasta 2,5 GB;
    - sus seis shaders (cuatro de calcomanías, dos de agua) ya están en `shaders/replace`;
    - probó y descartó contar las referencias de memorias enteras: mejoró un tirón y empeoró el resto.
-   Falta: su lista completa de descartes.
+   - su lista completa (más de 100 candidatos, el 2 de enero): todo son parches de la clásica (descriptores, DirectStorage, pipelines, Streamline). Nada que traer a la nativa.
 2. Direcciones del juego que otros repos tocan y nosotros no (2 de enero, por programa, las 244 copias; es una búsqueda por direcciones, no una lectura entera): de ahí sale **simular menos lo lejano** (PengVIn y Mandy), que entra apagado en
-   Pruebas. Por mirar de esa lista: `seen`, `grids` y `curves` de `leonida-sooner` (Mandy; su autora no vio ganancia en parte de ellos), y de Coroq
-   `sim_pieces`, `spare_threads` y `object_distances`. También de ahí: el coche sin su kit de piezas y la pantalla de carga (PengVIn y strata), ya dentro.
+   Pruebas. De `leonida-sooner` (Mandy) entran `lines`, `grids` y `stages` en
+   el interruptor `engine_functions`; `marks` ya lo teníamos, encendido (`LARP_STREAM_BIT_TEST_OR`), y fuera quedan `curves` y las claves: su autora no da ganancia en un fotograma.
+   De Coroq no entra nada: `sim_pieces` está apagado y sin medir, `spare_threads` solo sirve desde 16 núcleos rápidos, `object_distances` pinta menos objetos, y adelantar la
+   simulación (`ahead`) no acortó sus fotogramas (0,07 ± 0,08 ms) y se saltaría nuestra protección de 0x04EE_AA03. También de ahí: el coche sin su kit de piezas y la pantalla de carga (PengVIn y strata), ya dentro.
    Leídos el 2 de enero:
    - **Mandy**: entran la tabla de modelos (`aa9f1607b`; nuestro almacén tenía 100.000 huecos, pero la tabla que lo acompaña solo 60.000), la luz infinita en reflejos (`67c977d15`), la
      pregunta del cero por sus bits (`3bd8b5ade`, `025626391`) y copiar solo lo escrito (`6ef00b432`). Ya teníamos sus siete programas de plantas y huesos (`568196797`), los gemelos de
@@ -43,14 +47,21 @@ lleva la estable 1.1.0.
      una animación ya lo evita `node_lock.rs`; lo otro no entra (nadie ha visto el fallo). `53ccb4f6c` (filas de rayos) también lo teníamos (`bvh_mem_eh.rs`);
    - **las 29 mallas de Mandy**: ya están todas; salen de las mismas fuentes que las nuestras. Lo suyo de la noche del 2: entran la reserva que sigue a los picos (`b9964a4ee`), el
      relleno de manchas más anchas (`a2985df87`) y la corrección de la tabla de modelos (`4c302a66c`): la primera forma, que ya habíamos traído, hacía cargar de más;
-     **por revisar:** la pintura de los coches (`6d6a5d0a7`) y la ropa y la piel de la gente (`ab56e77eb`, `abf144402`), con entre un 22 y un 48 % menos de tiempo en su
-     RTX 4070 portátil, fuera del juego. Son 17 programas, corregidos por su autora unas horas después; aquí tienen que pasar antes la comparación con los nuestros;
+     la pintura de los coches (`6d6a5d0a7`) y la ropa y la piel de la gente (`ab56e77eb`, `abf144402`), 17 programas: los nuestros ya eran igual de cortos (su 22-48 % es contra los del
+     juego). Entra su corrección de la textura en los bordes de sangre, suciedad y dibujos. Comparados con los de antes en la tarjeta por software, 152 pasadas: iguales salvo ahí;
    - **yotikz**: sus cuentas cortas ya estaban encendidas en NVIDIA (`FAST_FP`); lo demás, también cubierto;
    - **Shiraz**, cambios sueltos: entran los cierres de scripts y de cosas que desaparecen, y dos shaders; el resto ya estaba. Fuera: lo pensado para 16 GB de RAM. Su lista de 1.143 parejas que esperaban no hace falta: aquí Preparar shaders compila todo el catálogo del motor;
    - **Clancy**: casi todo viene de Mandy, Darner y Tequila; lo que se miró ya está;
    - **Rafx**, **LarpRTX** y los dos basados en CNF: solo la versión clásica. Mirados por encima, no línea a línea;
    - **Omega**, **sludgemu** y **nyxia**: otro tipo de motor (traducen la consola). Leídas las listas de cambios, no su código entero;
    - **Vertex** 4.0.4: no publica su código.
+
+Novedades del 2 de enero, después de lo anterior y sin traer:
+- **Mandy** `516cd27b4`: nueve programas de malla de plantas, de cuatro en cuatro vértices. Su autora midió entre un 8 y un 34 % menos en ellos sin viento y más con viento, en una RTX 4070 portátil y fuera del juego.
+  Hay que compararlos con los nuestros antes;
+- **Tequila** PR 181 (aa-stdioh): la copia en la gráfica de los datos del fotograma pide la memoria por trozos. Aún sin aceptar;
+- **Darner** `44c2bd0a`: fotogramas generados negros en las franjas de las escenas de vídeo; y `dff893f8`, lectura adelantada de shaders en discos duros. El resto es de su menú;
+- `lines` (Mandy) y «Reflejos con más vida»: juntarlos pide saber cuál de dos máscaras es la de los rayos, y eso se ve solo en el programa del juego.
 
 ## De la lista de Codex
 

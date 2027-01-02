@@ -642,7 +642,7 @@
 {"name": "LARP_PC_HEAP_STRUCTURES", "about": "LARP_PC_HEAP_STRUCTURES=0: such slots show nothing.", "value": "0"},
 {"name": "LARP_PC_HITCH_CHAIN", "about": "What a long frame waited for, wait by wait (docs/PC_RENDER.md, \"Long frames\"): only with LARP_PC_HITCH_CHAIN=1.", "value": "1"},
 {"name": "LARP_PC_HOOKS_OPT2"},
-{"name": "LARP_PC_HOT_FUNCTIONS", "about": "Opt-in, not compared in the game yet: LARP_PC_HOT_FUNCTIONS=1 for both, or one of the names.", "value": "1"},
+{"name": "LARP_PC_HOT_FUNCTIONS", "about": "Opt-in, not compared in the game yet: LARP_PC_HOT_FUNCTIONS=1 for both and those of super::seen_and_waited, or some of the names.", "value": "1"},
 {"name": "LARP_PC_IDLE_TEX_EVICT", "about": "LARP_PC_LAZY_DEPTH_TWINS=0: every depth texture the title says shaders write gets its twins with it. LARP_PC_IDLE_TEX_EVICT=0: they stay as long as it does, and a texture that was given up stays as long as a view shows it.", "value": "0"},
 {"name": "LARP_PC_INFLATE_REUSE"},
 {"name": "LARP_PC_INFLATE_UNINIT"},

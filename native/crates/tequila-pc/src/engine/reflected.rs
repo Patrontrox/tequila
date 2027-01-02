@@ -131,12 +131,21 @@ unsafe fn put(base: usize, patches: &[Patch]) -> Result<(), String> {
     Ok(())
 }
 
+/// Which of them somebody asked for.
+fn asked() -> String {
+    let on = || crate::settings::trials::on(larp_game::settings::Ours::LivelyReflections, || false);
+    std::env::var("LARP_REFLECTED").unwrap_or_else(|_| if on() { "1" } else { "0" }.to_owned())
+}
+
+/// Whether people are to be kept up to date, which changes the engine's code for the lines of what is seen.
+pub(super) fn people() -> bool {
+    wanted(&asked(), "people")
+}
+
 /// # Safety
 /// The program of this build is mapped at `base`, and nothing of it runs yet.
 pub(super) unsafe fn install(base: usize) {
-    let named = std::env::var("LARP_REFLECTED").ok();
-    let on = crate::settings::trials::on(larp_game::settings::Ours::LivelyReflections, || false);
-    let value = named.unwrap_or_else(|| if on { "1" } else { "0" }.to_owned());
+    let value = asked();
     for fix in FIXES.iter().filter(|fix| wanted(&value, fix.name)) {
         // SAFETY: by contract.
         match unsafe { put(base, fix.patches) } {
