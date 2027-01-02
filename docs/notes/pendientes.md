@@ -5,11 +5,11 @@ la estable lo tenga apagado porque quita calidad) y pasa a la pestaña de su tem
 
 ## Revisar a fondo
 
-0. `Thanontos/CNF-Inevitable-Build` (basado en CNF, GPL-3.0, clásica). Por orden:
-   - ocho hilos de grabación con 16 procesadores lógicos o más, como un 9700X: 35,2 a 38,1 fps de media en su ruta a 4K con una RTX 5080. Ver cuántos usa la nativa con nuestro procesador;
-   - nitidez de la sombra del sol a lo lejos (de 100 a 2000; con Ultra, 1 a 2 ms en una RTX 5080) y sombras suaves con deslizador;
-   - la regla de cuántas texturas se guardan según la tarjeta (15,3 a 12,1 GB en la misma ruta);
-   - el sonido en hilos propios. Y de CNF v2, la idea de convertir el sonido una sola vez en lugar de descodificarlo al jugar.
+0. `Thanontos/CNF-Inevitable-Build` (basado en CNF, GPL-3.0, clásica). Mirado en código:
+   - ocho hilos de grabación con 16 procesadores lógicos: la nativa ya usa 7 en un 9700X, u 8 sin cómputo asíncrono (`engine/threads.rs`). Nada que traer;
+   - nitidez de la sombra del sol (`sunreach.rs`): achica el sol para las sombras de mapa. No: con trazado de rayos no es lo que se ve, y es menos real;
+   - sonido en hilos propios: ya está, y el juego no los espera. Convertirlo una sola vez, como CNF v2, ahorraría poco.
+   Falta: la regla de cuántas texturas se guardan según la tarjeta (15,3 a 12,1 GB en la misma ruta) y el resto de su código.
 1. `fsamareanu/CNF-Larp-Custom` (basado en CNF, versión clásica, guiones con más de 190 parches). Por orden:
    - los cambios que midió y conservó: esperas del paso de los montones (-40 % en ambas vueltas), variantes vecinas de los pipelines de mallas (18 a 11 fotogramas de más de 35 ms),
      texturas que se conservan según lo que pide el juego (`272c66a`);
