@@ -98,7 +98,7 @@ export const settingsLayout = {
     },
     {
       title: 'Smoothness & Speed',
-      keys: ['lights_first', 'workers_yield', 'cores_apart', 'engine_functions', 'less_ram', 'more_textures'],
+      keys: ['lights_first', 'workers_yield', 'cores_apart', 'engine_functions', 'less_ram', 'more_textures', 'ray_groups'],
       more: ['workers_look', 'fast_reads', 'written_parts', 'see_through_ahead', 'side_by_side', 'reflex_within', 'card_load', 'detailed_log'],
     },
     {

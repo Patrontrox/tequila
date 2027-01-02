@@ -306,6 +306,8 @@ pub enum Ours {
     MoreTextures,
     /// Of buffers the engine fills in part only that part is looked at (`render/written.rs`).
     WrittenParts,
+    /// The programs that shade what rays hit are sent in full groups (`render/ray_groups.rs`).
+    RayGroups,
     /// Finer strands of hair. The launcher tells it to whoever makes the pack, too (`LARP_PC_RENDER_HAIR`).
     FineHair,
     /// The card's clock and the way through long frames, for the log (`render::clock`, `render::hitch_chain`).
@@ -491,7 +493,7 @@ impl Ours {
         match self {
             Self::DolbyVision | Self::SteadyLight | Self::SofterShadows => "off",
             Ours::SteadyLeaves | Ours::LeafShadows | Ours::SharedRays | Ours::ShorterLights | Ours::EngineFunctions | Ours::LessRam | Ours::MoreTextures | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog | Ours::FartherReflections | Ours::LightsFirst | Ours::WorkersYield | Ours::CoresApart | Ours::CardLoad => "off",
-            Ours::FineHair | Ours::WrittenParts | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::FineReflections | Ours::WorkersLook | Ours::GatesApart | Ours::FastReads | Ours::SeeThroughAhead | Ours::TracedGlow | Ours::TracedWater | Ours::TracedGlass => "on",
+            Ours::FineHair | Ours::WrittenParts | Ours::RayGroups | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::FineReflections | Ours::WorkersLook | Ours::GatesApart | Ours::FastReads | Ours::SeeThroughAhead | Ours::TracedGlow | Ours::TracedWater | Ours::TracedGlass => "on",
             Ours::TickPacing => "try",
             Ours::LightingParts | Ours::SideBySide => "auto",
             Ours::TracedBounces => "1",
@@ -2979,6 +2981,15 @@ pub const SETTINGS: &[Setting] = &[
         "Copy only what was written",
         "Some large lists of the game, most of them for ray tracing, are only partly filled in each frame. Only that part is read and copied for the card, which leaves the processor less to do. Not measured yet.",
         Ours::WrittenParts,
+        SWITCH,
+        When::Now,
+        None,
+    ),
+    ours(
+        "ray_groups",
+        "Full groups for reflections",
+        "With ray-traced reflections the game sends the card a great many groups of work with nothing in them. This sends only those that have something to do. The picture stays the same. Not measured in milliseconds yet.",
+        Ours::RayGroups,
         SWITCH,
         When::Now,
         None,

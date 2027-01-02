@@ -555,6 +555,8 @@ Making the whole Fast-Stream Cache before play (`native/crates/tequila-pc/src/re
 - **Mandy** (`aa9f1607b` by OreoFR, GPL-3.0-or-later): the table of all models grows with their pool (`native/crates/tequila-pc/src/engine/model_table.rs`, written anew).
 - **Mandy** (`67c977d15` by underlight3d, GPL-3.0-or-later): twelve programs more that keep the console's rule for endless light (`larp-shader/src/emit/lower.rs`, `SOUND_LEGACY_MULS`).
 - **Mandy** (`6ef00b432` by Tweek, GPL-3.0-or-later), by way of Shiraz: how far the engine wrote in six of its buffers (`tequila-pc/src/render/written.rs`).
+- **aa-stdioh** (`93f7ad3b`, GPL-3.0-or-later): full groups for the programs that shade what rays hit (`tequila-pc/src/render/ray_groups.rs`, `shaders/ray_groups.hlsl`).
+- **Tequila fork of Ememas07** (`46f78203`, GPL-3.0-or-later): tiles only contact shadows darken are smoothed too (`shaders/native/5cf00dc39042edaf.compute.hlsl`).
 - **Mandy** (`bf69d26ba`, GPL-3.0-or-later; the two facts are EngineHook 3.5.1's): a dispatch of more than 65,535 groups in y folded into z for the leaves that come off plants (`tequila-pc/src/render/parts.rs`, `crates/larp-shader/src/emit/folded_groups.rs`).
 - **Darner** (`2769db70` by klm92, GPL-3.0-or-later): six programs of `shaders/replace` without the console's stack that is written and never read.
 - **Ranyery Coutinho**, pull request 682 of `recompdev/tequila` (GPL-3.0-or-later): a game that ended and is still there (`launcher/src-tauri/src/native.rs`, `process.rs`).

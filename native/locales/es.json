@@ -2241,6 +2241,8 @@
     "setting.preload_workers.label": "Hilos para preparar shaders",
     "setting.rain_fix.about": "Default sigue al lanzador. On/Off lo anula al instante. Las misiones y cinemáticas mantienen su propia lluvia.",
     "setting.rain_fix.label": "Anular corrección de lluvia (F10)",
+    "setting.ray_groups.about": "Reflejos sin trabajo vacío",
+    "setting.ray_groups.label": "Con reflejos trazados, el juego manda a la gráfica muchísimos grupos de trabajo sin nada dentro. Así solo van los que tienen algo que hacer. La imagen es la misma. Aún no está medido en milisegundos.",
     "setting.ray_reconstruction.about": "DLSS o ANR limpia el trazado de rayos. Forzar evita pausas con poca VRAM y activa Max RT (próximo inicio).",
     "setting.ray_reconstruction.label": "Reconstrucción de rayos",
     "setting.ray_tracing.about": "Desactivado: no se prepara nada para los rayos y no encuentran nada; va más rápido y los interiores quedan más oscuros. «Software» hace aquí lo mismo que «hardware».",

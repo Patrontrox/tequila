@@ -2233,6 +2233,8 @@
         "setting.preload_workers.label": "Precompile workers",
         "setting.rain_fix.about": "Padrão segue o launcher. Ativado ou Desativado o substitui na hora. Missões e cenas mantêm a chuva delas.",
         "setting.rain_fix.label": "Substituir correção da chuva (F10)",
+        "setting.ray_groups.about": "Reflexos sem trabalho vazio",
+        "setting.ray_groups.label": "Com reflexos em ray tracing, o jogo manda à placa muitos grupos de trabalho vazios. Assim só vão os que têm algo a fazer. A imagem é a mesma. Ainda não medido em milissegundos.",
         "setting.ray_reconstruction.about": "O DLSS ou o ANR limpa o ray tracing. Forçar: não pausa com pouca VRAM, também no Max RT (próxima inicialização). Pode lotar a VRAM e causar travadas.",
         "setting.ray_reconstruction.label": "Ray Reconstruction",
         "setting.ray_tracing.about": "Off: nothing is built for rays and they find nothing, which is faster; rooms are darker. Software is the same as hardware here.",

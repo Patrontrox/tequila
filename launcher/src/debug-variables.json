@@ -745,6 +745,7 @@
 {"name": "LARP_PC_RAYS_ASYNC_DROP", "about": "mapper: who puts memory behind the structures' addresses."},
 {"name": "LARP_PC_RAYS_CPU_OPT"},
 {"name": "LARP_PC_RAYS_SCOPED_BARRIER", "about": "compute describes the list itself, including builds deferred from a graphics recorder."},
+{"name": "LARP_PC_RAY_GROUPS", "about": "ray_groups in the page Tests, at once, else LARP_PC_RAY_GROUPS, on unless 0: the engine's rectangles as they are."},
 {"name": "LARP_PC_RAY_SCENE_REST", "about": "There it can change from frame to frame; here it is settled at the start, so it takes no more than seven bytes. LARP_PC_RAY_SCENE_REST=0: the scene is prepared in every frame.", "value": "0"},
 {"name": "LARP_PC_RAY_SCRATCH", "about": "LARP_PC_RAY_SCRATCH=0: it has memory like any other buffer.", "value": "0"},
 {"name": "LARP_PC_READS_SCALE", "about": "Starts the threads."},

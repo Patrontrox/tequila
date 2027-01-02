@@ -32,6 +32,7 @@ Solo puede funcionar un path tracing a la vez. «Path Tracing» y «Path Tracing
 | Opción | Ponla en | Cuándo cuenta |
 |---|---|---|
 | Copiar solo lo escrito (a partir de la test.29, ya viene encendido) | Activado | al momento |
+| Reflejos sin trabajo vacío (a partir de la test.29, ya viene encendido) | Activado | al momento |
 | Halos y niebla más estables (a partir de la test.29, ya viene encendido) | Activado | al abrir el juego; si lo cambias, prepara shaders otra vez |
 | Shaders de luz más cortos | Activado | al abrir el juego |
 | Coches y gente en reflejos lejanos | Activado | al momento |

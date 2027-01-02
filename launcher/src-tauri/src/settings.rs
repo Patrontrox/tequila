@@ -496,7 +496,7 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 
 /// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
 /// runs, so those that can change in play do.
-fn native_tests() -> [FileSetting; 41] {
+fn native_tests() -> [FileSetting; 42] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -788,6 +788,13 @@ fn native_tests() -> [FileSetting; 41] {
             "written_parts",
             "Copy only what was written",
             "Some large lists of the game, most of them for ray tracing, are only partly filled in each frame. Only that part is read and copied for the card, which leaves the processor less to do. Not measured yet. Changes at once, also while you play.",
+            SWITCH,
+            "on",
+        ),
+        native(
+            "ray_groups",
+            "Full groups for reflections",
+            "With ray-traced reflections the game sends the card a great many groups of work with nothing in them. This sends only those that have something to do. The picture stays the same. Not measured in milliseconds yet. Changes at once, also while you play.",
             SWITCH,
             "on",
         ),

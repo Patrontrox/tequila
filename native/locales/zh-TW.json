@@ -2242,6 +2242,8 @@
         "setting.preload_workers.label": "Precompile workers",
         "setting.rain_fix.about": "預設跟隨啟動器。開/關會立即覆寫。任務與過場維持原有雨效。",
         "setting.rain_fix.label": "雨水修復覆寫 (F10)",
+        "setting.ray_groups.about": "反射不再傳送空工作",
+        "setting.ray_groups.label": "使用光線追蹤反射時，遊戲會向顯示卡傳送大量空的工作群組。現在只傳送有事可做的群組。畫面不變。尚未以毫秒測量。",
         "setting.ray_reconstruction.about": "DLSS 或 ANR 清理光線追蹤畫面。強制開啟可避免低顯示記憶體暫停並支援 Max RT（下次啟動）。",
         "setting.ray_reconstruction.label": "DLSS 光線重建",
         "setting.ray_tracing.about": "Off: nothing is built for rays and they find nothing, which is faster; rooms are darker. Software is the same as hardware here.",

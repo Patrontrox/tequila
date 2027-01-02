@@ -2243,6 +2243,8 @@
         "setting.preload_workers.label": "Precompile workers",
         "setting.rain_fix.about": "Default follows the launcher. On or Off overrides it immediately. Missions and cutscenes keep their own rain.",
         "setting.rain_fix.label": "Rain Fix override (F10)",
+        "setting.ray_groups.about": "Reflets sans travail vide",
+        "setting.ray_groups.label": "Avec les reflets en ray tracing, le jeu envoie à la carte énormément de groupes de travail vides. Ainsi, seuls partent ceux qui ont quelque chose à faire. L'image reste la même. Pas encore mesuré en millisecondes.",
         "setting.ray_reconstruction.about": "DLSS or ANR cleans up ray tracing. Force on: not paused at low VRAM, also for Max RT (next start). Can overfill VRAM and stutter.",
         "setting.ray_reconstruction.label": "Ray Reconstruction",
         "setting.ray_tracing.about": "Off: nothing is built for rays and they find nothing, which is faster; rooms are darker. Software is the same as hardware here.",

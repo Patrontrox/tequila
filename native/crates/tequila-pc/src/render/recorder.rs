@@ -1434,6 +1434,8 @@ pub(crate) struct Recorder {
     waited: lamp_history::Waited,
     /// Dispatches whose numbers were cut together ([`parts::Row`]).
     row: parts::Row,
+    /// The rays of this frame that are sorted and not shaded yet.
+    sorted: ray_groups::Sorted,
     /// How the chains of shadows go ([`raw_shadows`]).
     shadows: raw_shadows::Chains,
     vipt: paths::Segment,
@@ -1583,6 +1585,8 @@ pub(crate) mod prove {
 mod keep_draws;
 #[path = "lamp_history.rs"]
 pub(super) mod lamp_history;
+#[path = "ray_groups.rs"]
+mod ray_groups;
 
 impl Recorder {
     /// `compute_queue`: the context records for a compute queue.
@@ -1656,6 +1660,7 @@ impl Recorder {
             lamps: Default::default(),
             waited: Default::default(),
             row: Default::default(),
+            sorted: Default::default(),
             shadows: Default::default(),
             vipt: paths::Segment::default(),
             bench: None,
@@ -2964,6 +2969,9 @@ impl Recorder {
             }
             if raw::goes() && !(ours.is_some() && self.vipt_mirrors()) {
                 self.follow_raw(pipe, indirect);
+            }
+            if ray_groups::follows(hash) {
+                self.full_groups(pipe, hash);
             }
             // (Last: ours go over what is there, and over what was done to it.)
             if let Some(ours) = ours {

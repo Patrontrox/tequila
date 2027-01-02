@@ -13,6 +13,7 @@ Clases de prueba, de menos a más: **código** (solo leído), **sintética** (pr
 | `fine_hair` | sí | código | captura de un primer plano |
 | `facade_programs` | sí | sintética | capturas de fachadas; paredes negras |
 | `written_parts` | sí | sintética | ms de procesador con rayos en calle llena, sí y no; cambia al momento |
+| `ray_groups` | sí | sintética | tiempo de gráfica de los reflejos en un interior con muchos materiales, cámara fija, sí y no, 3 pasadas; capturas iguales |
 | `steadyGlow` (launcher) | sí | código; las pruebas de EngineHook con el programa interpretado | vídeo de noche con farolas a más de 60 m, y de niebla en los faros de un coche, sí y no (prepara shaders) |
 | `shorter_lights` | no | sintética: ocho formas dibujadas junto a las anteriores con tarjeta por software | ms de gráfica de noche con muchas farolas, no y sí (reinicio) |
 | `shared_rays` | no | sintética | memoria de vídeo y capturas de agua y cristales sin path tracing, no y sí (reinicio) |

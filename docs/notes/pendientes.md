@@ -37,7 +37,7 @@ lleva la estable 1.1.0.
      pregunta del cero por sus bits (`3bd8b5ade`, `025626391`) y copiar solo lo escrito (`6ef00b432`). Ya teníamos sus siete programas de plantas y huesos (`568196797`), los gemelos de
      malla (`LARP_PC_MESH_TWINS`) y la mirada antes de dormir (`update_spin.rs`). Fuera: `698272913` y `881a74048` (reflejos; su autora no los ha probado ni medido), `3ebe1e324` (un 1 %
      del procesador como mucho). De `a7a7c61a6`, el cuelgue de
-     una animación ya lo evita `node_lock.rs`; lo otro no entra (nadie ha visto el fallo). Por traer: `53ccb4f6c` (filas de rayos, poco tiempo del procesador);
+     una animación ya lo evita `node_lock.rs`; lo otro no entra (nadie ha visto el fallo). `53ccb4f6c` (filas de rayos) también lo teníamos (`bvh_mem_eh.rs`);
    - **yotikz**: sus cuentas cortas ya estaban encendidas en NVIDIA (`FAST_FP`); lo demás, también cubierto;
    - **Shiraz**: su lista de 1.143 parejas que esperaban no hace falta: aquí Preparar shaders compila todo el catálogo del motor;
    - **Clancy**: casi todo viene de Mandy, Darner y Tequila; lo que se miró ya está;
@@ -54,6 +54,9 @@ Mirado en código el 2 de enero. Sin gráfica ni juego aquí no se cambia nada q
 - **gráfica perdida**: se detecta y queda en el informe del cierre; no se recupera en marcha;
 - **caché persistente de PSO**: la guardan Windows y el driver; `render/prepare.rs` lo compila todo antes de jugar y anota lo terminado. Una propia, como la de Miranda, está sin comparar;
 - **KZIOX**: no se puede comprobar sin el archivo del mod. Su autor dio permiso; falta que llegue;
+- **caché adaptativa de texturas que se encogía**: corregida (`c303d31c`), con prueba en `render/files.rs`;
+- **revisión del 2 de enero (PR #3)**: hecho RTAO al arrancar, `written_parts`, `93f7ad3b` y `46f78203`. Anotado y sin meter: `c8a3e3a0` (vallas en las
+  sombras de sol en crudo, que vienen apagadas) y los programas de malla más cortos de Mandy (`9a21f20b1`, `176c7b32a`, `a29e5222d`);
 - **texturas** y **sincronización del trazado de rayos**: pendientes.
 
 ## Esperando

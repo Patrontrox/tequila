@@ -1145,6 +1145,16 @@ Which entries those are is read out of the compiled program (`table_reads.py` be
 an entry counts as "a number only" when nothing asks for its top bit. All 64 programs of the game that trace rays are written by hand or converted and in the pack since render-4.pack, with them
 the six that do not convert at all (their data comes from their `.interface` files), so no program of the game is missing.
 
+### Full groups for the rays
+
+`ray_groups.rs`. The engine sorts its rays by material and then sends each program of `CS_RaytracingResolve` once, as a rectangle of groups: a row for
+each of its materials that has rays, as long as the one with the most needs. Groups past the rays of their own material find nothing and leave. Where
+one material fills the picture and many have a few rays, that is nearly all of them: 455,700 groups in a frame of a hotel, of which at most 17,000 had
+work. Right behind the sorting, three small programs of ours (`shaders/ray_groups.hlsl`) cut long rows into pieces of eight groups, each with a place of
+its own in the tables of counts and starts: one whose material has no rays. The same hotel then sends 39,900. No ray changes its group, its neighbours or
+its program, so the picture is the same. If there are too few free places for all pieces, or a table is not as it is known, nothing is cut.
+The switch `ray_groups` (page Tests, on, at once), else `LARP_PC_RAY_GROUPS=0`, leaves it out; the variable can take turns within one run (`LARP_PC_AB_SWITCH`).
+
 ### Lists of rays
 
 `parts.rs`. A dispatch goes to 65,535 groups a direction, and at 4K the engine's lists of rays and tiles are longer. The programs for them are cut so that a
@@ -1817,12 +1827,13 @@ pipeline takes the one that is chosen now when it is set. What one of them left 
 ### The page Tests
 
 Six buffers, most of them of the scene for the rays, are looked at only as far as the engine wrote them in the frame (`written.rs`, `written_parts` in the page
-Tests, on, else `LARP_PC_WRITTEN_PARTS`; from Mandy `6ef00b432`). Such a buffer half full or more is compared as a whole, as any other.
+Tests, on, else `LARP_PC_WRITTEN_PARTS`; from Mandy `6ef00b432`). One that is
+compared block by block is compared only that far, and only what changed goes to the card; any other is copied that far.
 
 What is still being tried has settings of its own, in the launcher's tab Tests and on a page of F10. What the stable version has as well is on the page of its
 subject, in both: `steady_leaves`, `leaf_shadows`, `rr_water`, `fine_hair`, `tick_pacing`, `lighting_parts`, `facade_programs`, `glass_guard` (on, or as the PC
 says) and `memory_guard`, `texture_pacing` (off). `steady_leaves`, `tick_pacing`, `texture_pacing`, `memory_guard`, `rr_water`, `traced_view`, `traced_mirrors`, `traced_lamps`, `fine_reflections`,
-`farther_reflections`, `more_textures`, `written_parts` change at once; `lighting_parts`, `workers_look`, `side_by_side`, `leaf_shadows`, `facade_programs`, `shorter_lights`, `shared_rays`, `engine_functions`, `less_ram`, `fine_hair`,
+`farther_reflections`, `more_textures`, `written_parts`, `ray_groups` change at once; `lighting_parts`, `workers_look`, `side_by_side`, `leaf_shadows`, `facade_programs`, `shorter_lights`, `shared_rays`, `engine_functions`, `less_ram`, `fine_hair`,
 `lively_reflections` and `detailed_log` at the next start. The line in `settings.ini` has the first
 word, then the variable there was before (`settings/trials.rs`), then what is usual. `settings/follow.rs` looks at the file twice a second: a line that somebody else changed,
 as the launcher does, counts as if it had been chosen in F10.
@@ -1907,6 +1918,7 @@ as the launcher does, counts as if it had been chosen in F10.
 | `LARP_PC_RENDER_OVERLAP_GENERATED=0`, `LARP_PC_RENDER_OVERLAP_NEURAL=0` | not with DLSS's generated pictures; not with neural rendering |
 | `LARP_PC_RENDER_SIDES=<name>[+<name>][,<frames>]` | the old and the new way of something take turns within one run, and the log says what a frame gains (`sides.rs`): `overlap`, `depth` |
 | `LARP_PC_AB_SWITCH=<NAME>[+<NAME>][,same][,block=<frames>][,skip=<frames>]` | a switch is turned off and on every 12 frames of one run, and the log says what a frame gains (`ab.rs`, "A switch against itself in one run"); not together with the one above |
+| `LARP_PC_RAY_GROUPS=0` | the programs that shade what the rays hit are sent in the engine's rectangles of groups, mostly empty where one material has most of the rays ("Full groups for the rays") |
 | `LARP_PC_RENDER_RUNS_ON=0` | the engine begins a frame only when the card is done with all of the one before the last, its end too |
 | `LARP_PC_RENDER_BESIDE=0` | neural rendering and generated pictures are made on the engine's queue, not beside the next frame |
 | `LARP_PC_DLSS_CPU_FAST=0` | what the engine asks its upscaler (where the next picture lies within a pixel) waits again while DLSS or Ray Reconstruction records a picture (about 0.27 ms with an RTX 4080, longer while a feature is made); the answers are the same. While FSR or XeSS is in use it always waits |

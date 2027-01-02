@@ -2237,6 +2237,8 @@
         "setting.preload_workers.label": "着色器预编译线程数",
         "setting.rain_fix.about": "default 跟随启动器，on 开启，off 关闭。 立即生效，任务和过场动画仍使用原有雨效。",
         "setting.rain_fix.label": "雨效修复",
+        "setting.ray_groups.about": "反射不再发送空任务",
+        "setting.ray_groups.label": "使用光线追踪反射时，游戏会向显卡发送大量空的任务组。现在只发送有事可做的任务组。画面不变。尚未以毫秒测量。",
         "setting.ray_reconstruction.about": "off 关闭，on 开启 DLSS 或 ANR 光线重建以减少光追噪点。 强制开启会跳过低显存保护，可在重启后配合最高级光追。",
         "setting.ray_reconstruction.label": "DLSS 光线重建",
         "setting.ray_tracing.about": "hardware 硬件光追，software 软件光追，当前两者效果相同。 off 关闭光追，性能更好，但室内会变暗。",

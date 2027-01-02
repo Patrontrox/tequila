@@ -2239,6 +2239,8 @@
         "setting.preload_workers.label": "Precompile workers",
         "setting.rain_fix.about": "Default follows the launcher. On or Off overrides it immediately. Missions and cutscenes keep their own rain.",
         "setting.rain_fix.label": "Rain Fix override (F10)",
+        "setting.ray_groups.about": "Phản chiếu không có việc rỗng",
+        "setting.ray_groups.label": "Khi phản chiếu dùng dò tia, trò chơi gửi cho card rất nhiều nhóm việc trống. Nhờ vậy chỉ gửi những nhóm có việc để làm. Hình ảnh vẫn như cũ. Chưa đo bằng mili giây.",
         "setting.ray_reconstruction.about": "DLSS or ANR cleans up ray tracing. Force on: not paused at low VRAM, also for Max RT (next start). Can overfill VRAM and stutter.",
         "setting.ray_reconstruction.label": "Ray Reconstruction",
         "setting.ray_tracing.about": "Off: nothing is built for rays and they find nothing, which is faster; rooms are darker. Software is the same as hardware here.",
