@@ -1899,6 +1899,7 @@ as the launcher does, counts as if it had been chosen in F10.
 | `LARP_PC_SCALE=<0.2 to 1>` | how much of the output's width and height the title draws itself under its own upscaler (`scale.rs`). Its own is two thirds: 1706x960 for 2560x1440. 1 draws every pixel |
 | `LARP_PC_SPACE_DIRECT_TAIL=0` | without Resizable BAR (`LARP_PC_RENDER_SHARED=1`) the end of the frame arena, which the processor reads too, gets a copy in ordinary memory, and the card reads that one |
 | `LARP_PC_SPACE_BURST_STOCK=0` | a card of more than 8 GB gives its empty buffer heaps back, and makes none ahead, as soon as its caches have to go; otherwise it keeps that stock until less than 256 MiB are left |
+| `LARP_PC_SPACE_RESERVE_FOLLOWS=0` | 32 MiB of buffer heaps are kept ready however much single frames take. Otherwise it is a quarter more than the most one frame took in the last 600 to 1200: up to 96 MiB, 48 on a card with little room, and no more than before on one that is short |
 | `LARP_PC_RENDER_GPU_UPLOAD=0` | Windows is taken not to have heaps of the card's that the processor writes, to try those of NVIDIA's driver |
 | `LARP_UPLOAD_HEAPS_OPT_IN=0` | a Windows before 11 24H2 is not asked for heaps of the card's that the processor writes |
 | `LARP_VSYNC=1` | every present waits for the screen's refresh, including generated pictures |

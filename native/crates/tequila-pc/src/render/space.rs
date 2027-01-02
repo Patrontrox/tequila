@@ -138,12 +138,65 @@ impl Reserve {
         }
     }
 
+    /// With as much ready as one frame took lately, and a quarter more: where one took that much the next such frame is not far, and who finds too little makes
+    /// heaps in the middle of it, with the books in its hands. Never less than without it, and only as far as [`FOLLOWS`] on a card with room.
+    fn following(self, most: usize, pressure: Pressure) -> Self {
+        let to = match pressure {
+            Pressure::Normal => FOLLOWS[0],
+            Pressure::Small => FOLLOWS[1],
+            Pressure::Tight => return self,
+        };
+        let low = (most + most / 4).min(to).max(self.low);
+        // (What stays empty goes by it, or it would be made and given back again and again.)
+        let spare = if low > self.low { self.spare.max((low + low / 2).div_ceil(TILES_PER_HEAP)) } else { self.spare };
+        Self { low, spare, ..self }
+    }
+
     /// `pressure`: [`Space::stock_pressure`].
     fn current(pressure: Pressure) -> Self {
         use super::dlss_inputs::{says, vram_trim};
         static TRIM: OnceLock<(bool, bool)> = OnceLock::new();
         let (trim_empty, tune) = *TRIM.get_or_init(|| (says("LARP_PC_SPACE_TRIM_EMPTY"), says("LARP_PC_SPACE_SPARE_TUNE")));
         Self::for_budget(pressure, limit::trims().space, trim_empty, vram_trim(), tune)
+    }
+}
+
+/// How far the reserve follows what single frames take, in granules: 96 MiB, and 48 on a card with little room. (Loading takes hundreds of MiB in one frame,
+/// and nobody plays then.)
+const FOLLOWS: [usize; 2] = [(96 << 20) / GRANULE as usize, (48 << 20) / GRANULE as usize];
+/// So many frames count together: what one took is known for that long at least, and twice as long at the most.
+const TOGETHER: u64 = 600;
+
+/// How many granules single frames took out of the free ones. From Mandy (`b9964a4ee` by underlight3d, `render/space.rs`, GPL-3.0-or-later), who saw one
+/// heap made in the middle of a frame take 20 ms of its 66 on an RTX 4070 with 8 GB.
+#[derive(Default)]
+struct Bursts {
+    frame: u64,
+    now: usize,
+    /// The most of one frame, among those that count together with this one and among those before.
+    most: [usize; 2],
+}
+
+impl Bursts {
+    fn comes_to(&mut self, frame: u64) {
+        match (frame / TOGETHER).saturating_sub(self.frame / TOGETHER) {
+            0 => {}
+            1 => self.most = [0, self.most[0]],
+            _ => self.most = [0; 2],
+        }
+        if frame != self.frame {
+            (self.frame, self.now) = (frame, 0);
+        }
+    }
+
+    fn one(&mut self, frame: u64) {
+        self.comes_to(frame);
+        self.now += 1;
+        self.most[0] = self.most[0].max(self.now);
+    }
+
+    fn most(&self) -> usize {
+        self.most[0].max(self.most[1])
     }
 }
 
@@ -755,6 +808,8 @@ impl<const N: usize> TilePool<N> {
 
 #[derive(Default)]
 struct Backing {
+    /// What single frames took lately.
+    taken: Bursts,
     second: Option<Second>,
     heaps: Vec<Tiles>,
     /// Numbers of heaps that are gone.
@@ -1192,6 +1247,8 @@ pub(crate) struct Space {
     local_room: LocalRoom,
     /// `LARP_PC_SPACE_BURST_STOCK`: see [`stock_pressure`].
     burst_stock: bool,
+    /// What is kept ready follows what frames take ([`Reserve::following`]; `LARP_PC_SPACE_RESERVE_FOLLOWS=0`: always the same).
+    follows: bool,
     // All CPU writers and descriptor builders share the same shadow index.
     pub(super) shadows: Option<Shadows>,
     /// One for every [`STEP`] of the span.
@@ -1442,6 +1499,8 @@ impl Space {
                 limit::spill_under(std::env::var("LARP_PC_SPACE_SPILL_UNDER_MB").ok().as_deref()),
             ),
             burst_stock: super::dlss_inputs::says("LARP_PC_SPACE_BURST_STOCK"),
+            // (The tests count heaps; the one that is about this turns it on.)
+            follows: !cfg!(test) && super::dlss_inputs::says("LARP_PC_SPACE_RESERVE_FOLLOWS"),
             shadows: Shadows::configured(),
             copy: CopyOptions {
                 runs: super::dlss_inputs::says("LARP_PC_SPACE_WRITE_RUNS"),
@@ -2286,6 +2345,13 @@ impl Space {
         stock_pressure(self.burst_stock, limit::pressure(), capacity(), card::seen(), super::strayed::known())
     }
 
+    /// What is to be kept ready now.
+    fn reserve(&self, b: &Backing) -> Reserve {
+        let pressure = self.stock_pressure();
+        let reserve = Reserve::current(pressure);
+        if self.follows { reserve.following(b.taken.most(), pressure) } else { reserve }
+    }
+
     /// The pressure as far as it says where new buffers go.
     fn pressure(&self) -> Pressure {
         let local = self.bytes_on_card();
@@ -2342,7 +2408,8 @@ impl Space {
                 self.counts.given_back.fetch_add(GRANULE, Relaxed);
             }
         }
-        let mut reserve = Reserve::current(self.stock_pressure());
+        b.taken.comes_to(now);
+        let mut reserve = self.reserve(&b);
         // Do not dismantle the worker's startup stock while it is still preparing the first world.
         if reserve.immediate && now < 150 && self.worker.load(Acquire) && !super::frames::world_drawn() && limit::pressure() != Pressure::Tight {
             reserve.immediate = false;
@@ -2445,7 +2512,7 @@ impl Space {
             let mut b = self.lock();
             let mut room = None;
             loop {
-                let refill = self.refill(&b, Reserve::current(self.stock_pressure()));
+                let refill = self.refill(&b, self.reserve(&b));
                 if refill == Some(true) && room.is_none() {
                     // Keep DXGI queries off the backing lock. Recheck demand once we have it again.
                     drop(b);
@@ -2665,6 +2732,7 @@ impl Space {
                     }
                     // (The fullest partially-used heaps first: sparse and empty heaps behind them drain completely.)
                     let tile = b.free_in(spill).pop_fullest().ok_or_else(|| undo(b, &fresh, "no tile".into()))?;
+                    b.taken.one(self.frames());
                     b.heaps[tile.0 as usize].used += 1;
                     b.places.insert(g, tile);
                 }
@@ -2686,7 +2754,7 @@ impl Space {
             }
         }
         self.map(b, runs.0).map_err(|why| undo(b, &fresh, why))?;
-        if self.worker.load(Acquire) && self.refill(b, Reserve::current(self.stock_pressure())).is_some() {
+        if self.worker.load(Acquire) && self.refill(b, self.reserve(b)).is_some() {
             self.called.notify_one();
         }
         self.counts.backed.fetch_add(fresh.len() as u64 * GRANULE, Relaxed);
@@ -4834,6 +4902,52 @@ mod tests {
         assert!(!first_heaps(1, 150, false, false));
         assert!(!first_heaps(1, 50, true, false));
         assert!(!first_heaps(1, 50, false, true));
+    }
+
+    #[test]
+    fn the_reserve_goes_by_the_most_a_frame_took_lately() {
+        let mut t = Bursts::default();
+        (0..5).for_each(|_| t.one(7));
+        (0..3).for_each(|_| t.one(8));
+        assert_eq!(t.most(), 5);
+        // For as many frames as count together at least, whenever it was in them, and gone after twice as many.
+        t.one(TOGETHER - 1);
+        t.comes_to(2 * TOGETHER - 1);
+        assert_eq!(t.most(), 5);
+        t.one(2 * TOGETHER - 1);
+        t.comes_to(2 * TOGETHER);
+        assert_eq!(t.most(), 1);
+        t.comes_to(5 * TOGETHER);
+        assert_eq!(t.most(), 0);
+        let own = Reserve { spare: SPARE, low: LOW, immediate: false };
+        assert_eq!([0, LOW / 2].map(|most| own.following(most, Pressure::Normal)), [own; 2]);
+        assert_eq!(own.following(LOW, Pressure::Normal), Reserve { low: LOW + LOW / 4, spare: 30, ..own });
+        assert_eq!(own.following(1 << 20, Pressure::Normal), Reserve { low: 3 * LOW, spare: 72, ..own });
+        let small = Reserve { spare: 12, low: LOW / 2, immediate: false };
+        assert_eq!(small.following(1 << 20, Pressure::Small), Reserve { low: LOW + LOW / 2, spare: 36, ..small });
+        assert_eq!(small.following(1 << 20, Pressure::Tight), small, "a card that is short keeps what it has");
+    }
+
+    /// What one frame took is there for the next that takes as much: nobody makes heaps in the middle of it.
+    #[test]
+    fn the_next_burst_finds_its_heaps() {
+        let Some(gpu) = Gpu::get() else { return };
+        for follows in [false, true] {
+            let mut space = Space::new(&gpu.device).expect("the space");
+            space.follows = follows;
+            space.worker.store(true, Release);
+            let work = || while space.round(false).expect("a round") {};
+            let at_once = || space.counts.at_once.load(Relaxed);
+            work();
+            let burst = 64 << 20;
+            space.hold(3 << 30, burst).expect("held");
+            let first = at_once();
+            assert!(first > 0);
+            space.frame();
+            work();
+            space.hold(4 << 30, burst).expect("held");
+            assert_eq!(at_once() == first, follows, "{} then {}", first, at_once());
+        }
     }
 
     #[test]
