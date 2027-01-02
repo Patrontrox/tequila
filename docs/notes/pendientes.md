@@ -3,6 +3,17 @@
 Se actualiza con cada tanda. Regla de la página Pruebas: cuando la versión **estable** de Tequila tiene algo que nosotros tenemos ahí, sale de Pruebas, se enciende de serie (salvo que
 la estable lo tenga apagado porque quita calidad) y pasa a la pestaña de su tema, en el launcher y en F10. Se mira en cada versión estable nueva. Última mirada: 1.1.0.
 
+## Tequila 2.0 (visto el 2 de enero, `2.0.0-rc1`, sin publicar)
+
+**Será solo nativa**: la clásica se queda en una versión aparte, `2.0.0-legacy`. Cambia la receta de `render.pack`, así que obliga a preparar los shaders una vez, y la caché rápida de
+texturas empieza de cero. Trae, entre otras cosas, la caché LZ4 (la completa baja de unos 190 a unos 90 GB), arreglos de VIPT 0.4.2, «Tune my PC», generación de fotogramas x5 y x6 en las
+RTX 50, modo foto y espera antes de leer el mando. Juntar **en una sola versión** con las demás mejoras que rehacen los shaders (Mandy `bf69d26ba`, Darner `9d465339`, `2769db70`).
+Falta que el dueño diga si conservamos la clásica. Solo se han leído los títulos y las notas de la versión.
+
+De Mandy, el mismo día: las estructuras de rayos que se actualizan no vuelven a desempaquetar sus triángulos (`073bfcb2e`: 90 cálculos y 24 preguntas al driver menos por fotograma en su
+escena; sin medir en el juego). Encaja con lo nuestro; toca `rays.rs` y `structures.rs`. Con una RTX 50 ella deja fuera `922e1d0ee1e19a85` y `be6ce5d849d51127` cortos hasta que alguien
+los pruebe: el primero no lo usamos, y el segundo es el que lleva la estable 1.1.0.
+
 ## Revisar a fondo
 
 0. `Thanontos/CNF-Inevitable-Build` (basado en CNF, GPL-3.0, clásica). Mirado en código:

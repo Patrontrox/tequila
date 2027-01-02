@@ -20,6 +20,7 @@
 - **More switches on the Tests page (Native):** "Lighting work in parallel", "Workers wait awake" and "Graphics work side by side" were variables of the Debug tab. What was typed there moves into them. What each does by itself is as before.
 
 ### Fixes
+- **The Fast-Stream Cache no longer closes files that are still read (Native):** with many textures at once DirectStorage could read from a file that was gone, which ended the game. By **Betwin Zanganeh**.
 - **Rays no longer go through a structure of the wrong kind (Native):** where the game gave an address out again, a shader could be handed triangles in the place of a scene, which may hang the card. It gets an empty scene now. After **Darner**, from **StayPRO**'s audit.
 - **Smaller ones of the launcher and the keyboard:** PS5 Pro stays chosen with another upscaler mode, and the keys on foot end with the ride they were for, by **Ranyery Coutinho**; greyed-out groups in lists cannot be picked, code in release notes keeps its lines, and late answers of the mod page no longer overwrite newer ones, by **saftman**.
 - **The launcher knows a game that ended and cannot be removed:** it says so, and no longer waits or blocks for good. By **Ranyery Coutinho**.
