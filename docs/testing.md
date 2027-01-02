@@ -118,7 +118,7 @@ Each of them saw memory still held that should have been let go. The group passe
 
 ### Access violations
 
-The test programs of `larp-gpu` and `tequila-pc` sometimes end with `0xc0000005`, on an unchanged `main` too (`larp-gpu`, before v1.1.0: 3 of 10 runs). The cause is not known. Run the program again; see "Counting" for what was left out.
+The test programs of `larp-gpu` and `tequila-pc` sometimes end with `0xc0000005`, on an unchanged `main` too (`larp-gpu`, before v1.1.0: 3 of 10 runs). One cause in `tequila-pc` is gone: tests of `engine::stability_fixes` put their fixes into titles of their own at once, though each fix keeps one address for the process. If there are others is not known. Run the program again; see "Counting" for what was left out.
 
 ### Others
 

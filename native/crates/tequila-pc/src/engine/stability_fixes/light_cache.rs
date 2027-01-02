@@ -133,6 +133,7 @@ pub(super) mod tests {
     #[test]
     fn the_numbers_are_there_before_the_memory_is_made_and_the_next_frame_empties_it() {
         assert_eq!(LOADING_BEFORE, EMPTY_IT + 1);
+        let _one = super::super::tests::alone();
         let image = Image::new(&sites());
         // add rsp, 0x28; ret, behind the reset's last store.
         image.write(ASK.at + ASK.bytes.len(), &[0x48, 0x83, 0xC4, 0x28, 0xC3]);

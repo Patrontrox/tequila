@@ -106,6 +106,7 @@ pub(super) mod tests {
 
     #[test]
     fn the_last_step_stores_the_number_and_marks_the_place() {
+        let _one = super::super::tests::alone();
         let image = Image::new(&sites());
         // SAFETY: the test's own image, of which nothing runs.
         unsafe { place(image.base) }.unwrap();

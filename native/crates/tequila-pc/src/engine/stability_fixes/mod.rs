@@ -107,6 +107,13 @@ mod tests {
     use super::*;
     use crate::engine::title_code::image::Image;
 
+    /// Each fix keeps one address of the title's for the whole process. So one test at a time puts fixes into a title of its own: otherwise a hook
+    /// that runs in one test reads the title of another, which may be gone.
+    pub(super) fn alone() -> std::sync::MutexGuard<'static, ()> {
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     #[test]
     fn every_fix_has_its_own_switch() {
         for (i, fix) in FIXES.iter().enumerate() {
@@ -117,6 +124,7 @@ mod tests {
 
     #[test]
     fn a_switch_at_nought_leaves_the_program_alone() {
+        let _one = alone();
         for fix in &FIXES {
             let sites = (fix.sites)();
             let image = Image::new(&sites);
@@ -138,6 +146,7 @@ mod tests {
 
     #[test]
     fn another_builds_code_is_left_alone_by_every_fix() {
+        let _one = alone();
         for fix in &FIXES {
             let sites = (fix.sites)();
             Image::new(&sites).refuses_other_code(&sites, fix.place);

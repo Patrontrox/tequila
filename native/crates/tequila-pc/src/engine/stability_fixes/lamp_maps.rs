@@ -149,6 +149,7 @@ mod tests {
     /// The title's function for the count and both calls, run with a tier's count and maps.
     #[test]
     fn both_calls_give_the_number_that_leads_to_the_place() {
+        let _one = super::super::tests::alone();
         let image = Image::new(&sites());
         let counts = names(COUNT.at, COUNT.bytes, 6, 0);
         image.write(counts, &[0; 16]);

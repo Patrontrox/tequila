@@ -404,6 +404,7 @@ mod tests {
         }
 
         const SLOT: u32 = 36;
+        let _one = super::super::tests::alone();
         let image = Image::new(&sites());
         let go = |to: usize| [&[0xFF, 0x25, 0, 0, 0, 0][..], &to.to_le_bytes()].concat();
         image.write(branches(&PASSES[0].asked), &go(dispatch as *const () as usize));

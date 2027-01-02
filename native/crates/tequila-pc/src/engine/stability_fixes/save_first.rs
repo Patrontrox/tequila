@@ -158,6 +158,7 @@ pub(super) mod tests {
 
     #[test]
     fn the_title_is_put_aside_once_its_save_is_done() {
+        let _one = super::super::tests::alone();
         let image = Image::new(&sites());
         // (Where its two jumps over the call lead.)
         image.write(TOLD.at + TOLD.bytes.len(), &[0xC3, 0xC3]);
