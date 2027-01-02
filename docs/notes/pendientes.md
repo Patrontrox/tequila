@@ -38,8 +38,12 @@ lleva la estable 1.1.0.
      malla (`LARP_PC_MESH_TWINS`) y la mirada antes de dormir (`update_spin.rs`). Fuera: `698272913` y `881a74048` (reflejos; su autora no los ha probado ni medido), `3ebe1e324` (un 1 %
      del procesador como mucho). De `a7a7c61a6`, el cuelgue de
      una animación ya lo evita `node_lock.rs`; lo otro no entra (nadie ha visto el fallo). `53ccb4f6c` (filas de rayos) también lo teníamos (`bvh_mem_eh.rs`);
+   - **las 29 mallas de Mandy**: ya están todas; salen de las mismas fuentes que las nuestras. Lo suyo de la noche del 2: entran la reserva que sigue a los picos (`b9964a4ee`), el
+     relleno de manchas más anchas (`a2985df87`) y la corrección de la tabla de modelos (`4c302a66c`): la primera forma, que ya habíamos traído, hacía cargar de más;
+     **por revisar:** la pintura de los coches (`6d6a5d0a7`) y la ropa y la piel de la gente (`ab56e77eb`, `abf144402`), con entre un 22 y un 48 % menos de tiempo en su
+     RTX 4070 portátil, fuera del juego. Son 17 programas, corregidos por su autora unas horas después; aquí tienen que pasar antes la comparación con los nuestros;
    - **yotikz**: sus cuentas cortas ya estaban encendidas en NVIDIA (`FAST_FP`); lo demás, también cubierto;
-   - **Shiraz**: su lista de 1.143 parejas que esperaban no hace falta: aquí Preparar shaders compila todo el catálogo del motor;
+   - **Shiraz**, cambios sueltos: entran los cierres de scripts y de cosas que desaparecen, y dos shaders; el resto ya estaba. Fuera: lo pensado para 16 GB de RAM. Su lista de 1.143 parejas que esperaban no hace falta: aquí Preparar shaders compila todo el catálogo del motor;
    - **Clancy**: casi todo viene de Mandy, Darner y Tequila; lo que se miró ya está;
    - **Rafx**, **LarpRTX** y los dos basados en CNF: solo la versión clásica. Mirados por encima, no línea a línea;
    - **Omega**, **sludgemu** y **nyxia**: otro tipo de motor (traducen la consola). Leídas las listas de cambios, no su código entero;
@@ -56,8 +60,11 @@ Mirado en código el 2 de enero. Sin gráfica ni juego aquí no se cambia nada q
 - **KZIOX**: no se puede comprobar sin el archivo del mod. Su autor dio permiso; falta que llegue;
 - **caché adaptativa de texturas que se encogía**: corregida (`c303d31c`), con prueba en `render/files.rs`;
 - **revisión del 2 de enero (PR #3)**: hecho RTAO al arrancar, `written_parts`, `93f7ad3b` y `46f78203`. Anotado y sin meter: `c8a3e3a0` (vallas en las
-  sombras de sol en crudo, que vienen apagadas) y los programas de malla más cortos de Mandy (`9a21f20b1`, `176c7b32a`, `a29e5222d`);
-- **texturas** y **sincronización del trazado de rayos**: pendientes.
+  sombras de sol en crudo, que vienen apagadas);
+- **texturas**: leído el sistema entero. Un tirón corregido: para anotar en el registro una textura que no llega se repasaban todas parando el dibujo;
+- **sincronización del trazado de rayos**: leída (`structures.rs`, `rays.rs`). Cada estructura espera a sus geometrías, a su construcción y a su copia, y la de la escena va en la
+  forma más rápida de recorrer. Rafx (`c403c03`, clásica) no tiene nada que falte aquí. Sin cambios;
+- **precarga de shaders cancelable**: ya estaba entera (`render/prepare.rs` y el botón del launcher), con sus pruebas.
 
 ## Esperando
 
