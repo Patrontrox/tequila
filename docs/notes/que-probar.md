@@ -39,6 +39,7 @@ Solo puede funcionar un path tracing a la vez. «Path Tracing» y «Path Tracing
 | Un núcleo para cada hilo de dibujo | Activado | al abrir el juego |
 | Funciones del motor más rápidas | Activado | al abrir el juego |
 | Menos RAM | Activado | al abrir el juego |
+| Conservar más texturas (a partir de la test.29) | Activado | al momento |
 
 «Reflejos con menos memoria de vídeo» sale plegado mientras VIPT está puesto: no hace nada con path tracing.
 

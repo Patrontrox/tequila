@@ -2108,6 +2108,8 @@
         "setting.mirror_light.label": "Mirror light",
         "setting.mirror_quality.about": "Качество отражений в зеркалах.",
         "setting.mirror_quality.label": "Качество зеркал",
+        "setting.more_textures.about": "Текстуры, которых уже не видно, дольше остаются на видеокарте, до 2,5 ГБ, чтобы реже читать их заново. Для карт от 12 ГБ. При нехватке памяти место освобождается само.",
+        "setting.more_textures.label": "Хранить больше текстур",
         "setting.motion_blur.about": "Размытие в движении.",
         "setting.motion_blur.label": "Размытие в движении",
         "setting.motion_blur_limit.about": "Максимальная длина шлейфа размытия (по умолчанию в игре 16).",

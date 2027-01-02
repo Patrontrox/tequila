@@ -2108,6 +2108,8 @@
         "setting.mirror_light.label": "Mirror light",
         "setting.mirror_quality.about": "鏡面反射品質。",
         "setting.mirror_quality.label": "鏡面反射品質",
+        "setting.more_textures.about": "離開視野的紋理在顯示卡上保留更久，最多 2.5 GB，減少重複讀取。適用於 12 GB 及以上的顯示卡。顯示記憶體不足時會自動騰出空間。",
+        "setting.more_textures.label": "保留更多紋理",
         "setting.motion_blur.about": "遊戲內建動態模糊。",
         "setting.motion_blur.label": "動態模糊",
         "setting.motion_blur_limit.about": "最長模糊距離，限制動態模糊的最大長度（遊戲預設 16）。",

@@ -472,7 +472,7 @@ Whole textures nobody shows any more are kept by their name in the files and the
 to everybody else), the oldest go first. When the engine wants one again nothing is read. On a card that gives more than 12 GiB, as many are kept as
 leave 2,560 MiB of it free, 320 MiB at the least and 1,536 at the most, and what is kept is not counted against itself (`LARP_PC_KEPT_BY_ROOM=0`: a fixed
 768 MiB under 18 GiB, and 320 MiB at once where less than 2,560 MiB are free).
-An experiment for cards with memory to spare: `LARP_PC_KEPT_ROOMY=1` lets a card that gives 10 GiB or more keep up to 2,560 MiB of them (a card of
+An experiment for cards with memory to spare: `more_textures` (page Tests, at once) or `LARP_PC_KEPT_ROOMY=1` lets a card that gives 10 GiB or more keep up to 2,560 MiB of them (a card of
 12 GB keeps 320 MiB otherwise), bounded as before by what is left to everybody else, and not while the card is tight or short.
 
 Memory comes in nominal heaps of 32 MiB, dealt out in steps of 64 KiB; textures eligible for the small alignment come from heaps of 4 MiB in steps of 4 KiB. A texture larger than its nominal heap gets a heap of its own size. The
@@ -1790,7 +1790,7 @@ pipeline takes the one that is chosen now when it is set. What one of them left 
 What is still being tried has settings of its own, in the launcher's tab Tests and on a page of F10. What the stable version has as well is on the page of its
 subject, in both: `steady_leaves`, `leaf_shadows`, `rr_water`, `fine_hair`, `tick_pacing`, `lighting_parts`, `facade_programs`, `glass_guard` (on, or as the PC
 says) and `memory_guard`, `texture_pacing` (off). `steady_leaves`, `tick_pacing`, `texture_pacing`, `memory_guard`, `rr_water`, `traced_view`, `traced_mirrors`, `traced_lamps`, `fine_reflections`,
-`farther_reflections` change at once; `lighting_parts`, `workers_look`, `side_by_side`, `leaf_shadows`, `facade_programs`, `shorter_lights`, `shared_rays`, `engine_functions`, `less_ram`, `fine_hair`,
+`farther_reflections`, `more_textures` change at once; `lighting_parts`, `workers_look`, `side_by_side`, `leaf_shadows`, `facade_programs`, `shorter_lights`, `shared_rays`, `engine_functions`, `less_ram`, `fine_hair`,
 `lively_reflections` and `detailed_log` at the next start. The line in `settings.ini` has the first
 word, then the variable there was before (`settings/trials.rs`), then what is usual. `settings/follow.rs` looks at the file twice a second: a line that somebody else changed,
 as the launcher does, counts as if it had been chosen in F10.

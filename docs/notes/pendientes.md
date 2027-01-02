@@ -10,9 +10,9 @@ texturas empieza de cero. Trae, entre otras cosas, la caché LZ4 (la completa ba
 RTX 50, modo foto y espera antes de leer el mando. Juntar **en una sola versión** con las demás mejoras que rehacen los shaders (Mandy `bf69d26ba`, Darner `9d465339`, `2769db70`).
 Falta que el dueño diga si conservamos la clásica. Solo se han leído los títulos y las notas de la versión.
 
-De Mandy, el mismo día: las estructuras de rayos que se actualizan no vuelven a desempaquetar sus triángulos (`073bfcb2e`: 90 cálculos y 24 preguntas al driver menos por fotograma en su
-escena; sin medir en el juego). Encaja con lo nuestro; toca `rays.rs` y `structures.rs`. Con una RTX 50 ella deja fuera `922e1d0ee1e19a85` y `be6ce5d849d51127` cortos hasta que alguien
-los pruebe: el primero no lo usamos, y el segundo es el que lleva la estable 1.1.0.
+De Mandy, el mismo día: las estructuras de rayos que se actualizan no vuelven a desempaquetar sus triángulos (`073bfcb2e`). **Ya lo tenemos** (`ib_cache` en `render/rays.rs` y
+`render/rays/prebuild.rs`). Con una RTX 50 ella deja fuera `922e1d0ee1e19a85` y `be6ce5d849d51127` cortos hasta que alguien los pruebe: el primero no lo usamos, y el segundo es el que
+lleva la estable 1.1.0.
 
 ## Revisar a fondo
 
@@ -20,13 +20,13 @@ los pruebe: el primero no lo usamos, y el segundo es el que lleva la estable 1.1
    - ocho hilos de grabación con 16 procesadores lógicos: la nativa ya usa 7 en un 9700X, u 8 sin cómputo asíncrono (`engine/threads.rs`). Nada que traer;
    - nitidez de la sombra del sol (`sunreach.rs`): achica el sol para las sombras de mapa. No: con trazado de rayos no es lo que se ve, y es menos real;
    - sonido en hilos propios: ya está, y el juego no los espera. Convertirlo una sola vez, como CNF v2, ahorraría poco.
-   Falta: la regla de cuántas texturas se guardan según la tarjeta (15,3 a 12,1 GB en la misma ruta) y el resto de su código.
-1. `fsamareanu/CNF-Larp-Custom` (basado en CNF, versión clásica, guiones con más de 190 parches). Por orden:
-   - los cambios que midió y conservó: esperas del paso de los montones (-40 % en ambas vueltas), variantes vecinas de los pipelines de mallas (18 a 11 fotogramas de más de 35 ms),
-     texturas que se conservan según lo que pide el juego (`272c66a`);
-   - los seis shaders que conserva (cuatro de calcomanías y dos de agua: `32eed8e`, `f27d33e`) y si su idea vale para los nuestros;
-   - lo que probó y descartó, para no repetirlo;
-   - licencia y autor de cada parche antes de traer nada.
+   Falta: el resto de su código.
+1. `fsamareanu/CNF-Larp-Custom`: leídas sus mediciones (RTX 4090, 4K DLSS, límite de 60; versión clásica sobre LarpCity). Lo suyo son parches de la clásica.
+   - conservar más texturas que ya no se ven: de 13 a 2 fotogramas de más de 35 ms en su ruta corta, peor fotograma de 47 a 42 ms, memoria de la gráfica de 10,5 a 15,3 GB; con las
+     transiciones incluidas el peor empeora. La nativa ya sabía hacerlo (`LARP_PC_KEPT_ROOMY`), escondido: ahora es el interruptor `more_textures`, hasta 2,5 GB;
+   - sus seis shaders (cuatro de calcomanías, dos de agua) ya están en `shaders/replace`;
+   - probó y descartó contar las referencias de memorias enteras: mejoró un tirón y empeoró el resto.
+   Falta: su lista completa de descartes.
 2. Vertex 4.0.4, Omega, sludgemu, Clancy, Rafx, nyxia: leer el código.
 3. yotikz (196 programas sin pasos inútiles, 0,6 ms según su autor) y LarpRTX (estructuras de rayos que se rehacen, clásica).
 4. Shaders cortos de Mandy que difieren de los nuestros, de píxel y de malla.

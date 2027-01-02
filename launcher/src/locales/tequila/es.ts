@@ -4522,6 +4522,8 @@ export default {
   "Textures while you turn": "Texturas al girar la cámara",
   "Video memory guard": "Control de la memoria de vídeo",
   "Faster engine functions": "Funciones del motor más rápidas",
+  "Keep more textures": "Conservar más texturas",
+  "Textures that went out of sight stay on the card for longer, up to 2.5 GB, so that fewer are read again. For cards of 12 GB and more. It makes room by itself when memory runs short. Changes at once, also while you play.": "Las texturas que salen de la vista se quedan más tiempo en la gráfica, hasta 2,5 GB, para no tener que volver a leerlas. Para tarjetas de 12 GB o más. Si falta memoria, deja sitio sola. Cambia al momento, también mientras juegas.",
   "Less RAM": "Menos RAM",
   "Memory the game only keeps for the processor fills as it is used, not all at once. Saves up to 1.1 GB of the PC's memory. Applies at the next launch.": "La memoria que el juego reserva solo para el procesador se ocupa según se usa, no toda de golpe. Ahorra hasta 1,1 GB de RAM. Se aplica al volver a abrir el juego.",
   "Detailed log for tests": "Registro detallado para pruebas",

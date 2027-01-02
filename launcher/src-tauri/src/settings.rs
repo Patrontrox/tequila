@@ -466,7 +466,7 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 
 /// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
 /// runs, so those that can change in play do.
-fn native_tests() -> [FileSetting; 39] {
+fn native_tests() -> [FileSetting; 40] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -744,6 +744,13 @@ fn native_tests() -> [FileSetting; 39] {
             "less_ram",
             "Less RAM",
             "Memory the game only keeps for the processor fills as it is used, not all at once. Saves up to 1.1 GB of the PC's memory. Applies at the next launch.",
+            SWITCH,
+            "off",
+        ),
+        native(
+            "more_textures",
+            "Keep more textures",
+            "Textures that went out of sight stay on the card for longer, up to 2.5 GB, so that fewer are read again. For cards of 12 GB and more. It makes room by itself when memory runs short. Changes at once, also while you play.",
             SWITCH,
             "off",
         ),

@@ -2105,6 +2105,8 @@
         "setting.mirror_light.label": "Mirror light",
         "setting.mirror_quality.about": "Kvalita odrazů v zrcadlech.",
         "setting.mirror_quality.label": "Kvalita odrazů v zrcadlech",
+        "setting.more_textures.about": "Textury, které zmizely z dohledu, zůstanou na kartě déle, až 2,5 GB, takže se jich znovu načítá méně. Pro karty s 12 GB a více. Když paměť dochází, místo uvolní samo.",
+        "setting.more_textures.label": "Ponechat více textur",
         "setting.motion_blur.about": "Rozmazání pohybu ve hře.",
         "setting.motion_blur.label": "Rozmazání pohybu",
         "setting.motion_blur_limit.about": "Maximální délka rozmazání pohybu. Výchozí hodnota hry je 16.",

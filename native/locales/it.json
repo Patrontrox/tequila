@@ -2106,6 +2106,8 @@
         "setting.mirror_light.label": "Mirror light",
         "setting.mirror_quality.about": "Qualità dei riflessi degli specchi.",
         "setting.mirror_quality.label": "Qualità degli specchi",
+        "setting.more_textures.about": "Le texture uscite di vista restano più a lungo sulla scheda, fino a 2,5 GB, così se ne rileggono meno. Per schede da 12 GB in su. Se la memoria scarseggia libera spazio da solo.",
+        "setting.more_textures.label": "Conserva più texture",
         "setting.motion_blur.about": "Il motion blur del gioco.",
         "setting.motion_blur.label": "Motion blur",
         "setting.motion_blur_limit.about": "Sfocatura più lunga, il limite della lunghezza del motion blur (il valore predefinito del gioco è 16).",

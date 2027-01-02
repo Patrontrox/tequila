@@ -2105,6 +2105,8 @@
         "setting.mirror_light.label": "Mirror light",
         "setting.mirror_quality.about": "Chất lượng phản chiếu trong gương.",
         "setting.mirror_quality.label": "Chất lượng gương",
+        "setting.more_textures.about": "Kết cấu đã khuất ở lại trên card lâu hơn, tối đa 2,5 GB, để ít phải đọc lại. Dành cho card từ 12 GB. Khi thiếu bộ nhớ, tự nhường chỗ.",
+        "setting.more_textures.label": "Giữ nhiều kết cấu hơn",
         "setting.motion_blur.about": "Làm mờ chuyển động của game.",
         "setting.motion_blur.label": "Làm mờ chuyển động",
         "setting.motion_blur_limit.about": "Độ dài vệt mờ tối đa của làm mờ chuyển động (mặc định của game là 16).",

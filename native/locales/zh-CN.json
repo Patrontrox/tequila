@@ -2103,6 +2103,8 @@
         "setting.mirror_light.label": "镜中室内照明",
         "setting.mirror_quality.about": "low 低，medium 中，high 高，ultra 极高。 镜面反射质量。",
         "setting.mirror_quality.label": "镜面反射质量",
+        "setting.more_textures.about": "离开视野的纹理在显卡上保留更久，最多 2.5 GB，减少重复读取。适用于 12 GB 及以上的显卡。显存不足时会自动腾出空间。",
+        "setting.more_textures.label": "保留更多纹理",
         "setting.motion_blur.about": "off 关闭，on 开启。 游戏自带动态模糊。",
         "setting.motion_blur.label": "动态模糊",
         "setting.motion_blur_limit.about": "限制动态模糊的最大拖影长度。默认值为 16。",

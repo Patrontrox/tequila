@@ -228,6 +228,7 @@ export const nativeOnlyFields: string[] = [
   'memory_guard',
   'engine_functions',
   'less_ram',
+  'more_textures',
   'detailed_log',
 ]
 

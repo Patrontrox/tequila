@@ -2106,6 +2106,8 @@
         "setting.mirror_light.label": "Mirror light",
         "setting.mirror_quality.about": "Ayna yansıma kalitesi.",
         "setting.mirror_quality.label": "Ayna kalitesi",
+        "setting.more_textures.about": "Görünmeyen dokular kartta daha uzun kalır, en çok 2,5 GB, böylece daha azı yeniden okunur. 12 GB ve üstü kartlar için. Bellek azalınca kendiliğinden yer açar.",
+        "setting.more_textures.label": "Daha çok doku tut",
         "setting.motion_blur.about": "Oyunun hareket bulanıklığı.",
         "setting.motion_blur.label": "Hareket bulanıklığı",
         "setting.motion_blur_limit.about": "En uzun bulanıklık sınırı (varsayılan 16).",

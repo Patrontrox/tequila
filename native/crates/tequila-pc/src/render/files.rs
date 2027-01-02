@@ -71,15 +71,17 @@ const KEPT_CAP_GUARDED: u64 = 256 << 20;
 const KEPT_CAP_TRIM: u64 = 320 << 20;
 const KEPT_CAP_MIDDLE: u64 = 768 << 20;
 const KEPT_CAP_LARGE: u64 = 1536 << 20;
-/// With `LARP_PC_KEPT_ROOMY=1`: what a card that gives [`KEPT_ROOMY_FROM`] or more keeps while it has room ([`Recycle::limit`]).
+/// With `more_textures` (page Tests) or `LARP_PC_KEPT_ROOMY=1`: what a card that gives [`KEPT_ROOMY_FROM`] or more keeps while it has room ([`Recycle::limit`]).
 const KEPT_CAP_ROOMY: u64 = 2560 << 20;
 const KEPT_ROOMY_FROM: u64 = 10 << 30;
 
-/// `LARP_PC_KEPT_ROOMY=1`: a card that gives 10 GiB or more keeps up to 2,560 MiB of the textures nobody shows, while it has room. Nobody gets it
+/// `more_textures` in the page Tests, at once, else `LARP_PC_KEPT_ROOMY=1`: a card that gives 10 GiB or more keeps up to 2,560 MiB of the textures nobody shows, while it has room. Nobody gets it
 /// unasked: it is an experiment for cards with memory to spare.
 fn kept_roomy() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LARP_PC_KEPT_ROOMY").is_ok_and(|v| ["1", "on", "true", "yes"].iter().any(|on| v.trim().eq_ignore_ascii_case(on))))
+    crate::settings::trials::on(larp_game::settings::Ours::MoreTextures, || {
+        *ON.get_or_init(|| std::env::var("LARP_PC_KEPT_ROOMY").is_ok_and(|v| ["1", "on", "true", "yes"].iter().any(|on| v.trim().eq_ignore_ascii_case(on))))
+    })
 }
 /// The same if Windows does not say how much there is: bytes of such textures.
 const UNTOLD: u64 = 1 << 30;

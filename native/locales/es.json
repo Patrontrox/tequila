@@ -2107,6 +2107,8 @@
     "setting.mirror_light.label": "Luz en los espejos",
     "setting.mirror_quality.about": "Calidad de los reflejos de espejos.",
     "setting.mirror_quality.label": "Calidad de espejos",
+    "setting.more_textures.about": "Las texturas que salen de la vista se quedan más tiempo en la gráfica, hasta 2,5 GB, para no tener que volver a leerlas. Para tarjetas de 12 GB o más. Si falta memoria, deja sitio sola.",
+    "setting.more_textures.label": "Conservar más texturas",
     "setting.motion_blur.about": "El desenfoque de movimiento del juego.",
     "setting.motion_blur.label": "Desenfoque de movimiento",
     "setting.motion_blur_limit.about": "Desenfoque más largo, el límite de su longitud (el del juego es 16).",

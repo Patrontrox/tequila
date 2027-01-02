@@ -2109,6 +2109,8 @@
         "setting.mirror_light.label": "Mirror light",
         "setting.mirror_quality.about": "Qualität von Spiegelreflexionen.",
         "setting.mirror_quality.label": "Spiegelqualität",
+        "setting.more_textures.about": "Texturen, die aus dem Bild sind, bleiben länger auf der Karte, bis zu 2,5 GB, damit weniger neu gelesen werden. Für Karten ab 12 GB. Wird der Speicher knapp, macht es von selbst Platz.",
+        "setting.more_textures.label": "Mehr Texturen behalten",
         "setting.motion_blur.about": "Bewegungsunschärfe des Titels.",
         "setting.motion_blur.label": "Bewegungsunschärfe",
         "setting.motion_blur_limit.about": "Maximale Länge der Bewegungsunschärfe (Titelstandard ist 16).",

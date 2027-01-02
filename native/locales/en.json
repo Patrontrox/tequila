@@ -2106,6 +2106,8 @@
         "setting.mirror_light.label": "Mirror light",
         "setting.mirror_quality.about": "Quality of mirror reflections.",
         "setting.mirror_quality.label": "Mirror quality",
+        "setting.more_textures.about": "Textures that went out of sight stay on the card for longer, up to 2.5 GB, so that fewer are read again. For cards of 12 GB and more. It makes room by itself when memory runs short.",
+        "setting.more_textures.label": "Keep more textures",
         "setting.motion_blur.about": "The title's motion blur.",
         "setting.motion_blur.label": "Motion blur",
         "setting.motion_blur_limit.about": "Longest blur, the limit of the motion blur's length (the title's default is 16).",

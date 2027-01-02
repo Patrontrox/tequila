@@ -2109,6 +2109,8 @@
         "setting.mirror_light.label": "Mirror light",
         "setting.mirror_quality.about": "Qualité des reflets dans les miroirs.",
         "setting.mirror_quality.label": "Qualité miroirs",
+        "setting.more_textures.about": "Les textures sorties du champ restent plus longtemps sur la carte, jusqu'à 2,5 Go, pour en relire moins. Pour les cartes de 12 Go et plus. Libère la place tout seul si la mémoire manque.",
+        "setting.more_textures.label": "Garder plus de textures",
         "setting.motion_blur.about": "Flou de mouvement du titre.",
         "setting.motion_blur.label": "Flou de mouvement",
         "setting.motion_blur_limit.about": "Longueur maximale du flou de mouvement (16 par défaut).",
