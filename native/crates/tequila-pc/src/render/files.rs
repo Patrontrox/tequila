@@ -2174,16 +2174,20 @@ impl Files {
 
     /// What the books say of the textures a slot shows, for the log.
     pub(crate) fn said_of(&self, slot: u32) -> String {
-        let books = self.books();
-        let of = books.all.iter().filter_map(|(_, r)| r.as_deref()).filter_map(|r| r.slots.get(&slot).map(|s| (r, s.0)));
-        let all: Vec<String> = of
-            .map(|(r, turn)| {
+        // (Some ten thousands: the books are held for a few at a time.)
+        const AT_ONCE: usize = 256;
+        let mut all: Vec<String> = Vec::new();
+        for first in (0..).step_by(AT_ONCE) {
+            let books = self.books();
+            let Some(some) = books.all.get(first..).filter(|left| !left.is_empty()) else { break };
+            let of = some.iter().take(AT_ONCE).filter_map(|(_, r)| r.as_deref()).filter_map(|r| r.slots.get(&slot).map(|s| (r, s.0)));
+            all.extend(of.map(|(r, turn)| {
                 let own = r.own.as_ref().map(|p| format!(", the title's own at {:#x} (again: {}, left: {})", p.address, p.again, p.left));
                 let shown = r.shown.as_ref().map(|t| t.held);
                 let (what, open) = (&r.key[2..10], r.changes.iter().map(|c| (c.first, c.open, c.issued)).collect::<Vec<_>>());
                 format!("turn {turn}, {what:?} shown from {shown:?}, {} on their way, {} came, changes {open:?}{}", r.flying, r.came, own.unwrap_or_default())
-            })
-            .collect();
+            }));
+        }
         if all.is_empty() { "of nobody's".into() } else { all.join("; ") }
     }
 

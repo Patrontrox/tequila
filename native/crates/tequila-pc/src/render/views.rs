@@ -3340,7 +3340,10 @@ impl Views {
                 self.worth_coming.worth.fetch_sub(1, Release);
             }
             if n < 12 {
-                tracing::info!("PC renderer: slot {slot} ({w:#x}) was waited for in vain: {}", self.files.said_of(slot));
+                // (All textures are gone through for that, and this thread is in the middle of a list. Darner `b988c26b`, by way of Shiraz.)
+                let files = self.files.clone();
+                let says = move || tracing::info!("PC renderer: slot {slot} ({w:#x}) was waited for in vain {took} us; a moment later: {}", files.said_of(slot));
+                let _ = std::thread::Builder::new().name("pc-in-vain".into()).spawn(says);
             }
         }
         self.finish_fade(slot);
