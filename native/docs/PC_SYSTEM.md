@@ -520,6 +520,10 @@ are ordinary memory that Windows fills as it is used (`pieces::late`), and the l
 those bytes are opened by their address, with the catch described under "Memory", and the log has a warning ("are opened by their address"). As long as nobody has
 seen that this never comes, the switch stays off. How much it saves in play depends on how full the game makes them; that is not measured yet.
 
+The engine keeps each of its models in one of six pools and in one table of them all, and ends itself where either is full. `engine/object_room.rs` gives the
+largest pool 100,000 places in place of 55,000, and `engine/model_table.rs` the table as many more (60,000 to 105,000). Both come out of one heap of the engine's, which gets
+10 MiB more. `LARP_PC_MODEL_TABLE=0` leaves the table as the engine has it. Not seen in play.
+
 ## Memory goes back
 
 `system/trim.rs`, from Darner's RAM trim. When the PC has less than a tenth of its memory free (3 to 8 GB), what the graphics driver has mapped of its

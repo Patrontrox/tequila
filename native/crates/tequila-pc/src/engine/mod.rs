@@ -99,6 +99,7 @@ pub(crate) mod jobs;
 pub(crate) mod job_room;
 mod tick_cscene_b;
 
+pub(crate) mod model_table;
 pub(crate) mod object_room;
 pub(crate) mod order;
 mod packed_bvh;
@@ -357,6 +358,7 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
             job_wake::install(base);
         }
         object_room::install(base)?;
+        model_table::install(base);
         list_room::install(base)?;
         job_room::install(base)?;
         texture_sets::install(base);

@@ -32,13 +32,29 @@ lleva la estable 1.1.0.
    - sus seis shaders (cuatro de calcomanías, dos de agua) ya están en `shaders/replace`;
    - probó y descartó contar las referencias de memorias enteras: mejoró un tirón y empeoró el resto.
    Falta: su lista completa de descartes.
-2. Vertex 4.0.4, Omega, sludgemu, Clancy, Rafx, nyxia: leer el código.
-3. yotikz (196 programas sin pasos inútiles, 0,6 ms según su autor) y LarpRTX (estructuras de rayos que se rehacen, clásica).
-4. Shaders cortos de Mandy que difieren de los nuestros, de píxel y de malla.
+2. Leídos el 2 de enero:
+   - **Mandy**: entran la tabla de modelos (`aa9f1607b`; nuestro almacén tenía 100.000 huecos, pero la tabla que lo acompaña solo 60.000), la luz infinita en reflejos (`67c977d15`), la
+     pregunta del cero por sus bits (`3bd8b5ade`, `025626391`) y copiar solo lo escrito (`6ef00b432`). Ya teníamos sus siete programas de plantas y huesos (`568196797`), los gemelos de
+     malla (`LARP_PC_MESH_TWINS`) y la mirada antes de dormir (`update_spin.rs`). Fuera: `698272913` y `881a74048` (reflejos; su autora no los ha probado ni medido), `3ebe1e324` (un 1 %
+     del procesador como mucho). De `a7a7c61a6`, el cuelgue de
+     una animación ya lo evita `node_lock.rs`; lo otro no entra (nadie ha visto el fallo). Por traer: `53ccb4f6c` (filas de rayos, poco tiempo del procesador);
+   - **yotikz**: sus cuentas cortas ya estaban encendidas en NVIDIA (`FAST_FP`); lo demás, también cubierto;
+   - **Shiraz**: su lista de 1.143 parejas que esperaban no hace falta: aquí Preparar shaders compila todo el catálogo del motor;
+   - **Clancy**: casi todo viene de Mandy, Darner y Tequila; lo que se miró ya está;
+   - **Rafx**, **LarpRTX** y los dos basados en CNF: solo la versión clásica. Mirados por encima, no línea a línea;
+   - **Omega**, **sludgemu** y **nyxia**: otro tipo de motor (traducen la consola). Leídas las listas de cambios, no su código entero;
+   - **Vertex** 4.0.4: no publica su código.
 
 ## De la lista de Codex
 
-Ritmo de la generación de fotogramas, Reflex, texturas, Alt+Tab, compatibilidad con KZIOX, caché persistente de PSO, sincronización del trazado de rayos.
+Mirado en código el 2 de enero. Sin gráfica ni juego aquí no se cambia nada que dependa de medir:
+- **Reflex**: ya reparte solo entre nuestro freno y el de NVIDIA, y el interruptor `tick_pacing` deja elegir en vivo. Falta medir en la 5070 Ti;
+- **ritmo de la generación de fotogramas**: un reloj único, espera antes de leer el mando y paso al driver si los fotogramas se atascan. Falta un registro de una partida;
+- **Alt+Tab**: la ventana es sin bordes y no cambia el modo de la pantalla; no se ha encontrado un fallo leyendo. Falta un caso que se repita;
+- **gráfica perdida**: se detecta y queda en el informe del cierre; no se recupera en marcha;
+- **caché persistente de PSO**: la guardan Windows y el driver; `render/prepare.rs` lo compila todo antes de jugar y anota lo terminado. Una propia, como la de Miranda, está sin comparar;
+- **KZIOX**: no se puede comprobar sin el archivo del mod. Su autor dio permiso; falta que llegue;
+- **texturas** y **sincronización del trazado de rayos**: pendientes.
 
 ## Esperando
 

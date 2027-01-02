@@ -1507,6 +1507,7 @@ export default {
   "Debug variable LARP_PC_MAP_FPS_FIX": "Evita que el mapa y los menús se queden a 30 FPS si subiste el límite. Con 0 se queda como en el motor.",
   "Debug variable LARP_PC_MESH_2EE0": "Con 1 usa nuestra versión de uno de los shaders de geometría. Apagado por defecto.",
   "Debug variable LARP_PC_MESH_TWINS": "=0 usa los programas de malla mejorados solo donde coinciden exactamente, y no en los que tienen el mismo código con otro nombre.",
+  "Debug variable LARP_PC_MODEL_TABLE": "Más huecos en la lista de todos los modelos del motor, para que una escena muy llena no cierre el juego. 0 deja los del juego.",
   "Debug variable LARP_PC_NATIVE_SHADERS": "Usa los shaders que Tequila trae hechos para esta versión. Con 0 usa los traducidos del juego.",
   "Debug variable LARP_PC_NO_DROP_ONCE": "=0 vuelve a saltarse cualquier objeto cuando se acaba el tiempo del fotograma, como en la 0.8.3-rc2. Pueden faltar cosas un instante.",
   "Debug variable LARP_PC_NO_MARKER_SPLIT": "Las marcas del motor no cortan la lista de dibujo que está abierta.",

@@ -37,7 +37,7 @@ const LARGE_PLACES: u32 = 1_100;
 /// Where the engine asks for the fourth pool's, and how many there are now. (A place has 17 bits, too.)
 const TASKS_AT: usize = 0x05AB_B940;
 const TASKS_ASKS: [u8; 5] = [0xE8, 0xFB, 0x35, 0x61, 0xFF]; // call +0x50cef40
-const TASKS_PLACES: u32 = 100_000;
+pub(super) const TASKS_PLACES: u32 = 100_000;
 
 /// Where the engine has the pools' addresses, and in a pool: how many places there are, and how many are in use.
 const POOL: usize = 0x098F_1478;

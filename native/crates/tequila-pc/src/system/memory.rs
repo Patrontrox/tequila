@@ -179,7 +179,9 @@ extern "system" fn region(at: usize, bytes: usize, kind: u32, by: u64, access: u
 
 /// Two of the game's heaps, by how large they are ([`HEAP_SIZES`]): in play the card asked to see the first of its heaps and the shared one, never these.
 /// (That the processor alone uses the first of them is also what EngineHook and QFV found, `hybrid_cpu_heaps`; GPL-3.0-or-later.)
-const PROCESSORS: [usize; 2] = [0x2330_0000, 0x2540_0000];
+/// (The second a third time, with more room in it: `engine::model_table`.)
+pub(crate) const PROCESSORS: [usize; 3] = [0x2330_0000, 0x2540_0000, 0x2540_0000 + MORE_FOR_MODELS];
+pub(crate) const MORE_FOR_MODELS: usize = 10 << 20;
 
 /// `less_ram` in the page Tests, else `LARP_PC_LESS_RAM=1`. Off unless asked for.
 fn less_ram() -> bool {
@@ -557,6 +559,8 @@ pub(super) unsafe fn install(base: usize) -> Result<(), String> {
         replace(0x1E8_6440, &[0x55, 0x41, 0x57, 0x41, 0x56], frames as *const () as usize)?;
         replace(0x221_A620, &[0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x28], hand_out as *const () as usize)?;
         for (rva, was, gets) in HEAP_SIZES {
+            // (As much more where the engine's table of models grew: that one comes out of this heap. The larger console's has it already.)
+            let gets = if rva == 0x618_6280 { gets + crate::engine::model_table::room() } else { gets };
             larp_loader::patch(base + rva, &was.to_le_bytes(), &gets.to_le_bytes()).map_err(|e| format!("a heap's size at +{rva:x}: {e}"))?;
         }
         let (rva, was, gets) = SHARED_PAGES;

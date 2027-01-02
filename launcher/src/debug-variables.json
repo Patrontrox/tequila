@@ -679,6 +679,7 @@
 {"name": "LARP_PC_MAP_SCRATCH"},
 {"name": "LARP_PC_MESH_2EE0", "about": "LARP_PC_MESH_TWINS=0: an embedded mesh program runs for its own hash alone, not for the others with the same code (Pack::twin). LARP_PC_MESH_2EE0=1 opts back into the embedded 2ee026ab4e20bbd5 mesh override (off by default).", "value": "1"},
 {"name": "LARP_PC_MESH_TWINS", "about": "LARP_TOWER_WINDOWS=0 returns the two surfaces with lit windows of WINDOWS to it. LARP_PC_MESH_TWINS=0: an embedded mesh program runs for its own hash alone, not for the others with the same code (Pack::twin).", "value": "0"},
+{"name": "LARP_PC_MODEL_TABLE", "about": "Places in the engine's table of all its models, as many more as their pool got (LARP_PC_MODEL_TABLE)"},
 {"name": "LARP_PC_NATIVE_SHADERS", "about": "For the usual form, a swap folder wins over verified DXIL embedded in the executable, then the pack supplies form 83 or 0. LARP_PC_NATIVE_SHADERS=0 disables only the embedded programs.", "value": "0"},
 {"name": "LARP_PC_NO_DROP_ONCE", "about": "LARP_PC_NO_DROP_ONCE=0: every draw in the world is left out once the frame's budget is spent, as in 0.8.3-rc2.", "value": "0"},
 {"name": "LARP_PC_NO_MARKER_SPLIT", "about": "Under LARP_PC_NO_MARKER_SPLIT, +0x50403a0 -> +0x7270 -> flush executes while our D3D12 list stays open: forward pending engine barriers into c.inbox and never close Recorder::open."},
