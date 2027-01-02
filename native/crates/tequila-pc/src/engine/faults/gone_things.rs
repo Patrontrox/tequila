@@ -62,6 +62,10 @@ fn r12(ctx: &mut CONTEXT) -> &mut u64 {
     &mut ctx.R12
 }
 
+fn r14(ctx: &mut CONTEXT) -> &mut u64 {
+    &mut ctx.R14
+}
+
 /// What is wrong at a place.
 enum Fault {
     /// A read through `register`, which holds `holds` (what the engine made of nothing), at `field` behind it.
@@ -80,9 +84,9 @@ enum Fault {
 
 /// Bytes read in the place of an object that is not there, on a boundary any of the engine's reads can ask for.
 #[repr(C, align(64))]
-struct Bytes([f32; 16]);
+struct Bytes([f32; 0x180 / 4]);
 
-static ZEROS: Bytes = Bytes([0.; 16]);
+static ZEROS: Bytes = Bytes([0.; 0x180 / 4]);
 
 /// The part with a vehicle's items as the engine makes it new, before it fills it in from the vehicle's model: memory set to 0,
 /// and then what +0x32fc90 writes (the list at 0x320) and, called by it, +0xb9850 and +0xb98f0 (the rest). Of that, what the
@@ -132,6 +136,12 @@ const fn look(at: usize, register: Register, holds: u64, field: u64, code: &'sta
     Place { at, fault: Fault::Reads { register, holds, field }, answer: Answer::AsNew, code, what }
 }
 
+/// A read of what is asked how fast it moves at a point: of an object of zeros the engine says that it stands still.
+const fn still(at: usize, field: u64, code: &'static [(usize, Code)]) -> Place {
+    let what = "what was asked how fast it moves, as the ground under a wheel is, was gone: it stands still";
+    Place { at, fault: reads(r14, field), answer: Answer::Zeros, code, what }
+}
+
 /// Whether the parent in `rsi` has room for the object in `rdi` from its first matrix on: for this one frame its parts
 /// then stand in a neighbour's place.
 fn parent_has_room(ctx: &CONTEXT) -> bool {
@@ -154,7 +164,39 @@ const fn no_slot(at: usize, field: u64, code: &'static [(usize, Code)]) -> Place
     }
 }
 
-static PLACES: [Place; 19] = [
+static PLACES: [Place; 22] = [
+    // How fast something moves at a point, which a vehicle asks of the ground under each wheel. It looks the ground up several times and tests all but the
+    // last look ([`super::super::wheelguard`]), and another thread may let the ground go later still. An object of zeros is fixed to nothing, is no part of
+    // another and has no body: the engine then answers 0 by its own way, as for ground that does not move, and gives back the lock it took right before the
+    // first of the two reads. The second is the first one's for a thread that had the lock already. (Mandy `a626b627b`, by way of Shiraz `e6ba71bc`.)
+    still(
+        0x26_ea7a,
+        0x38,
+        &[
+            (0x26_ea77, Code(16, 0x61b5_f8c4_0dd4_8f6a)),
+            (0x26_e903, Code(21, 0xcef6_a12f_bbe9_7a73)),
+            (0x26_e9f8, Code(20, 0x3ad2_e482_bec7_8bb8)),
+            (0x26_ebd2, Code(18, 0xb7e6_50ec_7503_9344)),
+        ],
+    ),
+    still(
+        0x26_e903,
+        0x156,
+        &[
+            (0x26_e903, Code(21, 0xcef6_a12f_bbe9_7a73)),
+            (0x26_e9f8, Code(20, 0x3ad2_e482_bec7_8bb8)),
+            (0x26_ebd2, Code(18, 0xb7e6_50ec_7503_9344)),
+        ],
+    ),
+    // Two questions in a row for a part of an object: the engine looks whether there is one the first time alone, and the second time it was gone. (Mandy,
+    // by way of Shiraz `21c180e3`.)
+    Place {
+        at: 0x19b_b7f5,
+        fault: reads(rax, 0x9c),
+        answer: Answer::At(0x19b_b7d1, None),
+        code: &[(0x19b_b7c0, Code(59, 0x2ada_cffd_df3a_69d0))],
+        what: "a part of an object went between two looks at it: as if it had none",
+    },
     // What an object has of its own in one of the engine's tables. Nearly all who ask look at the answer, which may be nothing; who asks for an object
     // found by its number may come with none. (Mandy, `5d09aae8b`.)
     Place {
@@ -534,6 +576,26 @@ mod tests {
         assert_eq!(at, 0x73_6546, "the same read again");
         // SAFETY: the bytes the register now holds the address of.
         assert_eq!(unsafe { *((record + 0x1a) as *const u8) } & 0x20, 0);
+    }
+
+    /// What is gone stands still, by the same read of an object that has no more than zeros as far as the engine reads one.
+    #[test]
+    fn what_is_gone_stands_still() {
+        for (at, field) in [(0x26_ea7a, 0x38), (0x26_e903, 0x156)] {
+            let asked = |holds: u64, address: u64, stands: fn(usize, &Code) -> bool| {
+                let (mut fault, mut ctx) = faulting(place(at));
+                (ctx.R14, fault.ExceptionInformation[1]) = (holds, address as usize);
+                let goes = answer(place(at), BASE_AT, &fault, &mut ctx, stands);
+                assert_eq!(ctx.Rip, (BASE_AT + at) as u64, "the same read again, or none");
+                assert_eq!(ctx.R14, if goes { ZEROS.0.as_ptr() as u64 } else { holds });
+                goes
+            };
+            assert!(asked(0, field, there), "{at:#x}");
+            assert!(!asked(0, field + 8, there) && !asked(0x7777, 0x7777 + field, there), "{at:#x}: another read");
+            assert!(!asked(0, field, |_, _| false), "{at:#x}: other code");
+        }
+        assert!(size_of::<Bytes>() > 0x156 && ZEROS.0.iter().all(|number| number.to_bits() == 0));
+        assert_eq!(goes_on(0x19b_b7f5), (0x19b_b7d1, 0), "a part that went between two looks");
     }
 
     /// A vehicle without the part with its items, as its look is made and kept up: once the engine leaves by the end it has, and

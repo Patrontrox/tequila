@@ -461,7 +461,7 @@ thread_local! {
 }
 
 /// Counts an answer for `place` on this thread: false once it repeats without the engine getting on.
-fn gets_on(place: usize, now: Instant) -> bool {
+pub(crate) fn gets_on(place: usize, now: Instant) -> bool {
     REPEAT
         .try_with(|repeat| {
             let (last, since, times) = repeat.get();

@@ -103,6 +103,7 @@ pub(crate) mod model_table;
 pub(crate) mod object_room;
 pub(crate) mod order;
 mod packed_bvh;
+mod lost_reaction;
 mod page_transitions;
 mod patch_pair;
 mod people;
@@ -491,6 +492,7 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     interior_bounds::install(base);
     entity_components::install(base);
     page_transitions::install(base);
+    lost_reaction::install(base);
     model_check::install(base);
     // (A walk the update tick waits for, and the order of a frame's lamps, unless `LARP_ANIM_WALK=0` and `LARP_LAMP_SORT=0`.)
     anim_walk::install(base);

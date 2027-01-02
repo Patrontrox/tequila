@@ -29,6 +29,10 @@ pub(super) fn install(base: usize) {
         tracing::info!("a script's field of no object: {}", if on { "reads as zero" } else { "left to crash, not for this program" });
         let on = larp_loader::enable_script_list_guard(build, base);
         tracing::info!("a script's entry of no list: {}", if on { "reads as zero" } else { "left to crash, not for this program" });
+        match larp_loader::enable_script_reads(build, base) {
+            Some((reads, copies)) => tracing::info!("a script's other reads through nothing: zero, at {reads} places and {copies} copies"),
+            None => tracing::info!("a script's other reads through nothing: left to crash, not for this program"),
+        }
     }
     // Reads through nothing and stops where the engine has an answer of its own for "none" ([`larp_loader::title_faults_passed`]). (The group "halves" is
     // `broken_halves`'s.)
@@ -73,6 +77,9 @@ fn doubled(said: u64, now: u64) -> bool {
 
 /// Says what the handler of crashes let go on; it must not log itself. (At every picture, also before there is a world: that is when a start would hang.)
 pub(crate) fn say_stops() {
+    if let Some(line) = larp_loader::script_reads_notice() {
+        tracing::warn!("{line}");
+    }
     const GROUPS: usize = larp_loader::TITLE_FAULTS.len();
     static SAID: Mutex<[u64; GROUPS]> = Mutex::new([0; GROUPS]);
     let now = larp_loader::title_faults_passed();
