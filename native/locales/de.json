@@ -2029,6 +2029,8 @@
         "setting.exposure.label": "Belichtung",
         "setting.f10_style.about": "Tequila: translucent Liquid Glass menu (default). Game: dark monochrome style matching the game's own pause and settings menu. Applies at once.",
         "setting.f10_style.label": "F10 menu style",
+        "setting.far_simulation.about": "Menschen, Autos, Geräusche und Nachladen werden in der Ferne oder außer Sicht seltener aktualisiert, das entlastet den Prozessor in der Stadt. Was nah ist, worauf du zielst und Kämpfe bleiben gleich. Fernes kann sich weniger gleichmäßig bewegen.",
+        "setting.far_simulation.label": "Fernes seltener simulieren",
         "setting.farther_reflections.about": "Autos und Menschen erscheinen ab etwa 300 m in Spiegelungen statt ab 100 bis 150 m. Sichtbar auf nassen Straßen und in Fenstern. Kostet einige FPS.",
         "setting.farther_reflections.label": "Autos und Menschen in fernen Spiegelungen",
         "setting.fast_reads.about": "Der Prozessor liest in größeren Stücken, was im Speicher der Grafikkarte liegt. Weniger Warten, während ein Bild vorbereitet wird. Das Bild bleibt gleich.",

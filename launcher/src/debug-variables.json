@@ -589,6 +589,7 @@
 {"name": "LARP_PC_EH_REPAIRS", "about": "So jobs that wait for the same end go together (gathered): 64 textures that get finer twice at a time make two lists and not 65. LARP_PC_EH_REPAIRS=0: one list, with the barriers, as before.", "value": "0"},
 {"name": "LARP_PC_ENGINE_TEX_OPT", "about": "LARP_PC_FAST_TEX_UPGRADES=0 restores the previous tiers and thresholds, and LARP_PC_ENGINE_TEX_OPT=0 the 8 GB tier's single threshold (no GAP).", "value": "0"},
 {"name": "LARP_PC_ESTIMATE_CHECK_VIEW", "about": "SAFETY: as for seen, the caller holds the bound records."},
+{"name": "LARP_PC_FAR_SIMULATION", "about": "far_simulation on the Tests page, else LARP_PC_FAR_SIMULATION=1.", "value": "1"},
 {"name": "LARP_PC_FAST_CACHE_CODEC", "about": "GPL-3.0-or-later Unpacks for DirectStorage with the processor: what the Fast-Stream Cache keeps as LZ4 (LARP_PC_FAST_CACHE_CODEC=lz4).", "value": "lz4"},
 {"name": "LARP_PC_FAST_CACHE_THREADS", "about": "How many unpack: 2 to 4 by the processor's threads, or LARP_PC_FAST_CACHE_THREADS (1 to 16)."},
 {"name": "LARP_PC_FAST_TARGET_BIND", "about": "LARP_PC_FAST_TARGET_BIND=0: restore legacy target lookup, heap-start COM query, per-plane Arc<Tex> cloning on bind, and owned Bound storage in Tracker::bound.", "value": "0"},

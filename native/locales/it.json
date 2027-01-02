@@ -2026,6 +2026,8 @@
         "setting.exposure.label": "Esposizione",
         "setting.f10_style.about": "Tequila: translucent Liquid Glass menu (default). Game: dark monochrome style matching the game's own pause and settings menu. Applies at once.",
         "setting.f10_style.label": "F10 menu style",
+        "setting.far_simulation.about": "Persone, auto, suoni e caricamenti lontani o fuori vista si aggiornano meno spesso, così il processore lavora meno in città. Ciò che è vicino, ciò che miri e gli scontri restano uguali. Ciò che è lontano può muoversi in modo meno fluido.",
+        "setting.far_simulation.label": "Simula meno spesso ciò che è lontano",
         "setting.farther_reflections.about": "Auto e persone compaiono nei riflessi da circa 300 m, non da 100-150 m. Si nota sulle strade bagnate e nelle vetrine. Costa qualche FPS.",
         "setting.farther_reflections.label": "Auto e persone nei riflessi lontani",
         "setting.fast_reads.about": "Il processore legge in blocchi più grandi ciò che si trova nella memoria della scheda grafica. Meno attesa mentre si prepara un fotogramma. L'immagine resta uguale.",

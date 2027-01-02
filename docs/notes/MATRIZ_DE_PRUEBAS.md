@@ -41,6 +41,7 @@ Clases de prueba, de menos a más: **código** (solo leído), **sintética** (pr
 | `tick_pacing` | prueba | sintética | tiempos entre cuadros con x3 y x4 |
 | `texture_pacing` | normal | sintética | vídeo de un giro rápido en coche |
 | `memory_guard` | no | sintética | 20 minutos de juego con la memoria casi llena |
+| `far_simulation` | no | ninguna: solo compila y compara el programa | ms de procesador y fps en una calle llena de día, sí y no; mirar cómo se mueve la gente a lo lejos |
 | `less_ram` | no | sintética | registro de una sesión, sí y no |
 | `more_textures` | no | medida por otros (RTX 4090, clásica) | la misma vuelta en coche dos veces, sí y no: tirones y memoria de la gráfica; cambia al momento |
 | `detailed_log` | no | sintética | nada: es para medir |

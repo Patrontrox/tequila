@@ -2025,6 +2025,8 @@
         "setting.exposure.label": "Phơi sáng",
         "setting.f10_style.about": "Tequila: translucent Liquid Glass menu (default). Game: dark monochrome style matching the game's own pause and settings menu. Applies at once.",
         "setting.f10_style.label": "F10 menu style",
+        "setting.far_simulation.about": "Người, xe, âm thanh và việc nạp dữ liệu ở xa hoặc ngoài tầm nhìn được cập nhật ít hơn, giúp bộ xử lý nhẹ việc trong thành phố. Những gì ở gần, mục tiêu bạn ngắm và các cuộc đánh nhau vẫn như cũ. Vật ở xa có thể chuyển động kém mượt hơn.",
+        "setting.far_simulation.label": "Mô phỏng vật ở xa ít hơn",
         "setting.farther_reflections.about": "Xe và người có trong phản chiếu từ khoảng 300 m, thay vì 100 đến 150 m. Thấy rõ trên đường ướt và cửa kính. Tốn một ít FPS.",
         "setting.farther_reflections.label": "Xe và người trong phản chiếu xa",
         "setting.fast_reads.about": "Bộ xử lý đọc dữ liệu trong bộ nhớ của card đồ họa theo từng khối lớn hơn. Bớt chờ đợi khi chuẩn bị khung hình. Hình ảnh không thay đổi.",

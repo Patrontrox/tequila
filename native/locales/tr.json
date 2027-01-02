@@ -2026,6 +2026,8 @@
         "setting.exposure.label": "Pozlama",
         "setting.f10_style.about": "Tequila: translucent Liquid Glass menu (default). Game: dark monochrome style matching the game's own pause and settings menu. Applies at once.",
         "setting.f10_style.label": "F10 menu style",
+        "setting.far_simulation.about": "Uzaktaki veya görünmeyen insanlar, araçlar, sesler ve yüklemeler daha seyrek güncellenir; şehirde işlemcinin yükü azalır. Yakınındakiler, nişan aldıkların ve kavgalar aynı kalır. Uzaktakiler daha az akıcı hareket edebilir.",
+        "setting.far_simulation.label": "Uzaktakileri daha seyrek hesapla",
         "setting.farther_reflections.about": "Araçlar ve insanlar yansımalarda 100-150 m yerine yaklaşık 300 m'den itibaren görünür. Islak yollarda ve camlarda fark edilir. Biraz FPS düşürür.",
         "setting.farther_reflections.label": "Uzak yansımalarda araç ve insanlar",
         "setting.fast_reads.about": "İşlemci, ekran kartının belleğindeki verileri daha büyük parçalar hâlinde okur. Kare hazırlanırken daha az beklenir. Görüntü aynı kalır.",

@@ -41,6 +41,7 @@ Solo puede funcionar un path tracing a la vez. «Path Tracing» y «Path Tracing
 | Los hilos ceden el sitio | Activado | al momento |
 | Un núcleo para cada hilo de dibujo | Activado | al abrir el juego |
 | Funciones del motor más rápidas | Activado | al abrir el juego |
+| Simular menos lo lejano (a partir de la test.29) | Activado | al abrir el juego |
 | Menos RAM | Activado | al abrir el juego |
 | Conservar más texturas (a partir de la test.29) | Activado | al momento |
 
@@ -102,6 +103,7 @@ Cierra el juego entre una y otra. Todo lo demás se queda igual.
 | Reflejos con manchas o restos de otra cosa (sin path tracing) | Reflejos con menos memoria de vídeo |
 | Paredes negras | Nuestros shaders de fachadas |
 | Falta un objeto o parpadea su forma | Formas como programas de vértices |
+| La gente o los coches a lo lejos se mueven a saltos, o se cierra al arrancar | Simular menos lo lejano |
 | Tirones nuevos en la ciudad | Un núcleo para cada hilo de dibujo; después Los hilos ceden el sitio |
 | Texturas que no cargan o tirones al conducir rápido | Almacén rápido de texturas |
 | Se cierra o se cuelga | Menos RAM y Funciones del motor más rápidas; guarda el registro |

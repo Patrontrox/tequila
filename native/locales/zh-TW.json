@@ -2028,6 +2028,8 @@
         "setting.exposure.label": "曝光",
         "setting.f10_style.about": "Tequila：半透明液態玻璃選單（預設）。Game：比照遊戲原生暫停與設定選單的深色單色風格。立即生效。",
         "setting.f10_style.label": "F10 選單風格",
+        "setting.far_simulation.about": "遠處或視野外的行人、車輛、聲音和載入更新得較少，減輕處理器在城市中的負擔。近處、瞄準的目標和打鬥保持不變。遠處的動作可能不夠平滑。",
+        "setting.far_simulation.label": "降低遠處的模擬頻率",
         "setting.farther_reflections.about": "車輛和行人約從 300 公尺起出現在光追反射中，而不是 100 至 150 公尺。在濕滑路面和櫥窗上可見。會損失少量 FPS。",
         "setting.farther_reflections.label": "遠處反射中的車輛和行人",
         "setting.fast_reads.about": "處理器以更大的區塊讀取顯示卡記憶體中的資料。準備每一幀時等待更少。畫面不變。",

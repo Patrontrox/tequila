@@ -496,7 +496,7 @@ fn native_picture_and_effects() -> [FileSetting; 8] {
 
 /// What is still being tried, and what helps to find where a fault comes from: the tab Tests, and a page of F10. The game follows the file while it
 /// runs, so those that can change in play do.
-fn native_tests() -> [FileSetting; 42] {
+fn native_tests() -> [FileSetting; 43] {
     use title::Choice;
     const fn c(text: &'static str, value: f64) -> Choice {
         Choice { text, value }
@@ -774,6 +774,13 @@ fn native_tests() -> [FileSetting; 42] {
             "less_ram",
             "Less RAM",
             "Memory the game only keeps for the processor fills as it is used, not all at once. Saves up to 1.1 GB of the PC's memory. Applies at the next launch.",
+            SWITCH,
+            "off",
+        ),
+        native(
+            "far_simulation",
+            "Simulate far things less often",
+            "People, cars, sounds and streaming that are far away or out of sight are updated less often, which leaves the processor less to do in a city. What is near you, what you aim at and fights stay as they are. What is far may move less evenly. Applies at the next launch.",
             SWITCH,
             "off",
         ),

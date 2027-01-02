@@ -2028,6 +2028,8 @@
         "setting.exposure.label": "Экспозиция",
         "setting.f10_style.about": "Tequila: translucent Liquid Glass menu (default). Game: dark monochrome style matching the game's own pause and settings menu. Applies at once.",
         "setting.f10_style.label": "F10 menu style",
+        "setting.far_simulation.about": "Люди, машины, звуки и загрузка вдали или вне поля зрения обновляются реже, и процессору в городе легче. То, что рядом, цель под прицелом и драки остаются прежними. Далёкое может двигаться менее плавно.",
+        "setting.far_simulation.label": "Реже обновлять далёкое",
         "setting.farther_reflections.about": "Машины и люди видны в отражениях примерно с 300 м, а не со 100–150 м. Заметно на мокрых дорогах и в витринах. Стоит немного FPS.",
         "setting.farther_reflections.label": "Машины и люди в дальних отражениях",
         "setting.fast_reads.about": "Процессор читает данные из памяти видеокарты более крупными частями. Меньше ожидания при подготовке кадра. Изображение не меняется.",

@@ -32,7 +32,9 @@ lleva la estable 1.1.0.
    - sus seis shaders (cuatro de calcomanías, dos de agua) ya están en `shaders/replace`;
    - probó y descartó contar las referencias de memorias enteras: mejoró un tirón y empeoró el resto.
    Falta: su lista completa de descartes.
-2. Leídos el 2 de enero:
+2. Direcciones del juego que otros repos tocan y nosotros no (2 de enero, por programa, 58 de 208 copias): de ahí sale **simular menos lo lejano** (PengVIn y Mandy), que entra apagado en
+   Pruebas. Por mirar de esa lista: `seen`, `grids` y `curves` de `leonida-sooner` (Mandy; su autora no vio ganancia en parte de ellos) y el resto de copias.
+   Leídos el 2 de enero:
    - **Mandy**: entran la tabla de modelos (`aa9f1607b`; nuestro almacén tenía 100.000 huecos, pero la tabla que lo acompaña solo 60.000), la luz infinita en reflejos (`67c977d15`), la
      pregunta del cero por sus bits (`3bd8b5ade`, `025626391`) y copiar solo lo escrito (`6ef00b432`). Ya teníamos sus siete programas de plantas y huesos (`568196797`), los gemelos de
      malla (`LARP_PC_MESH_TWINS`) y la mirada antes de dormir (`update_spin.rs`). Fuera: `698272913` y `881a74048` (reflejos; su autora no los ha probado ni medido), `3ebe1e324` (un 1 %

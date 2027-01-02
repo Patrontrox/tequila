@@ -2029,6 +2029,8 @@
         "setting.exposure.label": "Exposition",
         "setting.f10_style.about": "Tequila: translucent Liquid Glass menu (default). Game: dark monochrome style matching the game's own pause and settings menu. Applies at once.",
         "setting.f10_style.label": "F10 menu style",
+        "setting.far_simulation.about": "Les gens, voitures, sons et chargements lointains ou hors de vue sont mis à jour moins souvent, ce qui soulage le processeur en ville. Ce qui est proche, ce que vous visez et les combats ne changent pas. Le lointain peut bouger moins régulièrement.",
+        "setting.far_simulation.label": "Simuler moins souvent le lointain",
         "setting.farther_reflections.about": "Voitures et piétons apparaissent dans les reflets dès 300 m environ, au lieu de 100 à 150 m. Visible sur route mouillée et dans les vitrines. Coûte quelques FPS.",
         "setting.farther_reflections.label": "Voitures et piétons dans les reflets lointains",
         "setting.fast_reads.about": "Le processeur lit par plus gros morceaux ce qui se trouve dans la mémoire de la carte graphique. Moins d'attente pendant la préparation d'une image. L'image reste la même.",

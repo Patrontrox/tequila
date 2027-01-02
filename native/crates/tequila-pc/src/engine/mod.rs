@@ -54,6 +54,7 @@ pub(crate) unsafe fn install_exit_game(base: usize) {
 }
 mod fade_in;
 mod far_objects;
+mod fast_sim;
 pub(crate) mod fast_startup;
 pub(crate) mod faults;
 pub(crate) mod finer;
@@ -176,6 +177,7 @@ mod update_profile;
 mod uploads;
 mod update_spin;
 mod vehicle_lod_distances;
+mod not_there;
 mod vehcontacts;
 mod vehfree;
 mod vehlock;
@@ -320,6 +322,8 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         buffer_deadline::install(crate::title::BUILD, base)?;
         early::install(crate::title::BUILD, base)?;
         visible::install(crate::title::BUILD, base)?;
+        // (Before `reflected` and all others that change what it compares.)
+        fast_sim::install(base)?;
         shared_pages::install(crate::title::BUILD, base);
         bvh_pool::install(crate::title::BUILD, base, crate::render::card_memory());
         packed_bvh::install(crate::title::BUILD, base);
@@ -442,6 +446,8 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     tick_4dcd::install(base);
     // SAFETY: by contract.
     unsafe { vehcontacts::install(crate::title::BUILD, base) };
+    // SAFETY: as above.
+    unsafe { not_there::install(base) };
     node_lock::install(crate::title::BUILD, base);
     node_wait::install(crate::title::BUILD, base);
     lock_retry::install(crate::title::BUILD, base);

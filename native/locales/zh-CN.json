@@ -2023,6 +2023,8 @@
         "setting.exposure.label": "曝光",
         "setting.f10_style.about": "tequila 半透明玻璃菜单（默认），game 游戏原生深色菜单。 切换后立即生效。",
         "setting.f10_style.label": "F10 菜单风格",
+        "setting.far_simulation.about": "远处或视野外的行人、车辆、声音和加载更新得更少，减轻处理器在城市中的负担。近处、瞄准的目标和打斗保持不变。远处的动作可能不够平滑。",
+        "setting.far_simulation.label": "降低远处的模拟频率",
         "setting.farther_reflections.about": "车辆和行人约从 300 米起出现在光追反射中，而不是 100 至 150 米。在湿滑路面和橱窗上可见。会损失少量 FPS。",
         "setting.farther_reflections.label": "远处反射中的车辆和行人",
         "setting.fast_reads.about": "处理器以更大的块读取显卡内存中的数据。准备每一帧时等待更少。画面不变。",

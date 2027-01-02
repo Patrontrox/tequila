@@ -302,6 +302,8 @@ pub enum Ours {
     EngineFunctions,
     /// The heaps only the processor uses come into memory as they are used.
     LessRam,
+    /// What is far or out of sight is simulated less often (`engine::fast_sim`).
+    FarSimulation,
     /// Up to 2,560 MiB of the textures nobody shows stay on the card while it has room (`render/files.rs`).
     MoreTextures,
     /// Of buffers the engine fills in part only that part is looked at (`render/written.rs`).
@@ -492,7 +494,7 @@ impl Ours {
     pub const fn usual(self) -> &'static str {
         match self {
             Self::DolbyVision | Self::SteadyLight | Self::SofterShadows => "off",
-            Ours::SteadyLeaves | Ours::LeafShadows | Ours::SharedRays | Ours::ShorterLights | Ours::EngineFunctions | Ours::LessRam | Ours::MoreTextures | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog | Ours::FartherReflections | Ours::LightsFirst | Ours::WorkersYield | Ours::CoresApart | Ours::CardLoad => "off",
+            Ours::SteadyLeaves | Ours::LeafShadows | Ours::SharedRays | Ours::ShorterLights | Ours::EngineFunctions | Ours::LessRam | Ours::FarSimulation | Ours::MoreTextures | Ours::MemoryGuard | Ours::RrWater | Ours::DetailedLog | Ours::FartherReflections | Ours::LightsFirst | Ours::WorkersYield | Ours::CoresApart | Ours::CardLoad => "off",
             Ours::FineHair | Ours::WrittenParts | Ours::RayGroups | Ours::ReflexWithin | Ours::GlassGuard | Ours::FacadePrograms | Ours::FineReflections | Ours::WorkersLook | Ours::GatesApart | Ours::FastReads | Ours::SeeThroughAhead | Ours::TracedGlow | Ours::TracedWater | Ours::TracedGlass => "on",
             Ours::TickPacing => "try",
             Ours::LightingParts | Ours::SideBySide => "auto",
@@ -2965,6 +2967,15 @@ pub const SETTINGS: &[Setting] = &[
         Ours::LessRam,
         SWITCH,
         When::Start("the game asks for its heaps once, as it starts"),
+        None,
+    ),
+    ours(
+        "far_simulation",
+        "Simulate far things less often",
+        "People, cars, sounds and streaming that are far away or out of sight are updated less often, which leaves the processor less to do in a city. What is near you, what you aim at and fights stay as they are. What is far may move less evenly.",
+        Ours::FarSimulation,
+        SWITCH,
+        When::Start("the title's code is patched for it once, before it runs"),
         None,
     ),
     ours(
