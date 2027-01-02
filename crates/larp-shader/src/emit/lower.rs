@@ -711,6 +711,20 @@ pub(crate) const SOUND_LEGACY_MULS: &[u64] = &[
     // Decal classification and evaluation passes whose legacy multiplies must stay finite.
     0xb96880482a17f632,
     0xc4183d3cbee28e8e,
+    // More that weigh a ray of the reflections by 1 / (1 + its light): for endless light the weight is 0, and the ray has to count for nothing.
+    // (From Mandy `67c977d15` by underlight3d, GPL-3.0-or-later, whose other thirteen are above.)
+    0x0ffd3b911e35e7d0,
+    0x3c9d23fa83d63d43,
+    0x5bd8c98d531f1ffb,
+    0x70b205a9bd63b9f0,
+    0xb1ef93ea4cf24e66,
+    0xc2e79432ea3aa5fe,
+    0xc6e25bcbf786246b,
+    0x068786c4b7e04851,
+    0x780546beec578f2c,
+    0xcdaa46da629ca631,
+    0xefa08e9c39dd660b,
+    0xa1e398046e064c21,
 ];
 
 /// Bloom passes whose image reads are made finite ([`finite_texel`]): a `NaN` read becomes 0
@@ -23966,8 +23980,8 @@ mod finite_math_tests {
     }
 
     #[test]
-    fn sound_legacy_muls_are_the_57_audited_programs() {
-        assert_eq!(SOUND_LEGACY_MULS.len(), 57);
+    fn sound_legacy_muls_are_the_57_audited_programs_and_twelve() {
+        assert_eq!(SOUND_LEGACY_MULS.len(), 69);
         let mut unique = SOUND_LEGACY_MULS.to_vec();
         unique.sort_unstable();
         unique.dedup();
