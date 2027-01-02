@@ -32,8 +32,9 @@ lleva la estable 1.1.0.
    - sus seis shaders (cuatro de calcomanías, dos de agua) ya están en `shaders/replace`;
    - probó y descartó contar las referencias de memorias enteras: mejoró un tirón y empeoró el resto.
    Falta: su lista completa de descartes.
-2. Direcciones del juego que otros repos tocan y nosotros no (2 de enero, por programa, 58 de 208 copias): de ahí sale **simular menos lo lejano** (PengVIn y Mandy), que entra apagado en
-   Pruebas. Por mirar de esa lista: `seen`, `grids` y `curves` de `leonida-sooner` (Mandy; su autora no vio ganancia en parte de ellos) y el resto de copias.
+2. Direcciones del juego que otros repos tocan y nosotros no (2 de enero, por programa, las 244 copias; es una búsqueda por direcciones, no una lectura entera): de ahí sale **simular menos lo lejano** (PengVIn y Mandy), que entra apagado en
+   Pruebas. Por mirar de esa lista: `seen`, `grids` y `curves` de `leonida-sooner` (Mandy; su autora no vio ganancia en parte de ellos), y de Coroq
+   `sim_pieces`, `spare_threads` y `object_distances`. También de ahí: el coche sin su kit de piezas y la pantalla de carga (PengVIn y strata), ya dentro.
    Leídos el 2 de enero:
    - **Mandy**: entran la tabla de modelos (`aa9f1607b`; nuestro almacén tenía 100.000 huecos, pero la tabla que lo acompaña solo 60.000), la luz infinita en reflejos (`67c977d15`), la
      pregunta del cero por sus bits (`3bd8b5ade`, `025626391`) y copiar solo lo escrito (`6ef00b432`). Ya teníamos sus siete programas de plantas y huesos (`568196797`), los gemelos de
