@@ -927,7 +927,14 @@ extern "system" fn read(file: *const GameFile, at: u64, out: *mut u8, bytes: u32
     match file.reads(at, out as usize, u64::from(bytes)) {
         // (What did not work is said there, and noughts.)
         Some(reads) => _ = reads::now(reads),
-        None => said(format_args!("{}: {bytes} bytes from {at:#x} on cannot be read", file.file.name)),
+        None => {
+            said(format_args!("{}: {bytes} bytes from {at:#x} on cannot be read", file.file.name));
+            // (Noughts here too, or the engine goes by whatever its memory held. Darner `0b1b0e79`, by way of Shiraz.)
+            if !out.is_null() {
+                // SAFETY: the engine's own memory for so many bytes, by the function's contract.
+                unsafe { out.write_bytes(0, bytes as usize) };
+            }
+        }
     }
 }
 

@@ -150,6 +150,14 @@ impl Sound {
         }
     }
 
+    /// When this returns nobody touches the block the room has on its way any more. The room stays.
+    fn leave_block(&self, handle: Handle) {
+        if let Some(room) = handle.checked_sub(1).and_then(|at| self.rooms.all.get(at)) {
+            // (At the most as long as it takes to compute one block, if a thread is at this very room.)
+            lock(&room.work).block = None;
+        }
+    }
+
     /// Leaves an order for a block: its number, or `None` if the room has one on its way still.
     ///
     /// # Safety
@@ -251,6 +259,11 @@ pub unsafe extern "system" fn begin_room(_: usize, of: *const Description, handl
 
 pub extern "system" fn end_room(handle: Handle) {
     guard((), || sound().end_room(handle));
+}
+
+/// The engine is about to give the memory of the room's blocks back.
+pub fn leave_block(handle: Handle) {
+    guard((), || sound().leave_block(handle));
 }
 
 /// # Safety
@@ -376,6 +389,25 @@ mod tests {
         }
         assert!(block.iter().all(|x| (x - 0.5).abs() < 1e-4));
         sound.end_room(handle);
+    }
+
+    /// The engine gives the blocks' memory back before it ends the room.
+    #[test]
+    fn a_block_that_is_left_is_never_written() {
+        let sound = Sound::new(None);
+        let response = spectra(&[0.5; 3000]);
+        let (handle, _) = begin(&sound, describe(&response));
+        let mut block = vec![0.5; BLOCK];
+        give(&sound, handle, &mut block).unwrap();
+        sound.leave_block(handle);
+        // The order comes too late and finds nothing to do.
+        work(&sound);
+        assert!(block.iter().all(|&x| x == 0.5));
+        sound.end_room(handle);
+        // None, and one that never was.
+        sound.leave_block(0);
+        sound.leave_block(ROOMS + 1);
+        assert_eq!(lock(&sound.rooms.free).len(), ROOMS);
     }
 
     #[test]

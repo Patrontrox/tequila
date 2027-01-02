@@ -93,6 +93,10 @@ pub unsafe fn install(base: usize) -> Result<usize, String> {
         larp_loader::call_site(base + HEAP.0, &HEAP.1, memory::heap as *const () as usize).map_err(failed(HEAP.0))?;
         larp_loader::detour(base + ENDPOINT.0, &ENDPOINT.1, &[], endpoint::begin as *const () as usize, &endpoint::ENGINES)
             .map_err(failed(ENDPOINT.0))?;
+        // (Not among those compared above: without it there is sound all the same.)
+        if let Err(e) = larp_loader::call_site(base + BLOCKS.0, &BLOCKS.1, give_blocks_back as *const () as usize) {
+            tracing::warn!("sound: a room's last echo may be written as the engine gives its memory back: +{:x}: {e}", BLOCKS.0);
+        }
         larp_loader::patch(base + UNLOCK.0, &UNLOCK.1, &UNLOCK.2).map_err(failed(UNLOCK.0))?;
     }
     Ok(expected.len())
@@ -101,6 +105,30 @@ pub unsafe fn install(base: usize) -> Result<usize, String> {
 /// Where something of the program is.
 fn at(rva: usize) -> usize {
     BASE.load(Acquire) + rva
+}
+
+/// The one call that gives back the memory of a room's blocks. The engine does that before it ends the room, while a thread of ours may still be writing
+/// the last block's echo there. (Found by StayPRO; Darner `2fa53c64`, by way of Shiraz `8b035d3c`, GPL-3.0-or-later.)
+const BLOCKS: (usize, [u8; 5]) = (0x116_5F8F, [0xE8, 0xBC, 0, 0, 0]);
+/// The function it calls, with where the blocks are kept in the engine's room, and in that room the reverb's number (below nought: none) and handle.
+const GIVE_BACK: usize = 0x116_6050;
+const KEPT_AT: usize = 0x98;
+const NUMBER_AT: usize = 0x60;
+const HANDLE_AT: usize = 0x70;
+
+/// In place of that call: nobody of ours is at the blocks any more, and then the engine's own.
+///
+/// # Safety
+/// The engine's call, with its room's.
+unsafe extern "system" fn give_blocks_back(kept: usize) {
+    let room = kept - KEPT_AT;
+    // SAFETY: the engine's room, which is there until it has ended; the function has this signature.
+    unsafe {
+        if ((room + NUMBER_AT) as *const i32).read() >= 0 {
+            reverb::leave_block(((room + HANDLE_AT) as *const usize).read());
+        }
+        std::mem::transmute::<usize, unsafe extern "system" fn(usize)>(at(GIVE_BACK))(kept);
+    }
 }
 
 /// The engine's function that writes into its rings of samples.
@@ -194,7 +222,9 @@ mod tests {
             for (rva, bytes) in &expected {
                 ((base + rva) as *mut u8).copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
             }
+            ((base + BLOCKS.0) as *mut [u8; 5]).write(BLOCKS.1);
             assert_eq!(install(base), Ok(expected.len()));
+            assert_ne!(((base + BLOCKS.0) as *const [u8; 5]).read(), BLOCKS.1, "the call goes to ours");
             let at = |rva: usize| std::slice::from_raw_parts((base + rva) as *const u8, 6);
             assert!(places().iter().all(|place| at(place.rva)[0] == 0xE9), "a jump at each");
             assert!(at(HEAP.0)[0] == 0xE8 && at(HEAP.0)[1..5] != HEAP.1[1..]);
