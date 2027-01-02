@@ -47,9 +47,22 @@ jobs:
           TEQUILA_TEST_FILTER: ${{ inputs.test_filter }}
         run: |
           $arguments = @('test', '--locked', '-p', 'tequila-pc', '--lib', '--target', 'x86_64-pc-windows-msvc')
-          if ($env:TEQUILA_TEST_FILTER) { $arguments += $env:TEQUILA_TEST_FILTER }
-          & cargo @arguments -- --nocapture | Tee-Object -FilePath tests.txt
-          exit $LASTEXITCODE
+          # Two halves, each a program of its own: one that is ended by Windows does not take the other's tests with it. Such a half runs once more, and it
+          # is said; a test that fails is not run again here.
+          $halves = if ($env:TEQUILA_TEST_FILTER) { ,@($env:TEQUILA_TEST_FILTER) } else { @('render::'), @('--skip', 'render::') }
+          $worst = 0
+          foreach ($half in $halves) {
+            $only = @($half)
+            foreach ($turn in 1, 2) {
+              & cargo @arguments -- --nocapture @only | Tee-Object -Append -FilePath tests.txt
+              $code = $LASTEXITCODE
+              $said = Get-Content tests.txt -Tail 40 | Select-String 'test result: ' -Quiet
+              if ($said) { break }
+              "ended by Windows: $only (turn $turn)" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+            }
+            if ($code -ne 0) { $worst = $code }
+          }
+          exit $worst
       # The software card gives up when some thousand tests have devices at once. What failed above runs again with nothing beside it, and the summary
       # says which of them fail by themselves. The job stays failed either way.
       - name: What failed, each alone
