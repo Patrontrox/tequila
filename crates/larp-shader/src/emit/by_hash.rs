@@ -2370,7 +2370,7 @@ mod loops_open_tests {
         assert!(lowering_of(SUBMERGED_VOLUME_COLUMNS).submerged_volume_columns);
         assert!(!lowering_of(SUBMERGED_VOLUME_COLUMNS ^ 1).submerged_volume_columns);
         assert_eq!(rule_of(SUBMERGED_VOLUME_COLUMNS), Some(Rule::WaveWideMade));
-        assert_eq!(rule_of(0xe75ab410050ae3e0), Some(Rule::LanePairs));
+        assert_eq!(rule_of(0xe75ab410050ae3e0), Some(Rule::LanePairs)); // (Its groups: `folded_groups.rs`.)
         for hash in [0xc9da71da40af2e28, 0xdf3cf10a274e26ca] {
             assert_eq!(rule_of(hash), Some(Rule::WaveWideMade));
         }

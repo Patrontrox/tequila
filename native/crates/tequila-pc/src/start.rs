@@ -14,7 +14,7 @@ use windows_sys::Win32::System::Diagnostics::Debug::RtlCaptureStackBackTrace;
 use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
 
 use crate::system::{self, Game};
-use crate::{achievements, advice, engine, impulse, mods, panels, player, render, rows, scale, scene, scripthook, session, settings, title, trainer};
+use crate::{achievements, advice, engine, impulse, journal, mods, panels, player, render, rows, scale, scene, scripthook, session, settings, title, trainer};
 
 /// Everything of ours is in place when this comes back: with where the thread goes on, at the engine's own entry point. If the game cannot start, the
 /// process ends here and says why.
@@ -250,7 +250,7 @@ fn set_up() -> Result<Option<usize>, String> {
     larp_backups::make(&game.saves);
     session::begins(&game, &at.data);
     engine::fast_startup::before_device(&is, base, image.info());
-    let host = tequila_input::Host { image: image.clone(), frame: render::frames::now, world_drawn: render::frames::world_drawn, held_out: panels::open, first_look: achievements::pause::first_look, ask: panels::asked, tell: panels::brief, controls_ready: trainer::controls_ready, hold: trainer::hold_controls };
+    let host = tequila_input::Host { image: image.clone(), frame: render::frames::now, world_drawn: render::frames::world_drawn, held_out: || panels::open() || scene::photo::active(), first_look: achievements::pause::first_look, ask: panels::asked, tell: panels::brief, controls_ready: trainer::controls_ready, hold: trainer::hold_controls };
     // Only the recording setup touches the title image here. All later hooks must see the moved arrays.
     let began = Instant::now();
     let recording = || {
@@ -273,6 +273,7 @@ fn set_up() -> Result<Option<usize>, String> {
         made
     })?;
     system::ram::mark("the card");
+    journal::begins(&at.data, &own.name);
     // SAFETY: the program of this build, by the hash of the file it was made from; nothing of it has run, and this is its first thread.
     unsafe {
         let began = Instant::now();
@@ -290,6 +291,15 @@ fn set_up() -> Result<Option<usize>, String> {
         // VISE initializes its bridge in parallel with device setup.
         // Classic clients register before profile resolution and game entry.
         vicehook_clients.finish();
+        for conflict in larp_loader::hook_guard::verify_recorded("late-plugins") {
+            tracing::warn!(
+                site = format_args!("{:#x}", conflict.site),
+                previous_owner = %conflict.prev_owner,
+                mod_name = %conflict.new_owner,
+                kind = ?conflict.kind,
+                "mods: inline hook overwritten"
+            );
+        }
         render::install(base, &places)?;
         system::ram::mark("the pipelines");
         panels::install();
@@ -297,6 +307,8 @@ fn set_up() -> Result<Option<usize>, String> {
         achievements::install(base, &game.storage);
         // (Only with `LARP_SCENE`: a test's.)
         scene::install(base, image.info(), &game.temporary);
+        // (Only with the setting `photo_mode`, and never beside a scene.)
+        scene::photo::install(base, image.info());
         player::photos::install(base);
         let watch_storage = mods::title_watch::active() || mods::generic_data_rpf_watch();
         // (Before the engine opens its files.)

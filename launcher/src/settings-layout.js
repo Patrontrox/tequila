@@ -22,14 +22,14 @@ export const settingsLayout = {
     },
     {
       title: 'Neural Rendering (DLSS 5)',
-      keys: ['neural_rendering', 'neural_rendering_scale', 'nr_style', 'nr_color_tone', 'nr_intensity'],
+      keys: ['optiscalerF5', 'neural_rendering', 'neural_rendering_scale', 'nr_style', 'nr_color_tone', 'nr_intensity'],
       more: ['nr_preset', 'nr_passes', 'nr_structure', 'nr_tone', 'nr_skin'],
     },
   ],
   framegen: [
     {
       title: 'Frame generation',
-      keys: ['fgMaker', 'frame_generation', 'cutscene_gate', 'tick_pacing'],
+      keys: ['fgMaker', 'optiscalerFgInput', 'optiscalerFgOutput', 'frame_generation', 'cutscene_gate', 'tick_pacing'],
       owns: ['frame_generator', 'useMfgUnlocker', 'optiscalerXefg', 'optiscalerXefgMultiplier', 'xemfgStandalone'],
       more: ['dlssInt8FgEngine', 'fgFillGaps', 'fgCamera', 'fsrFgMotion', 'mfgUnlocker'],
     },
@@ -41,7 +41,7 @@ export const settingsLayout = {
       // (Of `vipt` and `path_tracing` one is on at most: each row puts the other off.)
       keys: ['ray_tracing', 'vipt', 'vipt_profile', 'vipt_split', 'path_tracing', 'full_reflections', 'rtFarObjects', 'distant_rt_shadows', 'leaf_shadows', 'softer_shadow_noise', 'steadyLight', 'steady_leaves', 'standalone_rtao'],
     },
-    { title: 'Ray Reconstruction', keys: ['ray_reconstruction', 'rr_preset', 'beer_rr', 'rrWater', 'rr_water', 'water_steady', 'water_brightness', 'water_sharpness'], owns: ['rrPreset'] },
+    { title: 'Ray Reconstruction', keys: ['ray_reconstruction', 'rr_preset', 'beer_rr', 'rr_water', 'water_steady', 'water_brightness', 'water_sharpness'], owns: ['rrPreset'] },
     {
       title: 'Fallback Lighting (RT Off)',
       keys: ['light_estimate', 'neutral_probe', 'reflection_estimate', 'mirror_light', 'fog_cap', 'water_light', 'shadow_lift'],
@@ -76,7 +76,7 @@ export const settingsLayout = {
     },
     {
       title: 'Camera',
-      keys: ['first_person', 'first_person_fov', 'third_person_fov', 'first_person_key', 'pad_first_person', 'first_person_prompt'],
+      keys: ['first_person', 'first_person_fov', 'third_person_fov', 'first_person_key', 'pad_first_person', 'first_person_prompt', 'photo_mode'],
     },
   ],
   interface: [
@@ -93,7 +93,7 @@ export const settingsLayout = {
   tests: [
     {
       title: 'Picture',
-      keys: ['shorter_lights', 'shared_rays', 'farther_reflections', 'lively_reflections'],
+      keys: ['steadyGlow', 'shorter_lights', 'shared_rays', 'farther_reflections', 'lively_reflections'],
       more: ['fine_reflections', 'mirror_screen', 'gates_apart', 'vertex_shapes'],
     },
     {
@@ -109,19 +109,19 @@ export const settingsLayout = {
   ],
   advanced: [
     { title: 'Performance', keys: ['cpuProfile', 'asyncCompute', 'avx512', 'subrenderWorkers', 'lighting_parts', 'preinputPacing'] },
-    { title: 'Shaders', keys: ['prepareMode', 'preload_workers', 'lazyPipelines', 'quadPrewarm', 'facade_programs'] },
+    { title: 'Shaders', keys: ['preload_workers', 'facade_programs'] },
     {
       title: 'Memory',
       keys: [
-        'cardBudget', 'memory_guard', 'streamBudget', 'keptMipsMb', 'texturePolicy', 'texture_pacing', 'dstorageCacheGb',
+        'cardBudget', 'memory_guard', 'streamBudget', 'keptMipsMb', 'texture_pacing', 'dstorageCacheGb',
         'gdeflateCacheMode', 'fastStreamDir', 'fastStreamCache',
       ],
       // (With Native the rows `memory_guard` and `texture_pacing` say the same.)
       owns: ['memoryGovernor', 'smoothTurns'],
     },
     { title: 'AMD Radeon fixes', keys: ['amdFoliageFix', 'rdna2ShadowFix', 'waterSparkles', 'amdAgs'] },
-    { title: 'Compatibility & developer', keys: ['glass_guard', 'record_side', 'nvapi_cvv', 'leave_out', 'rainBarriers', 'scriptFixes'] },
-    { title: 'Overrides & Entitlements', keys: ['ultimateEdition', 'viceCityPack', 'shaderReplace'] },
+    { title: 'Compatibility & developer', keys: ['glass_guard', 'record_side', 'nvapi_cvv', 'leave_out', 'scriptFixes'] },
+    { title: 'Overrides & Entitlements', keys: ['ultimateEdition', 'viceCityPack'] },
   ],
 }
 

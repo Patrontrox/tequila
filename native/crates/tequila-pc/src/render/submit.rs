@@ -690,6 +690,7 @@ impl Submission {
                             }
                             g.led = open.leads.map(|s| (open.name, s));
                             super::listing::ran(open.name, which);
+                            super::lives::ran(open.name, which);
                             super::rays::ran(open.name);
                             super::neural::ran(open.name);
                             super::generate::ran(open.name);
@@ -819,6 +820,7 @@ impl Submission {
             }
             self.keeps_apart(which, g, &mut open);
             labels::went("late", which, open.name, 0);
+            super::lives::ran(open.name, which);
             g.group.push(Some(list.take(open.list)));
             g.batch.ran.push((open.number, open.marks));
             self.counts.ran[which].fetch_add(1, Relaxed);
@@ -859,6 +861,7 @@ impl Submission {
         }
         drop(end);
         labels::went("beside", BESIDE, open.name, n);
+        super::lives::ran(open.name, BESIDE);
         b.group.push(Some(list.take(open.list)));
         self.flush(BESIDE, &mut b);
         self.counts.ran[BESIDE].fetch_add(1, Relaxed);
@@ -930,6 +933,7 @@ impl Submission {
             }
         }
         labels::went("alone", ALONE, open.name, n);
+        super::lives::ran(open.name, ALONE);
         a.group.push(Some(list.take(open.list)));
         self.flush(ALONE, &mut a);
         self.counts.ran[ALONE].fetch_add(1, Relaxed);
@@ -984,12 +988,14 @@ impl Submission {
                 touched.extend(open.touch.take());
             }
             super::listing::ran(open.name, 0);
+            super::lives::ran(open.name, 0);
             super::rays::ran(open.name);
             labels::went("ahead", 0, open.name, n);
             g.group.push(Some(list.take(open.list)));
             g.ahead.ran.push((open.number, open.marks));
         }
         let held = self.watch.on().then(slow::Held::now);
+        clock::record_submit(&card.queue, g.ahead.ran.iter().map(|r| r.0));
         // SAFETY: closed graphics lists kept until this signal lands.
         let took = self.watch.call(0, g.group.len(), || drop(self.mapper.before(&card.queue)), || unsafe { card.queue.ExecuteCommandLists(&g.group) });
         if held.is_some() {
@@ -1258,6 +1264,7 @@ impl Submission {
         }
         let queue = &self.cards[if which == 0 && g.end { LAST } else { which }].queue;
         let _held = slow::Held::now();
+        clock::record_submit(queue, g.batch.ran.iter().map(|r| r.0));
         // (If the wait for the mapper fails the device is gone, and the next call says it.)
         // SAFETY: closed lists of the queue's kind, which nobody records into before the card is through with them.
         let took = self.watch.call(which, g.group.len(), || drop(self.mapper.before(queue)), || unsafe { queue.ExecuteCommandLists(&g.group) });
@@ -1456,7 +1463,7 @@ impl Submission {
                     super::crash::ended(&self.device, "nothing that was sent to the card comes back");
                 }
                 gone = true;
-                tracing::error!("PC renderer: the card's device is gone: nothing that was sent to it comes back{}", super::trail::stopped());
+                tracing::error!("PC renderer: the card's device is gone: nothing that was sent to it comes back{}{}", super::trail::stopped(), super::gdeflate_loader::stopped());
                 std::thread::sleep(ANOTHER);
                 continue;
             }

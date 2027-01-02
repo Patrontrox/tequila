@@ -985,6 +985,12 @@ pub(super) fn larger_than(bytes: u64) -> bool {
     super::base() != 0 && unsafe { AtomicU64::from_ptr((super::base() + place::BUDGET) as *mut u64) }.load(Relaxed) > bytes
 }
 
+/// How much of the pool is in use, and how large it is, once there is one.
+pub(crate) fn stands() -> Option<[u64; 2]> {
+    // SAFETY: as above.
+    POOL.get().map(|_| [place::USED, place::BUDGET].map(|rva| unsafe { AtomicU64::from_ptr((super::base() + rva) as *mut u64) }.load(Relaxed)))
+}
+
 /// A frame is over. (If somebody is at the pool just now, the next one is early enough.)
 pub(super) fn frame() {
     let Some(pool) = POOL.get().and_then(|pool| pool.try_lock().ok()) else { return };

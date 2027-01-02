@@ -146,6 +146,7 @@ pub(crate) fn told(device: &ID3D12Device) -> String {
         let _ = write!(text, "; the card's device is gone: {why} ({:#010x})", why.code().0);
     }
     text += super::trail::stopped();
+    text += &super::gdeflate_loader::stopped();
     if watched() {
         text += &fault(device);
     }

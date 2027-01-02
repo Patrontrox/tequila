@@ -24,6 +24,10 @@
 //!
 //! `LARP_RT_GATHER=0`: the engine's own walk. `alone`: this one without the second thread, to measure.
 //!
+//! `LARP_RT_GATHER_SIMD=0`: the engine's own walk as well. `scalar`, `avx2`: this walk, with the strands' arithmetic one at a time or at most eight
+//! at a time. Without it, or with any other value, the widest form the processor has: AVX-512, which nothing needs, then AVX2. The rest of the walk
+//! is compiled for AVX2, and a processor without it keeps the engine's walk. All forms make the same bits.
+//!
 //! From EngineHook (`crates/enginehook-rt-gather` and `crates/enginehook-adapter/src/rt_gather`, dfd0ad8, GPL-3.0-or-later), which found the walk's
 //! rules and wrote it. Tequila's: where it goes in and what it compares there, the choice of instructions at run time, that it goes on without a
 //! helper that cannot be had, the comparison with the engine's code ([`program`]), and two differences that showed: "near" is asked for an entity of
@@ -86,6 +90,7 @@ fn own_poses() -> bool {
     use std::sync::atomic::Ordering::Relaxed;
     INSTALLED.load(Relaxed) && crate::settings::trials::on(larp_game::settings::Ours::GatesApart, || OWN_POSES.load(Relaxed))
 }
+const SIMD_SWITCH: &str = "LARP_RT_GATHER_SIMD";
 
 /// The walk, `(scene)`, and its first instructions: `push r15; push r14; push r13`.
 const WALK: usize = 0x326_1FD0;
@@ -391,6 +396,16 @@ fn choice(raw: Option<&str>) -> Choice {
     }
 }
 
+/// What `LARP_RT_GATHER_SIMD` allows: the most strands a step, `None` for the engine's own walk.
+fn lanes_allowed(raw: Option<&str>) -> Option<usize> {
+    match raw.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+        Some("0" | "off" | "false" | "no") => None,
+        Some("scalar") => Some(1),
+        Some("avx2") => Some(8),
+        _ => Some(lanes::N),
+    }
+}
+
 /// Whether the bytes of one of the engine's functions are those of the build this is written for.
 fn known(base: usize, (at, len, hash): (usize, usize, &str)) -> bool {
     let mut code = vec![0; len];
@@ -419,6 +434,10 @@ fn least(base: usize) -> Option<usize> {
 pub(super) fn install(base: usize) {
     let choice = choice(std::env::var(SWITCH).ok().as_deref());
     let processors = super::placement::frame_threads();
+    let Some(allowed) = lanes_allowed(std::env::var(SIMD_SWITCH).ok().as_deref()) else {
+        tracing::info!("ray tracing: the engine gathers the scene's instances itself ({SIMD_SWITCH}=0)");
+        return;
+    };
     if choice == Choice::Engine || choice == Choice::Helped && !helpers::wanted(processors) {
         tracing::info!("ray tracing: the engine gathers the scene's instances itself ({SWITCH}, {processors} processors)");
         return;
@@ -427,10 +446,11 @@ pub(super) fn install(base: usize) {
     let own = !matches!(std::env::var(POSES).as_deref().map(str::trim), Ok("0" | "off" | "false" | "no"));
     OWN_POSES.store(own, std::sync::atomic::Ordering::Relaxed);
     INSTALLED.store(true, std::sync::atomic::Ordering::Relaxed);
+    lanes::limit(allowed);
     // SAFETY: the program of this build at `base`, of which nothing runs yet.
     match unsafe { put(base) } {
         Ok(()) => tracing::info!(
-            "ray tracing: the scene's instances are gathered here, {} ({}; {SWITCH}=0: by the engine), gates and doors posed {}",
+            "ray tracing: the scene's instances are gathered here, {} ({}; {SWITCH}=0 or {SIMD_SWITCH}=0: by the engine), gates and doors posed {}",
             if choice == Choice::Helped { "with a second thread" } else { "on one thread" },
             lanes::form().0,
             if own_poses() { "each for itself" } else { "as their entity says" }
@@ -612,6 +632,22 @@ mod tests {
             (Some("no"), Choice::Engine),
         ] {
             assert_eq!(choice(raw), wanted, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn the_widest_form_is_allowed_unless_told() {
+        for (raw, wanted) in [
+            (None, Some(lanes::N)),
+            (Some(""), Some(lanes::N)),
+            (Some("1"), Some(lanes::N)),
+            (Some("avx512"), Some(lanes::N)),
+            (Some(" AVX2 "), Some(8)),
+            (Some("scalar"), Some(1)),
+            (Some("0"), None),
+            (Some("Off"), None),
+        ] {
+            assert_eq!(lanes_allowed(raw), wanted, "{raw:?}");
         }
     }
 

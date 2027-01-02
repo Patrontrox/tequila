@@ -1286,12 +1286,13 @@ extern "system" fn frame_ends() -> u64 {
         // SAFETY: the engine's thread at the end of its frame, with the context it goes on to use itself.
         with(ctx, false, "the frame's end", |r| unsafe {
             r.rows_in_place();
-            if super::listing::on() {
+            if super::listing::on() && !super::lists::ours() {
                 super::listing::lay("-buffers.txt".into(), s.r.buffers.all().into_bytes());
                 if labels::on() {
                     super::listing::lay("-labels.txt".into(), labels::text(s.base).into_bytes());
                 }
             }
+            crate::journal::frame_records(r);
             s.sheets.lock().unwrap_or_else(|e| e.into_inner()).frame(r);
         });
         s.r.frame();
@@ -1301,6 +1302,7 @@ extern "system" fn frame_ends() -> u64 {
         super::frames::ends(s.r.counts.draws.load(Relaxed));
         super::ab::frame();
         s.r.views.settle();
+        crate::journal::frame();
         // SAFETY: the engine's image, with its pool, and records it gave back.
         unsafe {
             s.given_back.frame(s.r.views.now(), |record| {
@@ -1379,11 +1381,15 @@ impl State {
                 other(crate::engine::faults::line());
             }
             20 => other(super::reflex::line()),
-            21 => other(super::tickhold::line()),
+            21 => {
+                other(super::tickhold::line());
+                other(super::input_wait::line());
+                other(super::tex_frame_budget::line());
+            }
             22 => other(super::warp::line()),
             23 => other(super::ledger::line()),
             24 => crate::engine::jobs::lines().into_iter().for_each(|line| tracing::info!("{line}")),
-            25 => clock::running().into_iter().for_each(|clock| ours(clock.line())),
+            25 => clock::running().filter(|_| clock::wanted() > 0).into_iter().for_each(|clock| ours(clock.line())),
             26 => {
                 self.say_unsaid();
                 super::pt::evidence::say();

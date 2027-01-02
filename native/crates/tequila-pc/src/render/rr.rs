@@ -210,8 +210,18 @@ pub(super) fn asked() -> bool {
     ASKED.load(Relaxed)
 }
 
+/// Whether whoever makes the engine's picture has it for this card.
 pub(super) fn is_offered() -> bool {
+    if super::upscaler::by_anr() { super::anr::rays() } else { offered_by_nvidia() }
+}
+
+pub(super) fn offered_by_nvidia() -> bool {
     THERE.load(Relaxed)
+}
+
+/// [`enabled`], before the engine has asked who makes its picture: if ANR is to do it.
+pub(super) fn enabled_by_anr() -> bool {
+    usable(asked(), super::anr::rays(), BACKOFF.permanent(), super::light::rays)
 }
 
 /// Whether to prepare it at startup. A temporary budget pause is reversible.
@@ -230,11 +240,11 @@ pub(super) fn no_room_active() -> bool {
     NO_ROOM.load(Relaxed)
 }
 
-/// Whether it is to make the pictures: never while another than DLSS makes them, whatever the player said of it. (Then the engine's surfaces are
+/// Whether it is to make the pictures: never while another than DLSS (or ANR, which has one too) makes them, whatever the player said of it. (Then the engine's surfaces are
 /// not kept for it, nothing runs beside the next frame for it, and its shadows and reflections stay the engine's.)
 #[inline]
 pub(super) fn on() -> bool {
-    super::upscaler::may_be_dlss() && enabled() && !no_room_active() && !backing_off()
+    (super::upscaler::may_be_dlss() || super::upscaler::by_anr()) && enabled() && !no_room_active() && !backing_off()
 }
 
 /// The card has too little memory for it just now.
@@ -955,6 +965,7 @@ pub(super) fn find(r: &Renderer, wanted: &Wanted) -> Result<Found, Missing> {
 }
 
 fn without(why: &str) {
+    crate::journal::without_rays(why);
     static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
     let mut said = held(&SAID);
     if said.len() < 20 && !said.iter().any(|s| s == why) {
@@ -965,6 +976,7 @@ fn without(why: &str) {
 
 /// It made a picture.
 pub(super) fn made() {
+    crate::journal::by_rays();
     if BACKOFF.reset(None) {
         tracing::info!("Ray Reconstruction: active again");
         super::dlss::log_state("rr_resumed");
@@ -1107,7 +1119,7 @@ fn poll(short: bool) {
     }
     let Some(lists) = LISTS.get() else { return };
     let retire = *RETIRE.get_or_init(|| dlss_inputs::says("LARP_PC_RR_GUIDE_RETIRE"));
-    let pressure = detach_guides(super::dlss::has_dlss(), on(), short, dlss_inputs::vram_trim());
+    let pressure = detach_guides(super::dlss::may_reconstruct(), on(), short, dlss_inputs::vram_trim());
     // Submission::through covers open, delayed and submitted pairs on every queue.
     // Device removal can signal all fence values without completing any work.
     let through = |when| lists.through(when) && super::card::get().is_some_and(|card| {

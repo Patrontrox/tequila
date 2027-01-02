@@ -31,6 +31,7 @@ Solo puede funcionar un path tracing a la vez. «Path Tracing» y «Path Tracing
 
 | Opción | Ponla en | Cuándo cuenta |
 |---|---|---|
+| Halos y niebla más estables (a partir de la test.29, ya viene encendido) | Activado | al abrir el juego; si lo cambias, prepara shaders otra vez |
 | Shaders de luz más cortos | Activado | al abrir el juego |
 | Coches y gente en reflejos lejanos | Activado | al momento |
 | Reflejos con más vida | Activado | al abrir el juego |
@@ -74,7 +75,7 @@ Lo que en Pruebas queda bajo «Más opciones» ya viene encendido o sirve para m
 
 ## Paso 2. En el juego
 
-1. El primer inicio tarda más: prepara shaders nuevos. Espera a que termine.
+1. El primer inicio tarda más: prepara shaders nuevos. Espera a que termine. Con la test.29 se preparan **todos** una vez, y la caché rápida de texturas empieza vacía.
 2. Juega unos 10 minutos: una calle llena de noche con farolas, una carretera mojada con tráfico, una zona con árboles de día, y una piscina o canal.
 3. **Fin** quita y pone VIPT. **Mayús + Fin** parte la imagen: izquierda el juego, derecha VIPT. Haz una captura en cada sitio.
 4. Apunta los fps con VIPT puesto y quitado en el mismo sitio.

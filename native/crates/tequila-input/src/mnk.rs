@@ -3637,6 +3637,17 @@ pub(crate) fn window_message(hwnd: HWND, message: u32, wparam: usize, lparam: is
         }
         PAD_CURSOR_HIDDEN.store(false, Relaxed);
     }
+    // (A panel that flies a camera with the mouse has no pointer.)
+    if message == wm::WM_SETCURSOR
+        && (lparam & 0xFFFF) as u32 == wm::HTCLIENT
+        && crate::mouselook::panel_has()
+        // SAFETY: plain Win32 query on the window thread.
+        && unsafe { wm::GetForegroundWindow() } == hwnd
+    {
+        // SAFETY: on the window thread, only over our client area.
+        unsafe { wm::SetCursor(std::ptr::null_mut()) };
+        return Some(1);
+    }
     // (A mod's key is the mod's.)
     let own = |which| !crate::mod_key(wparam) && is_own_key(which, keys::key(wparam as u8, lparam));
     if message == wm::WM_KEYDOWN

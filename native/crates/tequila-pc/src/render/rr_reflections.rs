@@ -220,13 +220,20 @@ fn pair(device: &ID3D12Device, pool: &'static Mutex<Pool>, render: [u32; 2], sur
 // still have descriptors in Native's fixed table. No additional scratch.
 fn auxiliary(device: &ID3D12Device, batch: &Batch, words: &[u32; WORDS], reads: &[Option<Seen>; READS as usize],
     first: Seen, other: Option<Seen>, buffers: [u64; 2]) -> Option<()> {
+    auxiliary_over([words[0], words[1]], device, batch, words, reads, first, other, buffers)
+}
+
+/// [`auxiliary`], dispatched over `area` texels only.
+#[expect(clippy::too_many_arguments, reason = "all of it is the program's")]
+fn auxiliary_over(area: [u32; 2], device: &ID3D12Device, batch: &Batch, words: &[u32; WORDS], reads: &[Option<Seen>; READS as usize],
+    first: Seen, other: Option<Seen>, buffers: [u64; 2]) -> Option<()> {
     let mut slot = held(&PASS);
     let pass = slot.as_mut()?;
     let outputs = [Some(first.0), other.map(|s| s.0)];
     let mut writes = [first; 5];
     writes[3] = other.unwrap_or(first);
     turn_pair(batch.list, outputs, Is::Home, Is::Written);
-    pass.run_with(device, batch, words, reads, &writes, &buffers, [words[0], words[1]].map(|n| n.div_ceil(8)));
+    pass.run_with(device, batch, words, reads, &writes, &buffers, area.map(|n| n.div_ceil(8)));
     turn_pair(batch.list, outputs, Is::Written, Is::Home);
     Some(())
 }
@@ -356,10 +363,14 @@ impl Recorder {
         let mut inputs = [None; READS as usize];
         inputs[4] = Some((&from.resource, format));
         let mut recorded = None;
+        // The program writes only its first texel and those inside the grid the title traced,
+        // which is no larger than the picture or the rays.
+        let rays = size(&from);
+        let area = [picture.render[0].min(rays[0]), picture.render[1].min(rays[1])];
         // SAFETY: same constant range as the title, checked above. The lease covers recording.
         unsafe {
             self.aside_at(std::slice::from_ref(&from), &[], |list| {
-                recorded = auxiliary(&r.device, &Batch::new(list), &constants, &inputs,
+                recorded = auxiliary_over(area, &r.device, &Batch::new(list), &constants, &inputs,
                     (&kept[0], GRID), Some((&kept[1], METRES)), [va; 2]);
             });
         }
@@ -383,7 +394,7 @@ impl Recorder {
         } else {
             (scene || water()) && (first || rays())
         };
-        if pipe != Pipe::Compute || !super::super::dlss::has_dlss() || !super::super::rr::on() || !wanted {
+        if pipe != Pipe::Compute || !super::super::dlss::may_reconstruct() || !super::super::rr::on() || !wanted {
             return false;
         }
         let r = self.shared();

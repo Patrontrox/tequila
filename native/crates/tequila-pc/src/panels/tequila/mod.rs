@@ -5,8 +5,11 @@
 mod controls;
 mod menu;
 mod mods_page;
+mod tune_page;
 #[cfg(test)]
 pub(super) mod tests;
+
+pub(crate) use tune_page::goes_on as tune_goes_on;
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};

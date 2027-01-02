@@ -1073,7 +1073,7 @@ fn every_shown_setting_lands_in_a_category() {
     assert_eq!(menu::page_of_key("supersampling"), Some(menu::DISPLAY_PAGE));
     assert_eq!(menu::page_of_key("f10_style"), Some(menu::INTERFACE_PAGE));
     assert_eq!(menu::page_of_key("audio_volume"), Some(menu::AUDIO_PAGE));
-    assert_eq!(menu::page_names().len(), 13);
+    assert_eq!(menu::page_names().len(), 14);
     // Frame generation and what keeps its delay low are together, apart from the upscalers.
     for key in ["frame_generator", "frame_generation", "reflex", "amd_anti_lag2", "frame_warp", "frame_warp_reach"] {
         assert_eq!(menu::page_of_key(key), Some(menu::FRAME_GEN_PAGE), "{key}");
@@ -1279,6 +1279,20 @@ fn f10_controls_set_vibration_and_key_strength_and_keep_them() {
     press(&mut menu, menu::CONFIRM);
     assert_eq!(vibration::strength(), 55.0);
     assert!(read().contains("vibration_strength = 55"));
+
+    // The grips go on past the game's own strength, and from the end to the start.
+    let grips = Control::Strength(Strength::Vibration);
+    assert_eq!((grips.choices().0.len(), grips.choices().0.last().unwrap().as_str()), (41, "200%"));
+    assert!(grips.choose(40).contains("200%"));
+    assert_eq!(vibration::strength(), 200.0);
+    assert!(read().contains("\nvibration_strength = 200"));
+    go_to(&mut menu, Strength::Vibration);
+    press(&mut menu, menu::CONFIRM);
+    press(&mut menu, menu::RIGHT);
+    press(&mut menu, menu::CONFIRM);
+    assert_eq!(vibration::strength(), 0.0);
+    grips.choose(11);
+    assert_eq!(Control::Strength(Strength::TriggerVibration).choices().0.last().unwrap(), "100%");
 
     go_to(&mut menu, Strength::TriggerVibration);
     press(&mut menu, menu::CONFIRM);

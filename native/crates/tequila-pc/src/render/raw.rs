@@ -181,6 +181,9 @@ fn in_pack(pack: &Pack) -> Result<(), String> {
     })
 }
 
+/// So long the start of the game waits for ANR. (The first time on a PC it took a weak card half a minute.)
+const ANR_BEGINS: std::time::Duration = std::time::Duration::from_secs(90);
+
 /// Changes the title for it, if it is wanted and all it needs is there; else the log says what is not, and everything is as without it. An error: the
 /// title must not be started.
 ///
@@ -206,11 +209,13 @@ pub(super) unsafe fn install(base: usize, pack: &Pack, device: &ID3D12Device) ->
         }
     }
     let there = || {
-        if upscaler::wish() != Who::Dlss {
-            return Err("it needs DLSS, which is not chosen or not to be had".to_owned());
+        // (ANR takes a while to begin, and this is decided once: it is waited for.)
+        let by_anr = upscaler::wants_anr() && rr::asked() && super::anr::rays_after(ANR_BEGINS).inspect_err(|why| tracing::warn!("Max Ray Tracing: {why}")).is_ok();
+        if !by_anr && upscaler::wish() != Who::Dlss {
+            return Err("it needs DLSS or ANR, which is not chosen or not to be had".to_owned());
         }
         // The title patch is permanent. Keep its own denoisers on a card where RR may step aside.
-        if !rr::enabled() {
+        if !(if by_anr { rr::enabled_by_anr() } else { rr::enabled() }) {
             return Err("it needs Ray Reconstruction, which is not switched on or not to be had".to_owned());
         }
         let room = super::card::memory_used().map_or(0, |[_, budget]| budget);
@@ -260,16 +265,28 @@ pub(crate) fn holds(key: &str) -> Option<f64> {
     Some(ULTRA)
 }
 
-/// The upscaler that is had for `wish`: the engine is changed for Ray Reconstruction, so DLSS stays until the next start.
+/// The upscaler that is had for `wish`: the engine is changed for Ray Reconstruction, so one that has it stays until the next start.
 pub(super) fn held_by(wish: Who) -> Who {
     static SAID: AtomicBool = AtomicBool::new(false);
-    if wish == Who::Dlss || !armed() || !Who::Dlss.there() {
+    if wish == Who::Dlss || !armed() {
         return wish;
     }
-    if !SAID.swap(true, Relaxed) {
-        tracing::warn!("Max Ray Tracing: another upscaler needs a restart of the game; DLSS stays until then");
+    let is = stays(wish, || Who::Dlss.there(), || super::anr::rays() && Who::Anr.there());
+    if is != wish && !SAID.swap(true, Relaxed) {
+        tracing::warn!("Max Ray Tracing: an upscaler without Ray Reconstruction needs a restart of the game; {is:?} stays until then");
     }
-    Who::Dlss
+    is
+}
+
+/// Who that is for `wish`, by whether DLSS and ANR (with its Ray Reconstruction) are to be had.
+fn stays(wish: Who, dlss: impl Fn() -> bool, anr: impl Fn() -> bool) -> Who {
+    match wish {
+        Who::Dlss => wish,
+        Who::Anr if anr() => wish,
+        _ if dlss() => Who::Dlss,
+        _ if anr() => Who::Anr,
+        _ => wish,
+    }
 }
 
 pub(crate) const LOW_VRAM: &str = "Paused: low VRAM for Ray Reconstruction (lower texture detail, disable Frame Generation, or set it to force on).";
@@ -284,7 +301,7 @@ pub(crate) fn status() -> &'static str {
     if NOT_MADE.load(Relaxed) {
         "Not active: a shader it needs is missing. Delete native\\render.pack, then press Prepare Shaders."
     } else if REFUSED.load(Relaxed) || BACKOFF.permanent() {
-        "Not active: turn on DLSS and Ray Reconstruction, then restart the game. The log says what was missing."
+        "Not active: turn on DLSS (or ANR) and Ray Reconstruction, then restart the game. The log says what was missing."
     } else if !armed() {
         if super::recorder::full_pt::enabled() { "Off while full path tracing is on: it has reflections of its own." } else if wanted() { "Counts from the next start of the game." } else { "Off." }
     } else if rr::enabled() && !rr::no_room_active() && (backing_off() || rr::backing_off()) {
@@ -343,7 +360,7 @@ pub(super) fn form(hash: u64, programs: &Programs) -> u8 {
     if opaque {
         super::raw_screen::follow();
         let there = || PROGRAMS.iter().all(|&hash| programs.second(hash, REFLECTIONS).is_some());
-        let goes = rr::on() && !backing_off() && upscaler::who() == Who::Dlss && there();
+        let goes = rr::on() && !backing_off() && matches!(upscaler::who(), Who::Dlss | Who::Anr) && there();
         if GOES.swap(goes, Relaxed) != goes {
             if !goes {
                 LAST_OPAQUE_FRAME.store(0, Relaxed);
@@ -382,11 +399,24 @@ pub(super) fn begins() -> bool {
     armed() && PICTURE.load(Relaxed) != 1 + u8::from(goes())
 }
 
+/// Whether this is the first picture after a warning. The log has to say so: the warning alone reads as if
+/// Ray Reconstruction stayed away for the rest of the run.
+fn back(warned: &AtomicBool) -> bool {
+    warned.load(Relaxed) && warned.swap(false, Relaxed)
+}
+
+/// The last picture was made of raw rays, for the panels.
+pub(super) fn runs() -> bool {
+    armed() && PICTURE.load(Relaxed) == 2
+}
+
 /// It made a picture, or did not.
 pub(super) fn made(it: bool) {
     PICTURE.store(if it { 1 + u8::from(goes()) } else { 0 }, Relaxed);
     if it {
-        WARNED_WITHOUT_RR.store(false, Relaxed);
+        if back(&WARNED_WITHOUT_RR) {
+            tracing::info!(target: "dlss_state", "Ray Reconstruction makes the pictures again");
+        }
     } else {
         without_rr("sr_fallback");
     }
@@ -1389,6 +1419,29 @@ mod tests;
 #[cfg(test)]
 mod status_tests {
     use super::*;
+
+    #[test]
+    fn whoever_has_ray_reconstruction_stays_while_the_engine_is_changed() {
+        let stays = |wish, dlss: bool, anr: bool| stays(wish, || dlss, || anr);
+        for wish in [Who::Own, Who::Fsr, Who::Xess] {
+            // (As it was before there was ANR: DLSS if it is there.)
+            assert_eq!([stays(wish, true, false), stays(wish, true, true)], [Who::Dlss; 2], "{wish:?}");
+            assert_eq!([stays(wish, false, true), stays(wish, false, false)], [Who::Anr, wish]);
+        }
+        assert_eq!([stays(Who::Dlss, true, true), stays(Who::Anr, true, true)], [Who::Dlss, Who::Anr]);
+        assert_eq!(stays(Who::Anr, true, false), Who::Dlss, "one that does no Ray Reconstruction here");
+    }
+
+    #[test]
+    fn a_return_is_said_once_after_each_warning() {
+        let warned = AtomicBool::new(false);
+        assert!(!back(&warned));
+        for _ in 0..2 {
+            warned.store(true, Relaxed);
+            assert!(back(&warned));
+            assert!(!back(&warned));
+        }
+    }
 
     #[test]
     fn no_reflections_or_no_camera_is_not_a_missing_trace() {

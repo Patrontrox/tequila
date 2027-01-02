@@ -1046,6 +1046,7 @@ impl Recorder {
     fn on_card(&mut self, address: u64, len: u64) -> u64 {
         let space = &self.shared().space;
         let address = space.title_address(address);
+        crate::render::lives::gives(crate::render::lives::For::Rays, address, len);
         let backed = address != 0 && space.backed(address, len);
         if address != 0 && (!backed || space.any_copied(address, len)) && !space.any_shown(address, len) && pieces::around(address as usize).is_none() {
             // Streamed memory whose buffer is gone: copy it instead of opening the page in place for good.
@@ -1175,7 +1176,10 @@ impl Recorder {
         }
         let same = before == Some(is);
         let place = if (reuse && again && !top) || (opt && same) { all.updated(job.to, is, kept, top) } else { all.built(job.to, is, kept, top) };
-        all.set_update_scratch(job.to, update_scratch);
+        // (One that came from there is there already.)
+        if cached_scratch == 0 {
+            all.set_update_scratch(job.to, update_scratch);
+        }
         // A structure that may be brought up to date keeps its unpacked indices: they do not change between refits.
         let use_ib_cache = !top && (is.flags & ALLOW_UPDATE) != 0;
         if !top && (!again || !use_ib_cache) {

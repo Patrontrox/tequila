@@ -132,6 +132,24 @@ pub(super) fn of(plan: &Plan, hash: Option<u64>, across: Option<u32>) -> u32 {
     }
 }
 
+/// The program that has leaves come off plants where something goes through them. It is asked for a group for each random point of a box in y, which
+/// nothing bounds. (The converter has the same number: `crates/larp-shader/src/emit/folded_groups.rs`.)
+const LEAVES: u64 = 0xe75a_b410_050a_e3e0;
+/// The most groups of such a dispatch in all.
+const MOST_LEAVES: u32 = 1 << 22;
+
+/// [`LEAVES`] gets what it asks for beyond [`PART`] in y in y and z, each within what Direct3D promises: its program puts the two together again as
+/// `y | z << 16`, and takes the number for nothing but the seed of a random point. Rounded down, so that no group runs that was not asked for. (After
+/// Mandy's `bf69d26ba`, GPL-3.0-or-later.)
+pub(super) fn folded(hash: Option<u64>, [x, y, z]: [u32; 3]) -> [u32; 3] {
+    if y <= PART || z != 1 || hash != Some(LEAVES) {
+        return [x, y, z];
+    }
+    let y = y.min((MOST_LEAVES / x.max(1)).max(PART));
+    let k = y.div_ceil(PART);
+    [x, y / k, k]
+}
+
 /// What of a dispatch the card does not do, in words: groups beyond [`PART`] in y or z, and in x for a program that runs in one part. (The finale at the
 /// airport asks for some 140,000 in y.)
 pub(super) fn left_out(groups: [u32; 3], parts: u32) -> Option<String> {
@@ -323,6 +341,25 @@ impl Row {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leaves_beyond_a_part_in_y_come_in_z_as_well() {
+        let of = |groups| folded(Some(LEAVES), groups);
+        for groups in [[0; 3], [2, 52, 1], [1, PART, 1], [1, 70_000, 0], [1, 70_000, 2]] {
+            assert_eq!(of(groups), groups);
+        }
+        assert_eq!(folded(Some(LEAVES + 1), [1, 140_559, 1]), [1, 140_559, 1]);
+        assert_eq!([of([1, 65_536, 1]), of([17, 140_559, 1]), of([1, 140_950, 1])], [[1, 32_768, 2], [17, 46_853, 3], [1, 46_983, 3]]);
+        assert_eq!([of([1, u32::MAX, 1]), of([1024, 140_559, 1])], [[1, MOST_LEAVES / 65, 65], [1024, PART, 1]]);
+        for x in [0, 1, 17, 1024] {
+            for y in (PART + 1..5_000_000).step_by(7) {
+                let ([_, rows, k], most) = (of([x, y, 1]), y.min((MOST_LEAVES / x.max(1)).max(PART)));
+                assert!(rows <= PART && rows * k <= most && most - rows * k < k, "{x} x {y}");
+            }
+        }
+        // Both sides of it name the same program.
+        assert!(include_str!("../../../../../crates/larp-shader/src/emit/folded_groups.rs").contains("0xe75a_b410_050a_e3e0"));
+    }
 
     #[test]
     fn what_is_cut_from_a_dispatch_is_said() {

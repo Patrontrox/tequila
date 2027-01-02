@@ -14,7 +14,7 @@ use std::{
 use anyhow::{Result, bail, ensure};
 use serde::Serialize;
 
-use crate::config::{Config, ENGINE_NATIVE};
+use crate::config::Config;
 
 pub const FOLDER: &str = "native";
 /// The game's program, as `tequila.exe` names it.
@@ -63,9 +63,7 @@ const SPARE: u64 = 4 << 30;
 /// The build of the game the native program is made from: the BLAKE3 of its executable (`native/`'s `title::BUILD`).
 pub const BUILD: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
 
-/// `tequila.exe` prints this line where the classic version starts because the player asked for it (`CHOSEN` there).
-pub const CLASSIC_CHOSEN: &str = "native: classic chosen by the player";
-/// What `tequila.exe` says before the reason it starts the classic version instead.
+/// What `tequila.exe` says before the reason it does not start the game. (Up to 2.0.0-legacy the classic version started then.)
 pub const NOT_USED: &str = "native: not used:";
 /// So long the game may take to end by itself once its `tequila.exe` is gone: one second for the engine, eight for the
 /// saves (`native/`'s `system::ending`), and some to spare. Preparation takes longer: its compiler has 12 seconds to stop
@@ -117,10 +115,6 @@ impl Leaves {
 
 /// The native log's name goes by that of `tequila.exe`'s own (`<name>-native.log`).
 pub const START_LOG: &str = "tequila.log";
-
-pub fn chosen(config: &Config) -> bool {
-    config.launch.engine == ENGINE_NATIVE
-}
 
 /// The folder of the native version beside `exe` (`tequila.exe`).
 pub fn folder(exe: &Path) -> Option<PathBuf> {
@@ -1072,7 +1066,7 @@ mod tests {
                 assert!(source.contains(text), "{file}: {text}");
             }
         };
-        has("apps/larp/src/native.rs", &[&format!("\"{CLASSIC_CHOSEN}\""), NOT_USED, &format!("\"{BUILD}\""), "SPARE: u64 = 4 << 30", "PROGRAMS: u64 = 512 << 20"]);
+        has("apps/larp/src/native.rs", &[NOT_USED, &format!("\"{BUILD}\""), "SPARE: u64 = 4 << 30", "PROGRAMS: u64 = 512 << 20"]);
         has("apps/larp/src/native/making.rs", &["file: \"render.pack\"", "room: 3 << 30"]);
         has("apps/larp/src/native/prepare.rs", &["ROOM: u64 = 3 << 30", LATER_LOCK, LATER_STOP]);
         has("native/crates/tequila-pc/src/system/program.rs", &["*b\"HUSTLER2\"", "b\".pcdata\\0\"", LIBRARY]);
@@ -1175,7 +1169,6 @@ mod tests {
         if !real {
             assert_eq!(crate::game_state::sample(None, None).unwrap().pid, child.id());
         }
-        assert!(!crate::game_state::runs_classic(child.id()));
         // It was not made from the game of that build, so nothing is read out of it.
         assert!(!is_of_known_build(child.id()));
         // Stop ends what `tequila.exe` has started, but for the game: that is to save first.

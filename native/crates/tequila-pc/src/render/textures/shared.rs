@@ -15,7 +15,7 @@
 //! the next has begun. Turned on while textures are shared already, each gets its own again at the next moment nothing shows them ([`unite`]).
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use super::super::engine::Pipe;
 use super::super::overlap::Touch;
@@ -125,9 +125,9 @@ pub(super) fn forget(object: usize) {
     BOOK.forget(object);
 }
 
-/// Nobody but shaders has to do with it.
+/// Nobody but shaders has to do with it, and it takes no turns with other targets ([`super::alias`]).
 fn is_work(t: &Tex) -> bool {
-    t.in_place.is_none() && t.beside.is_none() && !t.depth() && !t.presented.load(Relaxed)
+    t.in_place.is_none() && t.shares.is_none() && t.beside.is_none() && !t.depth() && !t.presented.load(Relaxed)
 }
 
 impl Textures {
@@ -219,6 +219,11 @@ fn lies_in(textures: &Textures, first: &Tex) -> Tex {
         used: AtomicU64::new(0),
         play_used: AtomicU64::new(textures.play_frame.load(Relaxed)),
         let_go: AtomicBool::new(false),
+        map_layout: None,
+        watch: super::alias::Watch::default(),
+        shares: None,
+        lies_at: OnceLock::new(),
+        pages: Mutex::new(None),
     }
 }
 

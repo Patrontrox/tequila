@@ -326,6 +326,23 @@ mod tests {
         }
     }
 
+    /// (By the events the game's threads use: no other test has them.)
+    #[test]
+    fn the_loading_screens_own_look_ends_the_main_threads_sleep() {
+        let Some(events) = settings().hand_over.as_ref() else { return };
+        if !between_pictures(100) {
+            return; // (A Windows without such timers, or the variables say no.)
+        }
+        // It has said so: the main thread's next sleep ends at once.
+        let begun = Instant::now();
+        assert!(until_the_other(events, 0, 5_000_000));
+        assert!(begun.elapsed() < Duration::from_secs(2), "{:?}", begun.elapsed());
+        // And that one ends the next look.
+        let begun = Instant::now();
+        assert!(between_pictures(5_000_000));
+        assert!(begun.elapsed() < Duration::from_secs(2), "{:?}", begun.elapsed());
+    }
+
     #[test]
     fn a_sleep_that_is_called_like_the_engines_comes_back() {
         let begun = Instant::now();

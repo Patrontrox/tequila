@@ -7,7 +7,7 @@ const ABOVE_2X = ['3x', '4x', '5x', '6x']
 export function xemfgActive(launch, frameGeneration, generator) {
   const generates = !['', 'off', 'default'].includes(frameGeneration ?? '')
   return launch.xemfgStandalone && launch.useMfgUnlocker && !launch.optiscalerXefg && launch.dlssInt8 === 'off' &&
-    !(generates && ['fsr', 'xess'].includes(generator ?? ''))
+    !(generates && ['fsr', 'xess', 'anr'].includes(generator ?? ''))
 }
 
 /**

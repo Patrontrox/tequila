@@ -10,7 +10,6 @@ export function allowsNative(
   upscaler: string,
   nvidia: boolean,
   ultrawide?: boolean,
-  nativeRenderer?: boolean,
   amd?: boolean,
 ): boolean
 

@@ -1,4 +1,5 @@
-//! Streamed textures straight from a cache on the disk: DirectStorage reads GDeflate streams and the card unpacks them into the texture itself.
+//! Streamed textures straight from a cache on the disk: DirectStorage reads GDeflate streams and the card unpacks them into the texture itself. Or,
+//! with `LARP_PC_FAST_CACHE_CODEC=lz4`, DirectStorage reads, [`super::fast_unpack`] unpacks with the processor, and the card only copies.
 //!
 //! Off unless `LARP_PC_GDEFLATE_CACHE=1`. Then the engine's question whether it has to read a set of levels ([`wants_reads`]) is answered here
 //! as well. There are two ways:
@@ -16,8 +17,11 @@
 //! passes for failed requests too, so the status of the batch is read before anything is shown ([`Loader::settled`]). What failed is unpacked by
 //! the processor from the same file, and not taken from the cache again in this run.
 //!
-//! What a [`Store`] has to keep for a texture: each level as one GDeflate stream of its own, of rows that begin on multiples of 256 bytes, the last
+//! What a [`Store`] has to keep for a texture: each level as one stream of its own in this run's [`Format`], of rows that begin on multiples of 256 bytes, the last
 //! one with its padding or without. (What `GetCopyableFootprints` says of that one level is without.)
+//!
+//! DirectStorage does not hold on to the files its requests name: one that is closed too early gives `0x80070006`, or the bytes of whichever file was
+//! opened next. So each stays open until the fence of the last batch that reads it has passed ([`OpenFiles`]), however many others were opened since.
 //!
 //! The queue of requests with batches, a status and a fence each is after EngineHook (SavageCore, `crates/enginehook-d3d12/src/storage/`), and that
 //! a miss reads the original files after EngineHook-Revamped (Volteone, `crates/enginehook-adapter/src/dstorage/tern.rs`), both GPL-3.0-or-later.
@@ -34,6 +38,7 @@ use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Graphics::Direct3D12::{D3D12_FENCE_FLAG_NONE, ID3D12Device, ID3D12Fence, ID3D12Resource};
 use windows::core::Interface;
 
+use super::fast_codec::Format;
 use super::files::{Files, Landing};
 use super::files_tiles::{self as tiles, Rows};
 use super::handle_api::{self, Content, Range};
@@ -49,7 +54,7 @@ const STAGING: [u32; 2] = [16 << 20, 32 << 20];
 const SMALL_CARD: u64 = 10 << 30;
 /// Textures the cache lacks that are noted at most.
 const WANTED: usize = 4096;
-/// Files of the cache that stay open when nobody reads them.
+/// Files of the cache that stay open. (More do while DirectStorage reads them: [`OpenFiles`].)
 const OPEN: usize = 64;
 /// Textures nobody has any more that stay whole for the next ones like them ([`Ring`]): bytes of one, of all, how many, and for how long.
 pub(super) const RING_ONE: u64 = 8 << 20;
@@ -112,7 +117,7 @@ pub(crate) struct Region {
     /// Which of [`Entry::files`].
     pub(crate) file: u16,
     pub(crate) offset: u64,
-    /// Bytes of the GDeflate stream, and of what comes out of it.
+    /// Bytes of the stream, and of what comes out of it.
     pub(crate) stored: u32,
     pub(crate) raw: u32,
 }
@@ -288,6 +293,10 @@ pub(super) enum Came {
 
 /// What the loader needs of DirectStorage.
 pub(super) trait Wire: Send + Sync {
+    /// Drop an idle handle only after the last batch that uses it has completed.
+    fn release_file(&self, _path: &Path) -> bool {
+        false
+    }
     /// Asks for a level to be read and unpacked into a part of a texture.
     fn request(&self, path: &Path, region: Region, into: &ID3D12Resource, part: u32) -> Result<(), String>;
     /// Ends a batch: where its status goes, and the fence's value after it. All that was asked for goes now.
@@ -301,6 +310,22 @@ pub(super) trait Wire: Send + Sync {
     fn unpack(&self, stored: &[u8], raw: usize) -> Option<Vec<u8>>;
     /// The largest level it takes.
     fn most(&self) -> u32;
+    /// Files that are open, and the most there were.
+    fn files(&self) -> [usize; 2] {
+        [0; 2]
+    }
+    fn format(&self) -> Format {
+        Format::GDeflate
+    }
+    /// What the processor did of it.
+    fn said(&self) -> String {
+        String::new()
+    }
+    /// Files open for batches, those of the one that is not ended too.
+    #[cfg(test)]
+    fn held(&self) -> usize {
+        0
+    }
 }
 
 #[derive(Default)]
@@ -334,10 +359,17 @@ pub(super) struct Loader {
     broken: Mutex<HashSet<(Content, [u32; 14])>>,
     underway: Arc<AtomicU32>,
     batches: Mutex<Batches>,
+    /// How far the fence was when somebody last looked. (Once the card is gone it says nothing any more.)
+    seen: AtomicU64,
     counts: Counts,
 }
 
 static SHARED: OnceLock<Arc<Loader>> = OnceLock::new();
+
+/// A retired segment must not stay pinned until enough other files displace it.
+pub(super) fn release_file(path: &Path) -> bool {
+    SHARED.get().is_some_and(|loader| loader.wire.release_file(path))
+}
 
 #[cfg(test)]
 thread_local! {
@@ -365,9 +397,10 @@ pub(super) fn open(device: &ID3D12Device) -> Option<Arc<Loader>> {
     let [_, room] = super::card::seen();
     let room = if room == 0 { super::card_memory() } else { room };
     let staging = STAGING[usize::from(room > SMALL_CARD)];
-    match direct::Direct::open(device, staging) {
+    let format = Format::asked();
+    match direct::Direct::open(device, staging, format) {
         Ok(wire) => {
-            tracing::info!("PC renderer: textures may come from the GDeflate cache (LARP_PC_GDEFLATE_CACHE=1): {}", wire.said);
+            tracing::info!("PC renderer: textures may come from the {} cache (LARP_PC_GDEFLATE_CACHE=1): {}", format.name(), wire.said);
             let loader = Arc::new(Loader::over(Box::new(wire)));
             SHARED.set(loader.clone()).is_ok().then_some(loader)
         }
@@ -388,6 +421,7 @@ impl Loader {
             broken: Mutex::default(),
             underway: Arc::default(),
             batches: Mutex::default(),
+            seen: AtomicU64::new(0),
             counts: Counts::default(),
         }
     }
@@ -446,7 +480,7 @@ impl Loader {
     fn breaks(&self, ask: &Ask, why: &str) {
         self.counts.failed.fetch_add(1, Relaxed);
         if lock(&self.broken).insert((ask.content, ask.key)) {
-            tracing::warn!("PC renderer: {:x}/{} from the GDeflate cache: {why}. It comes from the game's files from now on", ask.content.path, ask.content.index);
+            tracing::warn!("PC renderer: {:x}/{} from the {} cache: {why}. It comes from the game's files from now on", ask.content.path, ask.content.index, self.wire.format().name());
         }
     }
 
@@ -496,7 +530,11 @@ impl Loader {
 
     /// What came of it, as far as the fence says. (The fence first: a status is the batch's own only after that.)
     fn look(&self, s: &Supply) -> Came {
-        match self.wire.reached() {
+        let reached = self.wire.reached();
+        if reached != u64::MAX {
+            self.seen.fetch_max(reached, Relaxed);
+        }
+        match reached {
             u64::MAX => Came::Lost,
             at if s.batch == 0 || at < s.batch => Came::Early,
             _ => match self.wire.status(status_of(s.batch)) {
@@ -533,13 +571,26 @@ impl Loader {
         s.parts.iter().map(one).collect()
     }
 
+    /// Whether DirectStorage was at work when the card stopped: no list of ours tells of what it has the card unpack.
+    fn stopped(&self) -> String {
+        // (Whoever holds the lock may wait for the card that is gone.)
+        let Ok(batches) = self.batches.try_lock() else { return "; DirectStorage was being asked for textures".into() };
+        let (ended, seen) = (batches.ended, self.seen.load(Relaxed));
+        match ended.saturating_sub(seen) {
+            0 => format!("; DirectStorage had nothing to unpack (all {ended} batches were through)"),
+            n => format!("; DirectStorage may have been unpacking textures: {n} of {ended} batches were not known to be through"),
+        }
+    }
+
     pub(super) fn line(&self) -> String {
         let c = &self.counts;
         let n = |why: Live| c.lives[why as usize].load(Relaxed);
+        let [open, most] = self.wire.files();
         format!(
-            "{} textures from the GDeflate cache with {} MiB in {} batches, {} failed; from the game's files: {} not in it, {} of mods, {} short of memory, {} too many at once, {} broken, \
-             {} of another kind, {} without a cache; {} not noted for it",
+            "{} textures from the {} cache with {} MiB in {} batches, {} failed; from the game's files: {} not in it, {} of mods, {} short of memory, {} too many at once, {} broken, \
+             {} of another kind, {} without a cache; {} not noted for it; {open} files of it open, {most} at the most{}",
             c.cache.load(Relaxed),
+            self.wire.format().name(),
             c.bytes.load(Relaxed) >> 20,
             c.batches.load(Relaxed),
             c.failed.load(Relaxed),
@@ -551,8 +602,14 @@ impl Loader {
             n(Live::Other),
             n(Live::NoStore),
             self.wanted.dropped.load(Relaxed),
+            self.wire.said(),
         )
     }
+}
+
+/// For the end of a message about a card that stopped. Nothing without the cache.
+pub(super) fn stopped() -> String {
+    with(Loader::stopped).unwrap_or_default()
 }
 
 fn status_of(batch: u64) -> u32 {
@@ -719,43 +776,65 @@ impl<K: PartialEq, T> Ring<K, T> {
     }
 }
 
-/// The cache's files that are open, the one asked for last at the end, each with the last batch that reads from it.
+/// Files that are open, the one that was asked for last behind the others, each with the last batch that reads it.
 ///
-/// DirectStorage has no hold of its own on a file: one that is let go while a request for it is on its way is read after it is gone. So a file
-/// stays until its batch is over, however many there are then.
-struct Opened<T> {
+/// DirectStorage takes no hold on a file it is asked to read: with our hold gone the file is closed under the requests on their way. They fail
+/// (0x80070006, 0x8924000b), or, if another file came to the same place by then, read that one and have the card unpack what is no stream. So a file closes
+/// only once the fence has passed the batch, and until then there are more than [`OPEN`].
+struct OpenFiles<T> {
     all: VecDeque<(PathBuf, T, u64)>,
-    /// The batch that requests go to now.
-    batch: u64,
+    /// The last batch that was ended: what is asked for now is in the next.
+    ended: u64,
+    most: usize,
 }
 
-impl<T> Default for Opened<T> {
+/// The writer can retire a segment between enqueue and submission. A removed
+/// device reports MAX even if its requests never finished. In either case the
+/// store keeps the file charged and retries deletion later.
+pub(super) fn remove_cached<T>(files: &mut VecDeque<(PathBuf, T, u64)>, path: &Path, reached: u64) -> Option<T> {
+    if reached == u64::MAX {
+        return None;
+    }
+    let at = files.iter().position(|(p, _, batch)| p == path && *batch <= reached)?;
+    files.remove(at).map(|(_, file, _)| file)
+}
+
+impl<T> Default for OpenFiles<T> {
     fn default() -> Self {
-        Opened { all: VecDeque::new(), batch: 1 }
+        OpenFiles { all: VecDeque::new(), ended: 0, most: 0 }
     }
 }
 
-impl<T: Clone> Opened<T> {
-    /// The file, for a request of the batch that is open now.
-    fn get(&mut self, path: &Path) -> Option<T> {
+impl<T: Clone> OpenFiles<T> {
+    fn take(&mut self, path: &Path) -> Option<T> {
         let at = self.all.iter().position(|(p, ..)| p == path)?;
         let (path, file, _) = self.all.remove(at)?;
-        self.all.push_back((path, file.clone(), self.batch));
+        self.all.push_back((path, file.clone(), self.ended + 1));
         Some(file)
     }
 
-    /// The same for one that was not open. `reached` is the last batch that is over.
-    fn add(&mut self, path: &Path, file: T, reached: u64) {
-        // (A card that is gone says that all is over. It is not: DirectStorage may still read.)
-        let reached = if reached == u64::MAX { 0 } else { reached };
-        while self.all.len() >= OPEN && self.all.front().is_some_and(|(.., batch)| *batch <= reached) {
-            self.all.pop_front();
+    /// `reached`: how far the fence is. (That of a card that is gone says nothing about what still reads.)
+    fn put(&mut self, path: &Path, file: T, reached: u64) {
+        while self.all.len() >= OPEN
+            && reached != u64::MAX
+            && let Some(at) = self.all.iter().position(|(.., batch)| *batch <= reached)
+        {
+            self.all.remove(at);
         }
-        self.all.push_back((path.to_owned(), file, self.batch));
+        self.all.push_back((path.to_owned(), file, self.ended + 1));
+        self.most = self.most.max(self.all.len());
     }
 
-    fn ended(&mut self, batch: u64) {
-        self.batch = batch + 1;
+    /// The fence has come to `reached`: those beyond [`OPEN`] that nobody reads any more, for the caller to close.
+    fn over(&mut self, reached: u64) -> Vec<T> {
+        let mut gone = Vec::new();
+        while self.all.len() > OPEN
+            && reached != u64::MAX
+            && let Some(at) = self.all.iter().position(|(.., batch)| *batch <= reached)
+        {
+            gone.extend(self.all.remove(at).map(|(_, file, _)| file));
+        }
+        gone
     }
 }
 
@@ -767,6 +846,7 @@ mod direct {
     use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LoadLibraryExW};
     use windows::core::{GUID, HRESULT, IUnknown, PCSTR, PCWSTR};
 
+    use super::super::{fast_unpack, lz4};
     use super::*;
     use crate::d3d::err;
 
@@ -826,9 +906,17 @@ mod direct {
         assert!(offset_of!(Request, raw) == 80 && offset_of!(Request, tag) == 88);
     };
 
-    pub(super) fn request(file: u64, region: Region, into: u64, part: u32) -> Request {
+    /// `DSTORAGE_COMPRESSION_FORMAT`.
+    fn number(format: Format) -> u8 {
+        match format {
+            Format::GDeflate => GDEFLATE,
+            Format::Lz4 => fast_unpack::CUSTOM,
+        }
+    }
+
+    pub(super) fn request(format: Format, file: u64, region: Region, into: u64, part: u32) -> Request {
         Request {
-            options: [u64::from(GDEFLATE), SUBRESOURCES_RANGE << 1],
+            options: [u64::from(number(format)), SUBRESOURCES_RANGE << 1],
             source: [file, region.offset, u64::from(region.stored)],
             destination: [into, u64::from(part) | 1 << 32, 0, 0, 0],
             raw: region.raw,
@@ -859,8 +947,12 @@ mod direct {
         factory: IUnknown,
         queue: IUnknown,
         statuses: IUnknown,
-        codec: Mutex<Codec>,
-        files: Mutex<Opened<IUnknown>>,
+        format: Format,
+        /// For GDeflate that the card failed to unpack.
+        codec: Option<Mutex<Codec>>,
+        /// For LZ4.
+        unpackers: Option<fast_unpack::Unpackers>,
+        files: Mutex<OpenFiles<IUnknown>>,
         fence: ID3D12Fence,
         staging: u32,
         pub(super) said: String,
@@ -927,8 +1019,10 @@ mod direct {
     }
 
     impl Direct {
-        pub(super) fn open(device: &ID3D12Device, staging: u32) -> Result<Direct, String> {
-            let codec = codec()?;
+        pub(super) fn open(device: &ID3D12Device, staging: u32, format: Format) -> Result<Direct, String> {
+            // (The small library finds the large one only when that is loaded.)
+            library("dstoragecore.dll")?;
+            let codec = (format == Format::GDeflate).then(codec).transpose()?;
             let dll = library("dstorage.dll")?;
             // SAFETY: the library's functions and its objects', each with the type it has in `dstorage.h`; what is passed lives for the call.
             unsafe {
@@ -948,7 +1042,7 @@ mod direct {
                     priority: 0,
                     name: c"tequila-textures".as_ptr().cast(),
                     device: device.as_raw(),
-                    format: GDEFLATE,
+                    format: number(format),
                     shuffle: 0,
                 };
                 let make: unsafe extern "system" fn(*mut c_void, *const QueueDesc, *const GUID, *mut *mut c_void) -> HRESULT = call(&factory, 8);
@@ -956,26 +1050,42 @@ mod direct {
                 let make: unsafe extern "system" fn(*mut c_void, u32, *const u8, *const GUID, *mut *mut c_void) -> HRESULT = call(&factory, 5);
                 let statuses = made("DirectStorage's statuses", &STATUS_ARRAY, |id, to| make(factory.as_raw(), STATUSES, desc.name, id, to))?;
                 let fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).map_err(err("DirectStorage's fence"))?;
-                let support: unsafe extern "system" fn(*mut c_void, u8) -> u32 = call(&queue, 13);
-                let support = support(queue.as_raw(), GDEFLATE);
-                let wire = Direct {
+                let (by, unpackers) = match format {
+                    Format::GDeflate => {
+                        let support: unsafe extern "system" fn(*mut c_void, u8) -> u32 = call(&queue, 13);
+                        let by = match support(queue.as_raw(), GDEFLATE) {
+                            n if n & BY_THE_DRIVER != 0 => "the driver",
+                            n if n & BY_A_SHADER != 0 => "a shader",
+                            // (GDeflate takes the processor longer than what the game's own files have.)
+                            _ => return Err("this card unpacks no GDeflate".into()),
+                        };
+                        (by.to_owned(), None)
+                    }
+                    Format::Lz4 => {
+                        let logical = std::thread::available_parallelism().map_or(0, usize::from);
+                        let threads = fast_unpack::threads(logical, std::env::var("LARP_PC_FAST_CACHE_THREADS").ok().as_deref());
+                        let requests = made("DirectStorage's requests to unpack", &fast_unpack::QUEUE, |id, to| factory.query(id, to))?;
+                        (format!("{threads} threads of the processor"), Some(fast_unpack::Unpackers::start(requests, threads)?))
+                    }
+                };
+                Ok(Direct {
                     factory,
                     queue,
                     statuses,
-                    codec: Mutex::new(codec),
+                    format,
+                    codec: codec.map(Mutex::new),
+                    unpackers,
                     files: Mutex::default(),
                     fence,
                     staging,
-                    said: format!("unpacked by {}, {} MiB for that", if support & BY_THE_DRIVER != 0 { "the driver" } else { "a shader" }, staging >> 20),
-                };
-                // (With the processor the game's own files are the shorter way.)
-                if support & (BY_THE_DRIVER | BY_A_SHADER) == 0 { Err("this card unpacks no GDeflate".into()) } else { Ok(wire) }
+                    said: format!("unpacked by {by}, {} MiB for that", staging >> 20),
+                })
             }
         }
 
         fn file(&self, path: &Path) -> Result<IUnknown, String> {
             let mut files = lock(&self.files);
-            if let Some(file) = files.get(path) {
+            if let Some(file) = files.take(path) {
                 return Ok(file);
             }
             let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
@@ -984,16 +1094,28 @@ mod direct {
                 let open: unsafe extern "system" fn(*mut c_void, *const u16, *const GUID, *mut *mut c_void) -> HRESULT = call(&self.factory, 4);
                 made("a file of the cache", &FILE, |id, to| open(self.factory.as_raw(), wide.as_ptr(), id, to))?
             };
-            files.add(path, file.clone(), self.reached());
+            files.put(path, file.clone(), self.at());
             Ok(file)
         }
+
+        /// How far the fence is. (For those who have the lock on the files.)
+        fn at(&self) -> u64 {
+            // SAFETY: a plain query.
+            unsafe { self.fence.GetCompletedValue() }
+        }
+
     }
 
     impl Wire for Direct {
+        fn release_file(&self, path: &Path) -> bool {
+            let removed = remove_cached(&mut lock(&self.files).all, path, self.at());
+            removed.is_some()
+        }
+
         fn request(&self, path: &Path, region: Region, into: &ID3D12Resource, part: u32) -> Result<(), String> {
             let file = self.file(path)?;
-            let request = request(file.as_raw() as u64, region, into.as_raw() as u64, part);
-            // SAFETY: `EnqueueRequest(request)`. `files` keeps the file until the batch is over, and the files' books keep the texture.
+            let request = request(self.format, file.as_raw() as u64, region, into.as_raw() as u64, part);
+            // SAFETY: `EnqueueRequest(request)`. The file stays open ([`OpenFiles`]) and the texture with the worker until the batch is over.
             unsafe {
                 let f: unsafe extern "system" fn(*mut c_void, *const Request) = call(&self.queue, 3);
                 f(self.queue.as_raw(), &request);
@@ -1012,12 +1134,15 @@ mod direct {
                 let f: unsafe extern "system" fn(*mut c_void) = call(&self.queue, 6);
                 f(q);
             }
-            lock(&self.files).ended(value);
+            lock(&self.files).ended = value;
+            self.reached();
         }
 
         fn reached(&self) -> u64 {
-            // SAFETY: a plain query.
-            unsafe { self.fence.GetCompletedValue() }
+            let at = self.at();
+            let over = lock(&self.files).over(at);
+            drop(over);
+            at
         }
 
         fn status(&self, status: u32) -> i32 {
@@ -1035,19 +1160,48 @@ mod direct {
         fn wait(&self, value: u64) {
             // SAFETY: our fence; without an event the call returns when it has come so far.
             let _ = unsafe { self.fence.SetEventOnCompletion(value, HANDLE::default()) };
+            self.reached();
         }
 
         fn unpack(&self, stored: &[u8], raw: usize) -> Option<Vec<u8>> {
-            lock(&self.codec).unpack(stored, raw)
+            match &self.codec {
+                Some(codec) => lock(codec).unpack(stored, raw),
+                None => {
+                    let mut out = vec![0; raw];
+                    lz4::unpack(stored, &mut out).ok().map(|()| out)
+                }
+            }
         }
 
         fn most(&self) -> u32 {
             self.staging
         }
+
+        fn files(&self) -> [usize; 2] {
+            let files = lock(&self.files);
+            [files.all.len(), files.most]
+        }
+
+        fn format(&self) -> Format {
+            self.format
+        }
+
+        #[cfg(test)]
+        fn held(&self) -> usize {
+            let at = self.at();
+            lock(&self.files).all.iter().filter(|(.., batch)| *batch > at).count()
+        }
+
+        fn said(&self) -> String {
+            self.unpackers.as_ref().map_or_else(String::new, |u| u.line())
+        }
     }
 
     impl Drop for Direct {
         fn drop(&mut self) {
+            // (Files and threads that unpack are needed for as long as anything is read.)
+            let ended = lock(&self.files).ended;
+            self.wait(ended);
             // SAFETY: `Close()`, once.
             unsafe {
                 let f: unsafe extern "system" fn(*mut c_void) = call(&self.queue, 8);
@@ -1058,8 +1212,8 @@ mod direct {
 }
 
 #[cfg(test)]
-pub(super) fn test_direct_open(device: &ID3D12Device) -> Result<Box<dyn Wire>, String> {
-    direct::Direct::open(device, STAGING[0]).map(|w| Box::new(w) as Box<dyn Wire>)
+pub(super) fn test_direct_open(device: &ID3D12Device, format: Format) -> Result<Box<dyn Wire>, String> {
+    direct::Direct::open(device, STAGING[0], format).map(|w| Box::new(w) as Box<dyn Wire>)
 }
 
 #[cfg(test)]
@@ -1150,10 +1304,10 @@ mod tests {
     }
 
     impl Cache {
-        fn of(key: &[u32; 14], pieces: &std::collections::BTreeMap<(u32, u32), Vec<u8>>, path: &Path, pack: impl Fn(&[u8]) -> Vec<u8>) -> Arc<Cache> {
+        fn of(key: &[u32; 14], pieces: &std::collections::BTreeMap<(u32, u32), Vec<u8>>, path: &Path, pack: impl FnMut(&[u8]) -> Vec<u8>) -> Arc<Cache> {
             Self::padded(key, pieces, path, false, pack)
         }
-        fn padded(key: &[u32; 14], pieces: &std::collections::BTreeMap<(u32, u32), Vec<u8>>, path: &Path, padded: bool, pack: impl Fn(&[u8]) -> Vec<u8>) -> Arc<Cache> {
+        fn padded(key: &[u32; 14], pieces: &std::collections::BTreeMap<(u32, u32), Vec<u8>>, path: &Path, padded: bool, mut pack: impl FnMut(&[u8]) -> Vec<u8>) -> Arc<Cache> {
             let layout = tiles::layout(key).unwrap();
             let (mut bytes, mut levels) = (Vec::new(), Vec::new());
             for level in 0..layout.desc.mips {
@@ -1330,6 +1484,51 @@ mod tests {
         assert_eq!(all.len() as u32, UNDERWAY + 1);
     }
 
+    /// A file that requests on their way read stays open, however many others are asked for; one that is through goes, the longest unused first.
+    #[test]
+    fn a_file_closes_only_when_its_requests_are_over() {
+        let name = |n: usize| PathBuf::from(format!("{n}"));
+        let has = |f: &OpenFiles<Arc<usize>>| f.all.iter().map(|(_, n, _)| **n).collect::<Vec<_>>();
+        let mut f = OpenFiles::default();
+        let files: Vec<Arc<usize>> = (0..2 * OPEN + 2).map(Arc::new).collect();
+        for n in 0..2 * OPEN {
+            assert!(f.take(&name(n)).is_none());
+            f.put(&name(n), files[n].clone(), 0);
+            f.ended += 1;
+        }
+        assert_eq!(f.all.len(), 2 * OPEN, "nothing is over");
+        assert!(files[..2 * OPEN].iter().all(|n| Arc::strong_count(n) == 2));
+        // The first file is read again in the batch that is open.
+        assert_eq!(f.take(&name(0)).as_deref(), Some(&0));
+        // A card that is gone: what it reads stays.
+        f.put(&name(2 * OPEN), files[2 * OPEN].clone(), u64::MAX);
+        assert_eq!(f.all.len(), 2 * OPEN + 1);
+        // All batches that were ended are over: those go until there is room, and not the first file.
+        f.put(&name(2 * OPEN + 1), files[2 * OPEN + 1].clone(), f.ended);
+        let stays: Vec<usize> = (OPEN + 3..2 * OPEN).chain([0, 2 * OPEN, 2 * OPEN + 1]).collect();
+        assert_eq!(has(&f), stays);
+        assert_eq!((f.all.len(), Arc::strong_count(&files[1]), Arc::strong_count(&files[0])), (OPEN, 1, 2));
+        assert_eq!(f.most, 2 * OPEN + 1, "the log tells of the most");
+    }
+
+    #[test]
+    fn store_retirement_waits_for_the_last_read_even_below_the_file_limit() {
+        let mut files = OpenFiles::default();
+        let (a, b) = (Path::new("a"), Path::new("b"));
+        files.put(a, 1, 0);
+        files.put(b, 2, 0);
+        assert_eq!(remove_cached(&mut files.all, a, 0), None);
+        files.ended = 1;
+        assert_eq!(files.take(a), Some(1)); // reused by the next, still open batch
+        assert_eq!(remove_cached(&mut files.all, a, 1), None);
+        assert_eq!(remove_cached(&mut files.all, b, 1), Some(2));
+        files.ended = 2;
+        assert_eq!(remove_cached(&mut files.all, a, 1), None);
+        assert_eq!(remove_cached(&mut files.all, a, u64::MAX), None);
+        assert_eq!(remove_cached(&mut files.all, a, 2), Some(1));
+        assert_eq!(remove_cached(&mut files.all, a, 2), None);
+    }
+
     #[test]
     fn the_memory_kept_is_bounded_and_goes_when_the_card_is_short() {
         const MIB: u64 = 1 << 20;
@@ -1366,9 +1565,27 @@ mod tests {
 
     #[test]
     fn a_request_is_what_directstorage_reads() {
-        let r = direct::request(0x10, Region { file: 0, offset: 5 << 32, stored: 77, raw: 4096 }, 0x20, 3);
-        assert_eq!((r.options, r.source), ([1, 10], [0x10, 5 << 32, 77]));
-        assert_eq!((r.destination, r.raw, r.tag), ([0x20, 3 | 1 << 32, 0, 0, 0], 4096, 0));
+        for (format, options) in [(Format::GDeflate, [1, 10]), (Format::Lz4, [0x80, 10])] {
+            let r = direct::request(format, 0x10, Region { file: 0, offset: 5 << 32, stored: 77, raw: 4096 }, 0x20, 3);
+            assert_eq!((r.options, r.source), (options, [0x10, 5 << 32, 77]));
+            assert_eq!((r.destination, r.raw, r.tag), ([0x20, 3 | 1 << 32, 0, 0, 0], 4096, 0));
+        }
+    }
+
+    /// The same without another file being asked for: what is over goes down to the limit, the longest unused first.
+    #[test]
+    fn files_close_when_their_batch_is_over() {
+        let mut f = OpenFiles::default();
+        for n in 0..OPEN * 3 {
+            f.put(Path::new(&format!("{n}")), n, 0);
+        }
+        f.ended = 1;
+        assert!(f.over(0).is_empty() && f.over(u64::MAX).is_empty(), "nothing is known to be over");
+        assert_eq!(f.take(Path::new("0")), Some(0));
+        f.ended = 2;
+        assert_eq!(f.over(1), (1..=OPEN * 2).collect::<Vec<_>>());
+        assert_eq!((f.all.len(), f.all.back().map(|(_, n, batch)| (*n, *batch))), (OPEN, Some((0, 2))));
+        assert!(f.over(2).is_empty(), "the last stay for the next time");
     }
 
     /// The engine, the books, the card's side and a loader.
@@ -1389,7 +1606,7 @@ mod tests {
     }
 
     impl Bench {
-        fn new(gpu: Gpu, wire: Box<dyn Wire>, store: Arc<dyn Store>) -> Bench {
+        fn new(gpu: Gpu, wire: Box<dyn Wire>, store: Arc<Cache>) -> Bench {
             limit::Pressure::Normal.publish();
             let card = Card::new(&gpu.device).unwrap();
             let loader = Arc::new(Loader::over(wire));
@@ -1461,10 +1678,12 @@ mod tests {
         }
         assert_eq!((lock(&said.requests).len(), lock(&said.ended).clone()), (8, vec![(1, 1)]), "eight levels in one batch");
         assert!(!b.shown(h) && !b.shown(twin) && b.filled.is_empty());
+        assert_eq!(stopped(), "; DirectStorage may have been unpacking textures: 1 of 1 batches were not known to be through");
         said.come(1, 0);
         b.settle();
         assert!(b.shown(h) && b.shown(twin));
         assert_eq!((b.loader.underway.load(Relaxed), b.loader.counts.failed.load(Relaxed)), (0, 0));
+        assert_eq!(stopped(), "; DirectStorage had nothing to unpack (all 1 batches were through)");
         assert!(b.card.line().contains("1 textures from the GDeflate cache"), "{}", b.card.line());
         assert_eq!(b.gpu.complaints(), Vec::<String>::new());
     }
@@ -1579,90 +1798,6 @@ mod tests {
         assert_eq!(all, free);
     }
 
-    #[test]
-    fn a_file_stays_open_until_its_batch_is_over() {
-        let mut files = Opened::default();
-        let name = |n: usize| PathBuf::from(n.to_string());
-        let file = Arc::new(());
-        let ask = |files: &mut Opened<Arc<()>>, n: usize, reached: u64| {
-            if files.get(&name(n)).is_none() {
-                files.add(&name(n), file.clone(), reached);
-            }
-        };
-        // One batch that reads from more files than stay open.
-        (0..3 * OPEN).for_each(|n| ask(&mut files, n, 0));
-        assert_eq!(files.all.len(), 3 * OPEN, "all of them are read from");
-        files.ended(1);
-        // The first is asked for again by the next one, and the card is not through with either.
-        ask(&mut files, 0, 0);
-        ask(&mut files, 1000, 0);
-        assert_eq!(files.all.len(), 3 * OPEN + 1);
-        files.ended(2);
-        // The first batch is over: what only that one read goes.
-        ask(&mut files, 1001, 1);
-        assert_eq!(files.all.len(), OPEN);
-        assert!(files.get(&name(0)).is_some() && files.get(&name(1000)).is_some());
-        files.ended(3);
-        (2000..2000 + OPEN).for_each(|n| ask(&mut files, n, u64::MAX));
-        assert!(files.get(&name(0)).is_some(), "a card that is gone ends nothing");
-        files.ended(4);
-        ask(&mut files, 3000, 4);
-        assert_eq!(files.all.len(), OPEN);
-        assert_eq!(Arc::strong_count(&file), 1 + OPEN, "what is not kept is let go");
-    }
-
-    /// Textures that each lie in a file of their own.
-    struct Apart(Vec<Arc<Cache>>);
-
-    impl Store for Apart {
-        fn find(&self, ask: &Ask) -> Found {
-            self.0.get(ask.content.index as usize).map_or(Found::Missing, |one| Found::Here(one.entry.clone()))
-        }
-        fn stored(&self, _: &Entry, _: &Region) -> Option<Vec<u8>> {
-            None
-        }
-    }
-
-    /// Many more files at once than stay open. (`LARP_PC_DSTORAGE_DIR` as below.)
-    #[test]
-    #[ignore = "needs DirectStorage 1.4 (LARP_PC_DSTORAGE_DIR) and a card"]
-    fn directstorage_reads_from_more_files_than_stay_open() {
-        const FILES: u32 = 6 * OPEN as u32;
-        let gpu = Gpu::get().expect("a card");
-        let codec = direct::codec().expect("DirectStorage");
-        let folder = std::env::temp_dir().join(format!("tequila-gdeflate-many-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        let key = described(3, 300, 200, 1, 1, 28);
-        let layout = tiles::layout(&key).unwrap();
-        let (all, mut pieces): (Vec<_>, Vec<_>) = (0..FILES)
-            .map(|n| {
-                let (_, pieces) = painted(&layout, n);
-                let path = folder.join(format!("{n}.bin"));
-                let cache = Cache::of(&key, &pieces, &path, |raw| codec.pack(raw));
-                std::fs::write(&path, &cache.bytes).unwrap();
-                (cache, pieces[&(0, 0)].clone())
-            })
-            .unzip();
-        let wire = direct::Direct::open(&gpu.device, STAGING[0]).unwrap();
-        let mut b = Bench::new(gpu, Box::new(wire), Arc::new(Apart(all)));
-        for index in 0..FILES {
-            let h = hand_out(&Range { content: Some(Content { path: 7, index: index as _ }), ..range(key, Kind::InPlace, 0) });
-            assert!(!wants_reads(h), "it is in the cache");
-            handle_api::issued(h);
-        }
-        b.settle();
-        println!("{}", b.loader.line());
-        assert_eq!(b.loader.counts.failed.load(Relaxed), 0, "{}", b.loader.line());
-        assert_eq!(b.filled.len(), FILES as usize);
-        for tex in &b.filled {
-            let came = b.card.read(tex, &layout, 0).expect("read back");
-            let at = pieces.iter().position(|one| *one == came).expect("the bytes of one of the files, and each once");
-            pieces.swap_remove(at);
-        }
-        assert_eq!(b.gpu.complaints(), Vec::<String>::new());
-        let _ = std::fs::remove_dir_all(&folder);
-    }
-
     /// The whole way with DirectStorage itself: `LARP_PC_DSTORAGE_DIR` names the folder of dstorage.dll and dstoragecore.dll 1.4.
     #[test]
     #[ignore = "needs DirectStorage 1.4 (LARP_PC_DSTORAGE_DIR) and a card"]
@@ -1670,12 +1805,17 @@ mod tests {
         let gpu = Gpu::get().expect("a card");
         let codec = direct::codec().expect("DirectStorage");
         let path = std::env::temp_dir().join(format!("tequila-gdeflate-{}.bin", std::process::id()));
-        for (n, (width, height, mips, format)) in [(1024, 512, 11, 98), (1024, 512, 11, 98), (300, 200, 1, 28), (300, 200, 1, 28), (512, 512, 10, 71), (512, 512, 10, 71), (2048, 2048, 12, 98)].into_iter().enumerate() {
+        let mut packer = super::super::lz4::Packer::default();
+        let all = [(1024, 512, 11, 98), (1024, 512, 11, 98), (300, 200, 1, 28), (300, 200, 1, 28), (512, 512, 10, 71), (512, 512, 10, 71), (2048, 2048, 12, 98)];
+        for (n, (codec_of, (width, height, mips, format))) in [Format::GDeflate, Format::Lz4].into_iter().flat_map(|f| all.map(|a| (f, a))).enumerate() {
             let key = described(3, width, height, 1, mips, format);
             let (_, pieces) = painted(&tiles::layout(&key).unwrap(), n as u32);
-            let cache = Cache::padded(&key, &pieces, &path, n % 2 == 1, |raw| codec.pack(raw));
+            let cache = Cache::padded(&key, &pieces, &path, n % 2 == 1, |raw| match codec_of {
+                Format::GDeflate => codec.pack(raw),
+                Format::Lz4 => packer.pack(raw, super::super::lz4::Effort::Quick),
+            });
             std::fs::write(&path, &cache.bytes).unwrap();
-            let wire = direct::Direct::open(&gpu.device, STAGING[0]).unwrap();
+            let wire = direct::Direct::open(&gpu.device, STAGING[0], codec_of).unwrap();
             println!("{width}x{height} of format {format}: {}", wire.said);
             let mut b = Bench::new(Gpu { device: gpu.device.clone(), queue: gpu.queue.clone() }, Box::new(wire), cache);
             let h = b.asks(key, (mips - 1).min(3));
@@ -1693,5 +1833,119 @@ mod tests {
             println!("{}", b.loader.line());
         }
         let _ = std::fs::remove_file(&path);
+    }
+
+    /// More files than stay open, with every one of them asked for before the first is read: each texture has the bytes of its own file. A file that
+    /// closes under a request fails it, or has it read another file that came to its place.
+    #[test]
+    #[ignore = "needs DirectStorage 1.4 (LARP_PC_DSTORAGE_DIR) and a card"]
+    fn files_stay_open_until_their_requests_are_over() {
+        const FILES: usize = 3 * OPEN;
+        let gpu = Gpu::get().expect("a card");
+        let codec = direct::codec().expect("DirectStorage");
+        let dir = std::env::temp_dir().join(format!("tequila-gdeflate-open-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // (Noise: every stream is as long as the others and whole, so the card never gets half of one, whichever file is read.)
+        let (size, mut noise) = (512usize, 0x9E37_79B9_7F4A_7C15u64);
+        let all: Vec<(PathBuf, Vec<u8>, Region, ID3D12Resource)> = (0..FILES)
+            .map(|n| {
+                let raw: Vec<u8> = std::iter::repeat_with(|| {
+                    noise ^= noise << 13;
+                    noise ^= noise >> 7;
+                    noise ^= noise << 17;
+                    noise.to_le_bytes()
+                })
+                .take(size * size / 8)
+                .flatten()
+                .collect();
+                let (path, stored) = (dir.join(format!("{n}.data")), codec.pack(&raw));
+                std::fs::write(&path, &stored).unwrap();
+                let region = Region { file: 0, offset: 0, stored: stored.len() as u32, raw: raw.len() as u32 };
+                (path, raw, region, crate::render::testgpu::texture_2d(&gpu.device, size as u64, size as u32, 1, 98))
+            })
+            .collect();
+        assert!(all.iter().all(|a| a.2 == all[0].2));
+        let wire = direct::Direct::open(&gpu.device, STAGING[1], Format::GDeflate).unwrap();
+        let (mut batch, mut failed) = (0, Vec::new());
+        // (In one batch nothing is read before every file was asked for.)
+        for many in [4, FILES, FILES] {
+            let first = batch;
+            for some in all.chunks(many) {
+                for (path, _, region, texture) in some {
+                    wire.request(path, *region, texture, 0).unwrap();
+                }
+                batch += 1;
+                wire.close(status_of(batch), batch);
+            }
+            wire.wait(batch);
+            failed.extend((first + 1..=batch).map(|b| wire.status(status_of(b))).filter(|s| *s < 0).map(|s| format!("{s:#010x}")));
+        }
+        let rows = (size / 4 * 16) as u32;
+        let mut wrong = 0;
+        for (_, raw, _, texture) in &all {
+            let to = crate::render::testgpu::committed(
+                &gpu.device,
+                windows::Win32::Graphics::Direct3D12::D3D12_HEAP_TYPE_READBACK,
+                raw.len() as u64,
+                windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_FLAG_NONE,
+            );
+            gpu.copy_rows(texture, &to, windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT(98), [size as u32; 2], rows, false);
+            let mut p = std::ptr::null_mut();
+            // SAFETY: a buffer of this length that the card is through with.
+            let same = unsafe {
+                to.Map(0, None, Some(&mut p)).unwrap();
+                std::slice::from_raw_parts(p.cast::<u8>(), raw.len()) == raw.as_slice()
+            };
+            wrong += usize::from(!same);
+        }
+        drop(wire);
+        let _ = std::fs::remove_dir_all(&dir);
+        println!("{} of {batch} batches failed {:?}, {wrong} of {FILES} textures have other bytes", failed.len(), failed.first());
+        assert!(failed.is_empty() && wrong == 0);
+    }
+
+    /// A level of LZ4 whose bytes on the drive are not those that were written: its batch fails, the processor brings the texture from the store's
+    /// checked copy, nobody sees anything else, and the next texture comes as if nothing had been. Without that copy the handle is through.
+    #[test]
+    #[ignore = "needs DirectStorage 1.4 (LARP_PC_DSTORAGE_DIR) and a card"]
+    fn lz4_that_is_damaged_on_the_drive_is_never_shown() {
+        let key = described(3, 1024, 1024, 1, 11, 98);
+        for helped in [true, false] {
+            let gpu = Gpu::get().expect("a card");
+            let path = std::env::temp_dir().join(format!("tequila-lz4-damaged-{}.bin", std::process::id()));
+            let (_, pieces) = painted(&tiles::layout(&key).unwrap(), 9);
+            let mut packer = super::super::lz4::Packer::default();
+            let mut cache = Cache::of(&key, &pieces, &path, |raw| packer.pack(raw, super::super::lz4::Effort::Quick));
+            let mut bad = cache.bytes.clone();
+            let second = cache.entry.levels[1].unwrap();
+            bad[second.offset as usize + second.stored as usize / 2] ^= 0x10;
+            std::fs::write(&path, &bad).unwrap();
+            if !helped {
+                Arc::get_mut(&mut cache).unwrap().bytes.clear();
+            }
+            let mut b = {
+                let wire = test_direct_open(&gpu.device, Format::Lz4).unwrap();
+                Bench::new(gpu, wire, cache)
+            };
+            let h = b.asks(key, 1);
+            b.settle();
+            assert_eq!(b.shown(h), helped);
+            if helped {
+                b.holds(&key, &pieces, 1);
+            }
+            assert_eq!(b.loader.counts.failed.load(Relaxed), 1, "{}", b.loader.line());
+            assert!(b.loader.line().contains("from the LZ4 cache") && b.loader.line().contains("1 failed"), "{}", b.loader.line());
+            // Not from the cache again in this run.
+            assert!(wants_reads(hand_out(&range(key, Kind::Whole, 2))));
+            lock(&b.loader.broken).clear();
+            // (The levels behind the damaged one are whole.)
+            let h = b.asks(key, 2);
+            b.settle();
+            assert!(b.shown(h));
+            b.holds(&key, &pieces, 2);
+            assert_eq!(b.loader.counts.failed.load(Relaxed), 1);
+            drop(b);
+            let _ = std::fs::remove_file(&path);
+        }
     }
 }

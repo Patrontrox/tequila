@@ -480,7 +480,7 @@ pub(crate) unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i
     let fault = unsafe { &*(*info).ExceptionRecord };
     if fault.ExceptionCode == EXCEPTION_ACCESS_VIOLATION
         // SAFETY: the faulting thread's context for this exception.
-        && unsafe { crate::parachute_guard::recover(fault, &mut *(*info).ContextRecord) || crate::script_null::recover(fault, &mut *(*info).ContextRecord) || crate::script_guard::recover(fault, &mut *(*info).ContextRecord) }
+        && unsafe { crate::parachute_guard::recover(fault, &mut *(*info).ContextRecord) || crate::script_null::recover(fault, &mut *(*info).ContextRecord) || crate::script_guard::recover(fault, &mut *(*info).ContextRecord) || crate::title_faults::recover(fault, &mut *(*info).ContextRecord) }
     {
         return -1; // EXCEPTION_CONTINUE_EXECUTION
     }
@@ -494,7 +494,7 @@ pub(crate) unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i
     }
     if fault.ExceptionCode == EXCEPTION_BREAKPOINT
         // SAFETY: as above.
-        && crate::frame_batch_take::recover(fault, unsafe { &mut *(*info).ContextRecord })
+        && unsafe { crate::frame_batch_take::recover(fault, &mut *(*info).ContextRecord) || crate::title_faults::recover(fault, &mut *(*info).ContextRecord) }
     {
         return -1; // EXCEPTION_CONTINUE_EXECUTION
     }
@@ -901,6 +901,34 @@ pub(crate) fn report_script_guard(write: bool, field: usize, program: u32, at: u
     });
 }
 
+/// Lock-free, stack-formatted notice when [`crate::script_null`] answers a call on a gone object.
+pub(crate) fn report_script_null_call(script: u32, method: u32, kind: u32, at: usize, n: u64) {
+    report_to_sinks(None, &mut SehStderr, |out| {
+        report_line(
+            out,
+            fixed!(
+                1000,
+                "script {script:#010x}: method {method} of type {kind:#x} called at {at:#x} on an object that is gone, answered 0 (LARP_SCRIPT_NULL, {n} so far)"
+            )
+            .as_str(),
+        )
+    });
+}
+
+/// Lock-free, stack-formatted notice when [`crate::script_null`] leaves an untested null call to crash.
+pub(crate) fn report_script_null_untested(script: u32, method: u32, kind: u32, at: usize, n: u64) {
+    report_to_sinks(None, &mut SehStderr, |out| {
+        report_line(
+            out,
+            fixed!(
+                1000,
+                "script {script:#010x}: method {method} of type {kind:#x} called at {at:#x} on an object that is gone, answer not tested: left to crash ({n} so far)"
+            )
+            .as_str(),
+        )
+    });
+}
+
 /// At a title assertion the texture-request lists can show how wide a
 /// corrupting write was. Both the slot and the block may already be stale.
 fn report_tls(array: usize, index: u32, mut line: impl FnMut(&str)) -> Option<bool> {
@@ -969,6 +997,7 @@ unsafe fn report(what: &str, info: *const EXCEPTION_POINTERS, to_file: bool) {
                 )
                 .as_str(),
             );
+            report_module(record.ExceptionAddress as usize, &mut line);
             return;
         }
         report_details(what, record, context, to_file, &mut line);
@@ -979,6 +1008,58 @@ unsafe fn report(what: &str, info: *const EXCEPTION_POINTERS, to_file: bool) {
         report_to_sinks(SEH_LOG.get().as_mut().map(|f| f as &mut dyn Write), &mut SehStderr, |out| {
             around.iter().for_each(|l| report_line(out, l));
         });
+    }
+}
+
+/// Apart, so that its buffers are not in the frame of a report that has little stack left.
+#[inline(never)]
+fn report_module(at: usize, line: &mut impl FnMut(&str)) {
+    line(fixed!(850, "  in {}", location(at)).as_str());
+}
+
+/// A breakpoint in the filler after a function's start is often another module's hook gone wrong: the bytes there, and where a jump before them leads.
+#[inline(never)]
+fn report_hook(at: usize, line: &mut impl FnMut(&str)) {
+    let Some((start, b)) = at
+        .checked_sub(19)
+        .and_then(|start| Some((start, diagnostic_bytes::<24>(start)?)))
+    else {
+        return;
+    };
+    for (name, part) in [("rip-19", &b[..19]), ("rip", &b[19..])] {
+        let mut hex = Text::<60>::new();
+        for byte in part {
+            let _ = write!(hex, " {byte:02x}");
+        }
+        line(fixed!(80, "  {name}:{hex}").as_str());
+    }
+    let filler = |from: usize| b[from..=19].iter().all(|&byte| byte == 0xCC);
+    let jump = (0..=14)
+        .find(|&s| b[s] == 0xE9 && filler(s + 5))
+        .or_else(|| (0..=5).find(|&s| b[s..s + 2] == [0xFF, 0x25] && filler(s + 14)));
+    let Some(jump) = jump else { return };
+    let mut from = start.wrapping_add(jump);
+    for _ in 0..3 {
+        let Some(code) = diagnostic_bytes::<6>(from) else {
+            return;
+        };
+        let next = match code {
+            [0xE9, a, b, c, d, _] => from
+                .wrapping_add(5)
+                .wrapping_add_signed(i32::from_le_bytes([a, b, c, d]) as isize),
+            [0xFF, 0x25, a, b, c, d] => {
+                let slot = from
+                    .wrapping_add(6)
+                    .wrapping_add_signed(i32::from_le_bytes([a, b, c, d]) as isize);
+                let Some(word) = diagnostic_bytes::<8>(slot) else {
+                    return;
+                };
+                usize::from_le_bytes(word)
+            }
+            _ => return,
+        };
+        line(fixed!(1700, "  jump {} -> {}", location(from), location(next)).as_str());
+        from = next;
     }
 }
 
@@ -1049,9 +1130,15 @@ fn report_details(
     let (mut low, mut high) = (0, 0);
     // SAFETY: writes the current thread's stack bounds.
     unsafe { GetCurrentThreadStackLimits(&mut low, &mut high) };
+    if to_file && code == EXCEPTION_BREAKPOINT {
+        report_hook(at, line);
+    }
     walk_frames(within_limits(), *context, low, high, |_| true, |i, pc| {
         line(fixed!(850, "  #{i:<2} {}", location(pc as usize)).as_str());
     });
+    if let Some(counts) = crate::script_null::counts() {
+        line(fixed!(256, "  {counts}").as_str());
+    }
     if code == EXCEPTION_BREAKPOINT
         && let Some(index) = crate::tls::title_tls_index()
     {

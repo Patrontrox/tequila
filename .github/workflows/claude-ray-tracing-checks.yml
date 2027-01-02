@@ -84,7 +84,7 @@ jobs:
       - name: Looking at where a thread is
         if: matrix.part == 'paths'
         run: cargo test --locked -p larp-loader --lib --target x86_64-pc-windows-msvc -- --test-threads=1 stacks crash
-      - name: Looking at where a thread is, classic
+      - name: Looking at where a thread is, the starter's copy
         if: matrix.part == 'paths'
         working-directory: .
         run: cargo test --locked -p larp-loader --lib --target x86_64-pc-windows-msvc -- --test-threads=1 stacks crash

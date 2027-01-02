@@ -9,7 +9,6 @@ import { t } from './i18n'
 
 interface Variable {
   name: string
-  in: 'native' | 'classic' | 'native+classic'
   about?: string
   /** A value the source names for it. */
   value?: string
@@ -26,7 +25,6 @@ interface Host {
 }
 
 const MOST = 60
-const ENGINES = { native: 'Native', classic: 'Classic', 'native+classic': 'Native + Classic' }
 
 export function createDebugTab(host: Host) {
   let list: Variable[] | undefined
@@ -45,7 +43,8 @@ export function createDebugTab(host: Host) {
     return text === key ? undefined : text
   }
 
-  function render(): string {
+  /** `below`: what stands between the field and the list of all variables. */
+  function render(below = ''): string {
     return `
       <div class="flat-rows">
         <div class="setting-row debug-row">
@@ -60,7 +59,7 @@ export function createDebugTab(host: Host) {
             placeholder="LARP_RR_WATER=0" aria-label="Debug Variables" aria-describedby="debug-status">${esc(host.launch().debugVars)}</textarea>
           <div class="debug-status" id="debug-status" role="status"></div>
         </div>
-      </div>
+      </div>${below}
       <div class="adv-search-row">
         <div class="search-wrap">
           <span class="search-icon">${icons.search}</span>
@@ -103,7 +102,7 @@ export function createDebugTab(host: Host) {
     if (!box || !list) return
     const words = plain(query).replace(/=.*$/, '').trim().split(/\s+/).filter(Boolean)
     const found = list.filter(v => {
-      const hay = plain(`${v.name} ${v.about ?? ''} ${explained(v.name) ?? ''} ${ENGINES[v.in]} ${t(ENGINES[v.in])}`)
+      const hay = plain(`${v.name} ${v.about ?? ''} ${explained(v.name) ?? ''}`)
       return words.every(word => hay.includes(word))
     })
     // What has the words in its name goes first.
@@ -115,10 +114,7 @@ export function createDebugTab(host: Host) {
         return `
         <div class="debug-var">
           <div class="debug-var-info">
-            <div class="debug-var-head">
-              <code>${v.name}</code>
-              <span class="debug-engine" data-engine="${v.in}">${esc(t(ENGINES[v.in]))}</span>
-            </div>
+            <div class="debug-var-head"><code>${v.name}</code></div>
             <p class="setting-desc"${about ? ' data-no-i18n' : ''}>${esc(about ?? t('No description in the source.'))}</p>
           </div>
           <button type="button" class="btn sm" data-action="debug-add" data-debug-name="${v.name}" aria-label="${esc(t('Add {0}', v.name))}">${esc(t('Add'))}</button>

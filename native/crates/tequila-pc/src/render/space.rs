@@ -64,6 +64,9 @@ use super::views::Mapped;
 use crate::d3d::err;
 use crate::system::pieces;
 
+#[path = "../journal/taps/space.rs"]
+pub(crate) mod tap;
+
 /// Title addresses lie below this, as all of a program's do. (The title's own heaps lie where Windows puts them: terabytes up.)
 pub(crate) const SPAN: u64 = 1 << 47;
 /// How far apart the windows begin, and the longest thing that surely lies in one.
@@ -80,10 +83,41 @@ const PER: u64 = STEP / GRANULE;
 const HEAP: u64 = 2 << 20;
 /// Frames such a heap stays with nothing in it.
 const KEPT: u64 = 300;
+/// The same with [`tight_heaps`].
+const KEPT_TIGHT: u64 = 60;
 /// With fewer free granules than this, heaps are made ahead of need ...
 const LOW: usize = (32 << 20) / GRANULE as usize;
 /// ... and so many empty heaps stay available at normal pressure (no less than [`LOW`]).
 const SPARE: usize = (48 << 20) / HEAP as usize;
+
+/// Empty heaps that stay in any case where what is free in the others counts, too.
+const SPARE_LEAST: usize = (4 << 20) / HEAP as usize;
+
+#[cfg(test)]
+thread_local! {
+    static TEST_TIGHT: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// `LARP_PC_SPACE_TIGHT_HEAPS` (from Xiaohu v4.2.4, `render/space.rs`, GPL-3.0-or-later; on by itself with `LARP_PC_VRAM_PACK`): free granules in heaps
+/// something lies in are part of the reserve, for a granule goes into any heap, and empty heaps wait for [`KEPT_TIGHT`] frames and not for [`KEPT`]. In
+/// logs there were 48 MiB of empty heaps beside 50 to 500 MiB of such holes. No less is free in all than without it, so a burst makes no more heaps. (That
+/// granules come out of the fullest heap first, its other half, Native does in any case: [`TilePool`].)
+fn tight_heaps() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_TIGHT.get() {
+        return on;
+    }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| limit::in_pack(limit::TIGHT_HEAPS))
+}
+
+/// Of `spare` empty heaps so many stay where so many granules are free in others.
+fn spare_beside(spare: usize, holes: usize) -> usize {
+    spare.saturating_sub(holes / TILES_PER_HEAP).max(SPARE_LEAST.min(spare))
+}
+
+/// Bytes of empty heaps that went for it, and would have stayed otherwise.
+static TIGHT_WENT: AtomicU64 = AtomicU64::new(0);
 
 /// The worker's refill threshold must not undo the trim on the next round.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -168,7 +202,7 @@ impl Placement {
         if pressure == Pressure::Normal || !self.spill {
             return false;
         }
-        self.beside(pressure, capacity(), b.local, super::rr::enabled() && super::dlss::has_dlss())
+        self.beside(pressure, capacity(), b.local, super::rr::enabled() && super::dlss::may_reconstruct())
     }
 
     fn guard(self, pressure: Pressure) -> bool {
@@ -271,9 +305,18 @@ impl LocalRoom {
 
     /// Whether one more heap leaves the card enough. What was made since the last look counts: hundreds of MiB can come in one frame.
     fn fits(&self, local: u64) -> bool {
+        self.leaves(local, self.margin(self.room.load(Relaxed)))
+    }
+
+    fn leaves(&self, local: u64, least: u64) -> bool {
         let room = self.room.load(Relaxed);
         let used = self.used.load(Relaxed).saturating_add(local.saturating_sub(self.local.load(Relaxed))).saturating_add(HEAP);
-        room != 0 && room.saturating_sub(used) >= self.margin(room)
+        room != 0 && room.saturating_sub(used) >= least
+    }
+
+    /// Whether one more heap stays on the card though it looks full, because the engine makes its pictures anew ([`limit::remaking`]).
+    fn stays_for_now(&self, local: u64) -> bool {
+        self.under.is_none() && self.leaves(local, limit::REMAKING_LEAST)
     }
 
     /// The pressure by which buffers are placed.
@@ -895,14 +938,16 @@ struct Tile(usize);
 impl Tile {
     const UPLOAD: usize = 1;
     const FIRST: usize = 2;
+    /// The granule lies in an explicitly spilled heap.
+    const SPILL: usize = 4;
 
-    fn new(cpu: usize, upload: bool, first: bool) -> Self {
-        assert_eq!(cpu & (Self::UPLOAD | Self::FIRST), 0);
-        Self(cpu | if upload { Self::UPLOAD | (usize::from(first) * Self::FIRST) } else { 0 })
+    fn new(cpu: usize, upload: bool, first: bool, spill: bool) -> Self {
+        assert_eq!(cpu & (Self::UPLOAD | Self::FIRST | Self::SPILL), 0);
+        Self(cpu | if upload { Self::UPLOAD | (usize::from(first) * Self::FIRST) } else { 0 } | (usize::from(spill) * Self::SPILL))
     }
 
     fn cpu(self) -> usize {
-        self.0 & !(Self::UPLOAD | Self::FIRST)
+        self.0 & !(Self::UPLOAD | Self::FIRST | Self::SPILL)
     }
 
     fn upload(self) -> bool {
@@ -990,47 +1035,58 @@ unsafe fn stream_copy(from: *const u8, to: *mut u8, len: usize) {
     }
 }
 
-const STREAM_READ_MIN: usize = 128;
-
 /// The switch is `fast_reads`. `LARP_PC_STREAM_READ=0`: [`Space::read`] uses ordinary loads, which are slow from write-combined memory.
-fn stream_read() -> bool {
-    static STREAM_READ: OnceLock<bool> = OnceLock::new();
-    crate::settings::trials::on(larp_game::settings::Ours::FastReads, || *STREAM_READ.get_or_init(|| super::dlss_inputs::says("LARP_PC_STREAM_READ")))
+fn reads_fast() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    crate::settings::trials::on(larp_game::settings::Ours::FastReads, || *ON.get_or_init(|| super::dlss_inputs::says("LARP_PC_STREAM_READ")))
 }
 
-/// Copies with streaming loads where AVX2 is available and the copy is long enough.
+/// Copies bytes that may lie in write-combined memory of the card. There a plain load fetches from the card every time, while a streaming
+/// load takes a whole line at once. On cached memory a streaming load is a plain one.
 ///
 /// # Safety
-/// `from` is readable and `to` writable for `len` bytes, and the ranges are disjoint.
-unsafe fn copy_stream_read(from: *const u8, to: *mut u8, len: usize) {
-    #[cfg(target_arch = "x86_64")]
-    if len >= STREAM_READ_MIN && std::is_x86_feature_detected!("avx2") {
-        // SAFETY: AVX2 was detected; the ranges are the caller's.
-        unsafe { stream_load_avx2(from, to, len) };
-        return;
+/// The ranges are disjoint and valid for `len` bytes, and nobody writes the source meanwhile. Nothing outside them is touched.
+pub(super) unsafe fn wc_read(from: *const u8, to: *mut u8, len: usize) {
+    let head = (from as usize).wrapping_neg() & 15;
+    // SAFETY: the caller's; the feature is there.
+    unsafe {
+        if len >= head + 16 && std::is_x86_feature_detected!("sse4.1") {
+            stream_read(from, to, len, head);
+        } else {
+            std::ptr::copy_nonoverlapping(from, to, len);
+        }
     }
-    // SAFETY: the caller's ranges.
-    unsafe { std::ptr::copy_nonoverlapping(from, to, len) };
 }
 
 /// # Safety
-/// As for [`copy_stream_read`], and the processor has AVX2.
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2")]
-unsafe fn stream_load_avx2(from: *const u8, to: *mut u8, len: usize) {
-    use std::arch::x86_64::{_mm_mfence, _mm256_storeu_si256, _mm256_stream_load_si256};
-    let mut at = ((from as usize).wrapping_neg() & 31).min(len);
-    // SAFETY: the head aligns every streaming load. Every load and store stays inside the two ranges.
+/// As for [`wc_read`]; `from + head` lies on 16 bytes, and `head <= len`.
+#[target_feature(enable = "sse4.1")]
+unsafe fn stream_read(from: *const u8, to: *mut u8, len: usize, head: usize) {
+    use std::arch::x86_64::{_mm_mfence, _mm_storeu_si128, _mm_stream_load_si128};
+    // SAFETY: every streaming load is of 16 aligned bytes inside the source; every store is inside the destination.
     unsafe {
-        std::ptr::copy_nonoverlapping(from, to, at);
-        // Streaming loads are weakly ordered: keep them after earlier memory accesses.
+        std::ptr::copy_nonoverlapping(from, to, head);
+        // Streaming loads are weakly ordered: none may take a line fetched before the writes that came first.
         _mm_mfence();
-        while len - at >= 32 {
-            let v = _mm256_stream_load_si256(from.add(at).cast());
-            _mm256_storeu_si256(to.add(at).cast(), v);
-            at += 32;
+        let mut i = head;
+        while len - i >= 64 {
+            let source = from.add(i).cast();
+            let a = _mm_stream_load_si128(source);
+            let b = _mm_stream_load_si128(source.add(1));
+            let c = _mm_stream_load_si128(source.add(2));
+            let d = _mm_stream_load_si128(source.add(3));
+            let target = to.add(i).cast();
+            _mm_storeu_si128(target, a);
+            _mm_storeu_si128(target.add(1), b);
+            _mm_storeu_si128(target.add(2), c);
+            _mm_storeu_si128(target.add(3), d);
+            i += 64;
         }
-        std::ptr::copy_nonoverlapping(from.add(at), to.add(at), len - at);
+        while len - i >= 16 {
+            _mm_storeu_si128(to.add(i).cast(), _mm_stream_load_si128(from.add(i).cast()));
+            i += 16;
+        }
+        std::ptr::copy_nonoverlapping(from.add(i), to.add(i), len - i);
     }
 }
 
@@ -1437,6 +1493,18 @@ impl Space {
     #[inline]
     fn granule(&self, g: u64) -> usize {
         self.part(g / PER).map_or(0, |p| Tile(p.granules[(g % PER) as usize].load(Acquire)).cpu())
+    }
+
+    /// How many of these bytes lie in explicitly spilled heaps. Takes no lock; what lies past the span counts for nothing.
+    pub(crate) fn spilled_overlap(&self, address: u64, len: u64) -> u64 {
+        if len == 0 || address >= SPAN || self.counts.spilled.load(Relaxed) == 0 {
+            return 0;
+        }
+        let end = address.saturating_add(len).min(SPAN);
+        (address / GRANULE..=(end - 1) / GRANULE)
+            .filter(|&g| self.part(g / PER).is_some_and(|p| p.granules[(g % PER) as usize].load(Relaxed) & Tile::SPILL != 0))
+            .map(|g| end.min((g + 1) * GRANULE) - address.max(g * GRANULE))
+            .sum()
     }
 
     fn set_granule(&self, g: u64, tile: Tile) {
@@ -2220,7 +2288,11 @@ impl Space {
 
     /// The pressure as far as it says where new buffers go.
     fn pressure(&self) -> Pressure {
-        self.local_room.pressure(self.stock_pressure(), self.bytes_on_card())
+        let local = self.bytes_on_card();
+        if limit::remaking() && self.local_room.stays_for_now(local) {
+            return Pressure::Normal;
+        }
+        self.local_room.pressure(self.stock_pressure(), local)
     }
 
     /// A heap was made on the card: counts it if the pressure alone would have had it elsewhere.
@@ -2469,19 +2541,35 @@ impl Space {
         }
         let (mut going, mut spared) = (Vec::new(), Vec::new());
         let idle = |t: &Tiles| t.used == 0 && t.heap.is_some() && !t.shows.is_empty();
+        let tight = tight_heaps();
+        let kept = if tight { KEPT_TIGHT } else { KEPT };
+        let mut spare = reserve.spare;
         let mut remaining = None;
         while let Some(&(since, n, at)) = b.empty.front()
-            && (reserve.immediate || since + KEPT <= now || card::is_done_with(at))
+            && (reserve.immediate || since + kept <= now || card::is_done_with(at))
         {
             b.empty.pop_front();
             // (Used again since: if it ran empty again, that is written down behind this one.)
             if !idle(&b.heaps[n as usize]) || b.empty.iter().any(|e| e.1 == n) {
                 continue;
             }
-            let left = remaining.get_or_insert_with(|| b.heaps.iter().filter(|t| idle(t)).count());
-            if *left <= reserve.spare {
+            let left = remaining.get_or_insert_with(|| {
+                let (mut empty, mut on_card) = (0, 0);
+                for t in b.heaps.iter().filter(|t| idle(t)) {
+                    empty += 1;
+                    on_card += usize::from(t.heap.as_ref().is_some_and(|heap| !heap.spill));
+                }
+                if tight {
+                    spare = spare_beside(reserve.spare, b.free.len().saturating_sub(on_card * TILES_PER_HEAP));
+                }
+                empty
+            });
+            if *left <= spare {
                 spared.push((now, n, Instant::now()));
                 continue;
+            }
+            if *left <= reserve.spare {
+                TIGHT_WENT.fetch_add(HEAP, Relaxed);
             }
             *left -= 1;
             going.extend(self.nothing_leads_to(b, n));
@@ -2617,7 +2705,7 @@ impl Space {
                 }
                 self.counts.instead.fetch_add(1, Relaxed);
             }
-            self.set_granule(g, Tile::new(cpu, heap.gpu_upload, tile == 0));
+            self.set_granule(g, Tile::new(cpu, heap.gpu_upload, tile == 0, heap.spill));
             self.part_of(g / PER).shown_at[(g % PER) as usize].store(0, Release);
         }
         for g in over_seam {
@@ -2747,7 +2835,7 @@ impl Space {
             }
             b.held.entry(g).or_default().users += 1;
             let offset = tile as u64 * GRANULE;
-            self.set_granule(g, Tile::new(cpu + offset as usize, upload && offset < on_card, tile == 0));
+            self.set_granule(g, Tile::new(cpu + offset as usize, upload && offset < on_card, tile == 0, false));
         }
         drop(b);
         let short = self.short(address, named).unwrap_or(0);
@@ -3198,7 +3286,7 @@ impl Space {
     /// # Safety
     /// `to` has room for `len` bytes, and nobody writes the bytes meanwhile.
     pub(crate) unsafe fn read(&self, address: u64, to: *mut u8, len: u64) -> bool {
-        let stream = stream_read();
+        let stream = reads_fast();
         let mut done = 0;
         while done < len {
             let at = address + done;
@@ -3206,10 +3294,11 @@ impl Space {
             let Some(from) = self.pointer(at) else { return false };
             // SAFETY: inside one granule, which has memory; the caller's for the other side.
             unsafe {
-                if stream {
-                    copy_stream_read(from, to.add(done as usize), n as usize);
-                } else {
+                // (The title's own memory shown in place lies at its own address, and is cached.)
+                if !stream || from as u64 == at {
                     std::ptr::copy_nonoverlapping(from, to.add(done as usize), n as usize);
+                } else {
+                    wc_read(from, to.add(done as usize), n as usize);
                 }
             }
             done += n;
@@ -3370,6 +3459,7 @@ impl Space {
                 n => format!("; {n} MiB of frame arena fallback"),
             }
             + if self.staged { "; staged buffers" } else if cvv::using_shared_fallback() { "; shared fallback in use" } else { "" }
+            + &if tight_heaps() { format!("; {} MiB of empty heaps went for room in others", TIGHT_WENT.load(Relaxed) >> 20) } else { String::new() }
             + "; "
             + &self.mapper.line()
     }
@@ -3483,26 +3573,52 @@ mod tests {
     }
 
     #[test]
-    fn streaming_read_matches_every_alignment_and_leaves_the_guards_alone() {
-        const SIZES: [usize; 10] = [0, 1, 31, 32, 127, 128, 129, 255, 256, 4096 + 17];
-        const GUARD: u8 = 0xa5;
-        let src = bytes_of(3, 4096 + 17 + 192);
-        let mut dst = vec![GUARD; src.len()];
-        // The first 64-byte boundary with room for a guard before it.
-        let start = |p: *const u8| 64 + ((p as usize).wrapping_neg() & 63);
-        let (from, to) = (start(src.as_ptr()), start(dst.as_ptr()));
-        for offset in 0..64 {
-            for n in SIZES {
-                // An aligned destination, one that shares the source's offset, and one that differs from it.
-                for skew in [0, offset, (offset + 13) % 64] {
-                    let (f, t) = (from + offset, to + skew);
-                    dst.fill(GUARD);
-                    // SAFETY: both ranges lie inside their own vector.
-                    unsafe { copy_stream_read(src.as_ptr().add(f), dst.as_mut_ptr().add(t), n) };
-                    assert!(dst[t..t + n] == src[f..f + n], "offset {offset}, skew {skew}, size {n}");
-                    assert!(dst[..t].iter().chain(&dst[t + n..]).all(|&b| b == GUARD), "guards: offset {offset}, skew {skew}, size {n}");
+    fn streaming_read_matches_a_plain_copy_and_leaves_the_guards_alone() {
+        let tile = GRANULE as usize;
+        let sizes = [
+            0, 1, 2, 7, 15, 16, 17, 30, 31, 32, 33, 47, 48, 49, 63, 64, 65, 79, 80, 81, 127, 128, 129, 255, 256, 257, 4095, 4096, 4097,
+            tile - 1, tile, tile + 1, 3 * tile + 89,
+        ];
+        let src: Vec<u8> = (0..5 * tile).map(|i| (i.wrapping_mul(37) ^ (i >> 7) ^ (i >> 16)) as u8).collect();
+        let mut got = vec![0u8; 4 * tile];
+        let mut want = vec![0u8; 4 * tile];
+        // The first place in the source that lies on a granule.
+        let seam = tile + ((src.as_ptr() as usize).wrapping_neg() & (tile - 1));
+        for &n in &sizes {
+            // At a granule's beginning, on every alignment; before it, across it and ending on it.
+            let befores = (0..=65).chain([n / 2, n.saturating_sub(1), n, n + 1]).map(|b| b.min(tile));
+            for (which, before) in befores.enumerate() {
+                for after in [0, 1, 15] {
+                    let from = seam - before + after;
+                    let to = 16 + (which + after) % 16;
+                    let past = to + n + 64;
+                    got[..past].fill(0xa5);
+                    want[..past].fill(0xa5);
+                    want[to..to + n].copy_from_slice(&src[from..from + n]);
+                    // SAFETY: both ranges lie in their vectors.
+                    unsafe { wc_read(src[from..from + n].as_ptr(), got[to..to + n].as_mut_ptr(), n) };
+                    assert!(got[..past] == want[..past], "{n} bytes from {from} to {to}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn reads_of_card_memory_match_across_granules() {
+        let Some(gpu) = Gpu::get() else { return };
+        let space = Space::new(&gpu.device).unwrap();
+        let base = 7u64 << 30;
+        let len = 4 * GRANULE;
+        space.hold(base, len).expect("held");
+        let src = bytes_of(1, len as u32);
+        // SAFETY: held memory of our own, which nobody else writes.
+        unsafe { space.write(base, src.as_ptr(), len) }.expect("written");
+        for (offset, n) in [(0, len), (1, 15), (3, 16), (7, 33), (GRANULE - 5, 10), (GRANULE - 16, 32), (GRANULE - 1, 2 * GRANULE + 3)] {
+            let mut got = vec![0xa5u8; n as usize + 2];
+            // SAFETY: inside what was written, with room for it.
+            assert!(unsafe { space.read(base + offset, got[1..].as_mut_ptr(), n) });
+            assert!(got[1..=n as usize] == src[offset as usize..(offset + n) as usize], "{n} bytes at {offset}");
+            assert_eq!((got[0], got[n as usize + 1]), (0xa5, 0xa5));
         }
     }
 
@@ -3774,6 +3890,10 @@ mod tests {
         // SAFETY: our own bytes, as many as there are.
         let write = |at: u64, bytes: &[u8]| unsafe { space.write(at, bytes.as_ptr(), bytes.len() as u64) }.expect("written");
         assert!(space.lock().heaps.iter().all(|t| t.heap.as_ref().is_some_and(|h| h.on_card.is_some())), "memory of the card's behind it");
+        // The journal finds the way back from the card's address.
+        let (va, all) = (space.va(address + 5), space.addresses());
+        let &(from, len_there, title) = all[..all.partition_point(|a| a.0 <= va)].last().unwrap();
+        assert!(va - from < len_there && title + (va - from) == address + 5 && all.is_sorted());
         assert_eq!(space.bytes_on_card(), HEAP);
         assert_eq!(space.counts.spilled.load(Relaxed), 0);
         assert!(!space.direct_upload(address, len));
@@ -4177,6 +4297,23 @@ mod tests {
     }
 
     #[test]
+    fn a_change_of_upscaler_leaves_the_buffers_on_a_card_that_is_full_for_a_moment() {
+        // As in a player's log: 7,151 of 7,616 MiB in use when 322 MiB of buffers were asked for.
+        let (card, room) = (7895 * MIB, 7616 * MIB);
+        let it = looked(true, card, 7151 * MIB, room);
+        let place = Placement { spill: true, rr_reserve: true, rr_local: RR_LOCAL, guard_ahead: true };
+        assert!(place.beside(it.pressure(Pressure::Tight, 0), card, 0, true), "without it they go beside the card");
+        assert!(it.stays_for_now(322 * MIB));
+        assert!(!it.stays_for_now(402 * MIB), "not to the last byte");
+        assert!(!place.beside(Pressure::Normal, card, RR_LOCAL, true));
+        // Nobody knows how much is left, a larger card, or the player said how much is to be: as ever.
+        assert!(!looked(true, 16 << 30, 0, 15 << 30).stays_for_now(0) && !looked(false, card, 0, room).stays_for_now(0));
+        let said = LocalRoom::new(true, Some(512 * MIB));
+        said.look(Instant::now(), card, 0, true, || Some([7151 * MIB, room]));
+        assert!(!said.stays_for_now(0));
+    }
+
+    #[test]
     fn larger_cards_place_their_buffers_as_before() {
         use Pressure::*;
         // One of 10, 12, 16 and 24 GB, however little is left. (No question to the driver either.)
@@ -4296,6 +4433,47 @@ mod tests {
         // Refused or not known is no room even so.
         let it = LocalRoom::new(true, Some(0));
         assert!(!it.fits(0));
+    }
+
+    #[test]
+    fn a_tile_keeps_its_address_apart_from_the_spill_bit() {
+        let cpu = 3 * GRANULE as usize;
+        for (upload, first) in [(false, false), (true, false), (true, true)] {
+            for spill in [false, true] {
+                let tile = Tile::new(cpu, upload, first, spill);
+                assert_eq!(tile.cpu(), cpu);
+                assert_eq!(tile.upload(), upload);
+                assert_eq!(tile.0 & Tile::SPILL != 0, spill);
+            }
+        }
+    }
+
+    #[test]
+    fn spilled_overlap_counts_only_the_bytes_in_spilled_granules() {
+        let Some(gpu) = Gpu::get() else { return };
+        let space = Space::new(&gpu.device).expect("the space");
+        let at = 4 * STEP;
+        let (g, last) = (at / GRANULE, SPAN / GRANULE - 1);
+        // Only the words are looked at: nothing lies behind these addresses.
+        let cpu = GRANULE as usize;
+        space.set_granule(g, Tile::new(cpu, false, false, true));
+        space.set_granule(g + 1, Tile::new(2 * cpu, false, false, false));
+        space.set_granule(g + 2, Tile::new(3 * cpu, false, false, true));
+        space.set_granule(last, Tile::new(4 * cpu, false, false, true));
+        assert_eq!(space.spilled_overlap(at, GRANULE), 0, "no spilled heap is counted");
+        space.counts.spilled.store(HEAP, Relaxed);
+        assert_eq!(space.spilled_overlap(at, 0), 0);
+        assert_eq!(space.spilled_overlap(at + 100, 200), 200);
+        assert_eq!(space.spilled_overlap(at, GRANULE), GRANULE);
+        assert_eq!(space.spilled_overlap(at + GRANULE, GRANULE), 0);
+        assert_eq!(space.spilled_overlap(at + GRANULE - 64, 128), 64);
+        assert_eq!(space.spilled_overlap(at + 100, 2 * GRANULE), GRANULE, "the ends of two spilled granules");
+        assert_eq!(space.spilled_overlap(at, 4 * GRANULE), 2 * GRANULE);
+        assert_eq!(space.spilled_overlap(SPAN - 100, u64::MAX), 100);
+        assert_eq!(space.spilled_overlap(SPAN, GRANULE), 0);
+        assert_eq!(space.spilled_overlap(u64::MAX, u64::MAX), 0);
+        space.counts.spilled.store(0, Relaxed);
+        assert_eq!(space.spilled_overlap(at, GRANULE), 0);
     }
 
     #[test]
@@ -4492,8 +4670,57 @@ mod tests {
     }
 
     #[test]
+    fn holes_in_other_heaps_are_part_of_the_reserve() {
+        if std::env::var_os(limit::TIGHT_HEAPS).is_none() && std::env::var_os("LARP_PC_VRAM_PACK").is_none() && card::get().is_none() {
+            assert!(!limit::in_pack(limit::TIGHT_HEAPS), "no card asks for it");
+        }
+        assert_eq!([0, TILES_PER_HEAP - 1, TILES_PER_HEAP, 10 * TILES_PER_HEAP, 1000 * TILES_PER_HEAP].map(|holes| spare_beside(SPARE, holes)), [SPARE, SPARE, SPARE - 1, SPARE - 10, SPARE_LEAST]);
+        assert_eq!(spare_beside(0, 500), 0);
+        // No less is free in all than without it.
+        for spare in [8, 12, SPARE] {
+            assert!((0..2000).all(|holes| spare_beside(spare, holes) * TILES_PER_HEAP + holes >= spare * TILES_PER_HEAP), "{spare}");
+        }
+    }
+
+    #[test]
+    fn empty_heaps_go_sooner_where_others_have_room() {
+        let Some(gpu) = Gpu::get() else { return };
+        for tight in [false, true] {
+            TEST_TIGHT.set(Some(tight));
+            let space = Space::new(&gpu.device).unwrap();
+            let reserve = Reserve::for_budget(Pressure::Normal, true, true, true, true);
+            for _ in 0..reserve.spare {
+                assert!(space.stock(space.heap(HEAP).unwrap()));
+            }
+            // One granule of each of twenty heaps is somebody's: twenty heaps less one granule each are free beside the empty ones.
+            {
+                let mut b = space.lock();
+                for _ in 0..20 {
+                    let heap = space.heap(HEAP).unwrap();
+                    let n = Space::deal(&mut b, heap);
+                    b.heaps[n as usize].used = 1;
+                    b.free.drop_heap(n);
+                    (1..TILES_PER_HEAP as u32).for_each(|tile| assert!(b.free.insert((n, tile))));
+                }
+                space.heaps_go(&mut b, KEPT_TIGHT - 1, reserve);
+                assert_eq!(b.gone.len(), 0);
+                space.heaps_go(&mut b, KEPT_TIGHT, reserve);
+                let stay = if tight { spare_beside(reserve.spare, 20 * (TILES_PER_HEAP - 1)) } else { reserve.spare };
+                assert_eq!(b.gone.len(), reserve.spare - stay);
+                assert!(!tight || b.gone.len() > 10);
+                for t in &mut b.heaps {
+                    t.used = 0;
+                }
+            }
+            TEST_TIGHT.set(None);
+        }
+        assert_eq!(gpu.complaints(), Vec::<String>::new());
+    }
+
+    #[test]
     fn pressure_can_return_untouched_worker_heaps_but_not_a_live_tile() {
         let Some(gpu) = Gpu::get() else { return };
+        TEST_TIGHT.set(Some(false));
         let space = Space::new(&gpu.device).unwrap();
         let normal_spare = Reserve::for_budget(Pressure::Normal, true, true, true, true).spare;
         let small_spare = Reserve::for_budget(Pressure::Small, true, true, true, true).spare;

@@ -12,6 +12,7 @@ Clases de prueba, de menos a más: **código** (solo leído), **sintética** (pr
 | `leaf_shadows` | sí, desde test.28 | código | captura de sombra de palmera al mediodía |
 | `fine_hair` | sí | código | captura de un primer plano |
 | `facade_programs` | sí | sintética | capturas de fachadas; paredes negras |
+| `steadyGlow` (launcher) | sí | código; las pruebas de EngineHook con el programa interpretado | vídeo de noche con farolas a más de 60 m, y de niebla en los faros de un coche, sí y no (prepara shaders) |
 | `shorter_lights` | no | sintética: ocho formas dibujadas junto a las anteriores con tarjeta por software | ms de gráfica de noche con muchas farolas, no y sí (reinicio) |
 | `shared_rays` | no | sintética | memoria de vídeo y capturas de agua y cristales sin path tracing, no y sí (reinicio) |
 | `fine_reflections` | sí | sintética | ms de gráfica con rayos en Ultra, sí y no, en calle mojada con palmeras |

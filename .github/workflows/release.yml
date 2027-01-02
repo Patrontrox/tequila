@@ -3,8 +3,8 @@
 # By itself: a push to `experimental` that changes more than documents makes the next test build, v<next version>-test.<number of the run>.
 # By hand: Actions, "Release Windows x64", Run workflow. Without a version it is a test build too.
 #
-# Made to be quick. Native, launcher and classic are built at once, each on a machine of its own; classic packs and publishes as well, which saves a
-# machine. What did not change comes from the caches, by content and not by time: the crates of others from rust-cache, ours and the C and C++ from
+# Made to be quick. Native, launcher and the host (tequila.exe) are built at once, each on a machine of its own; the host's packs and publishes as well,
+# which saves a machine. What did not change comes from the caches, by content and not by time: the crates of others from rust-cache, ours and the C and C++ from
 # sccache, the shaders from crates/larp-pack/dxc_cache.rs.
 name: Release Windows x64
 
@@ -108,7 +108,7 @@ jobs:
           cache: native
           workspace: native
 
-      - name: Build native library and tool
+      - name: Build native library, tools and mod host
         id: compile
         shell: pwsh
         working-directory: native
@@ -120,6 +120,10 @@ jobs:
           python ../scripts/build-timings.py target/cargo-timings/cargo-timing.html
           cargo build --release --locked -p tequila-game --bin tequila-native --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { throw "Native bin build failed with exit code $LASTEXITCODE." }
+          cargo build --release --locked -p tequila-modhost --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw "Mod host build failed with exit code $LASTEXITCODE." }
+          cargo build --release --locked -p tequila-modtool --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw "Mod tool build failed with exit code $LASTEXITCODE." }
           sccache --show-stats
           sccache --stop-server | Out-Null
 
@@ -133,6 +137,8 @@ jobs:
           path: |
             native/target/x86_64-pc-windows-msvc/release/tequila_native.dll
             native/target/x86_64-pc-windows-msvc/release/tequila-native.exe
+            native/target/x86_64-pc-windows-msvc/release/tequila_modhost.dll
+            native/target/x86_64-pc-windows-msvc/release/tequila-modtool.exe
 
       - name: Keep what was compiled
         if: always() && steps.compile.outcome == 'success'
@@ -188,7 +194,7 @@ jobs:
           compression-level: 1
           path: launcher/src-tauri/target/release/tequila-launcher.exe
 
-  classic:
+  host:
     needs: prepare
     runs-on: windows-latest
     env:
@@ -202,7 +208,7 @@ jobs:
         uses: ./.github/actions/windows-build
         with:
           tag: ${{ needs.prepare.outputs.tag }}
-          cache: classic
+          cache: host
           workspace: . -> target
 
       - name: Cache DirectX 12 Agility SDK 1.620.2
@@ -256,11 +262,9 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
-          # (What an earlier build left here is not this one's.)
-          Remove-Item -Recurse -Force target\shader-replace -ErrorAction SilentlyContinue
           $env:TEQUILA_NATIVE_D3D12 = Join-Path $env:GITHUB_WORKSPACE 'D3D12\D3D12Core.dll'
           cargo build --release --locked -p larp --features native-pack --target x86_64-pc-windows-msvc --timings
-          if ($LASTEXITCODE -ne 0) { throw "Classic build failed with exit code $LASTEXITCODE." }
+          if ($LASTEXITCODE -ne 0) { throw "Host build failed with exit code $LASTEXITCODE." }
           python scripts/build-timings.py target/cargo-timings/cargo-timing.html
           sccache --show-stats
           sccache --stop-server | Out-Null
@@ -291,7 +295,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ env.SCCACHE_DIR }}
-          key: sccache-classic-${{ github.run_id }}-${{ github.run_attempt }}
+          key: sccache-host-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Wait for the native and launcher binaries
         shell: bash

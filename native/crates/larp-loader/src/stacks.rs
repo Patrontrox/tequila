@@ -110,6 +110,11 @@ impl Thread {
         name_of(self.handle)
     }
 
+    /// The function it began with, as Windows was told.
+    pub fn begins(&self) -> usize {
+        start_of(self.handle)
+    }
+
     /// How much it has worked since it began, in cycles of the processor. (It is not stopped for that.)
     pub fn cycles(&self) -> u64 {
         let mut cycles = 0;
