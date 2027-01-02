@@ -567,6 +567,8 @@ fn creates_direct_launch_lnk_file() {
     fs::create_dir_all(&tricky).unwrap();
     let target = tricky.join("tequila-launcher.exe");
     fs::write(&target, b"MZ").unwrap();
+    // (Windows gives the long name back, and the temporary folder may come as a short one: RUNNER~1.)
+    let target = PathBuf::from(target.canonicalize().unwrap().to_string_lossy().trim_start_matches(r"\\?\"));
     let lnk = tricky.join("TEQUILA (Direct Launch).lnk");
     let verbatim_target = PathBuf::from(format!(r"\\?\{}", target.display()));
     create_shortcut_at(&lnk, &verbatim_target, "--play").unwrap();

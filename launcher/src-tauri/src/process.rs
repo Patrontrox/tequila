@@ -3844,6 +3844,10 @@ mod tests {
         assert!(pair.exists());
         assert!(fs::read_to_string(&json).unwrap().contains("\"xemfgStandalone\":1"));
 
+        // (There is a way for it only where the PC has a card of one of the three makers.)
+        if optiscaler_xefg::route_for_vendor(crate::hardware::detect().vendor_id).is_none() {
+            return;
+        }
         // Enabling OptiScaler + dlssg-to-xefg suppresses MFG-Unlocker and XeMFG completely and installs proxy + INI.
         config.launch.optiscaler_xefg = true;
         config.launch.optiscaler_xefg_multiplier = 5;
