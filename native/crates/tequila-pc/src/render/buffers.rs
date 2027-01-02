@@ -841,6 +841,12 @@ unsafe fn scan_avx512<const LINES: bool>(source: &[u8], shadow: &mut [u8], ahead
     }
 }
 
+/// Of a buffer, and of what was kept of it to compare with, the blocks that hold its first `wrote` bytes. (Either its bytes are kept or their sums.)
+fn as_far<'a>(wrote: u64, source: &'a [u8], data: &'a mut [u8], sums: &'a mut [u128]) -> (&'a [u8], &'a mut [u8], &'a mut [u128]) {
+    let looked = (wrote.min(source.len() as u64) as usize).next_multiple_of(CHUNK).min(source.len());
+    (&source[..looked], data.get_mut(..looked).unwrap_or_default(), sums.get_mut(..looked.div_ceil(CHUNK)).unwrap_or_default())
+}
+
 /// Send contiguous dirty runs from the just-updated CPU shadow, even across page
 /// boundaries. The destination is never a comparison source.
 fn upload_dirty(source: &[u8], shadow: &mut [u8], send: impl FnMut(usize, &[u8]) -> Result<(), String>) -> Result<(), String> {
@@ -1379,8 +1385,9 @@ impl Buffers {
     }
 
     /// # Safety
-    /// As for put. The entire buffer is held, exclusively locked for writing, and backed separately.
-    unsafe fn put_diffed(&self, s: &Seen, from: usize, entry: &Entry) -> u64 {
+    /// As for put. The entire buffer is held, exclusively locked for writing, and backed separately. Behind its first `wrote` bytes nothing has changed
+    /// since the unlock before.
+    unsafe fn put_diffed(&self, s: &Seen, from: usize, entry: &Entry, wrote: u64) -> u64 {
         let (address, len) = (s.address, s.len);
         // SAFETY: the caller owns this live range until unlock returns.
         let full = || unsafe { self.put(address, from, len) };
@@ -1458,6 +1465,8 @@ impl Buffers {
         let mut batch = Written::batch(address, len);
         let mut written = 0;
         let Shadow { data, sums, .. } = &mut *shadow;
+        let (source, data, sums) = as_far(wrote, source, data, sums);
+        let looked = source.len();
         let result = timed(profile.map(|p| &p.diff_ns), || {
             let send = |first: usize, span: &[u8]| {
                 let at = address + first as u64;
@@ -1501,7 +1510,7 @@ impl Buffers {
         }
         self.counts.skipped.fetch_add(len - written, Relaxed);
         if let Some(p) = profile {
-            p.scanned.fetch_add(len, Relaxed);
+            p.scanned.fetch_add(looked as u64, Relaxed);
             if s.bind & 0x80 != 0 && written < len {
                 p.uav_skipped.fetch_add(len - written, Relaxed);
             }
@@ -1769,11 +1778,11 @@ impl Buffers {
             return;
         }
         // (Behind it nothing has changed since the unlock before, or since the buffer was made: the card has that.)
-        let (partial, len) = match written.filter(|_| !inside && !partial && at == 0).and_then(|w| super::written::part_of(Some(w), len)) {
-            Some(0) => return self.took(began),
-            Some(written) => (true, written),
-            None => (partial, len),
-        };
+        let wrote = written.filter(|&w| !inside && !partial && at == 0 && w < len);
+        if wrote == Some(0) {
+            super::written::left(len);
+            return self.took(began);
+        }
         // (Inside another object's bytes the pointer says where.)
         let address = if inside { from as u64 } else { s.address };
         let candidate = self.space.shadows.as_ref().filter(|shadows| {
@@ -1785,10 +1794,15 @@ impl Buffers {
         let locks = self.profile.as_ref().map(|p| &p.shadow_lock_ns);
         let entry = shadows.and_then(|shadows| timed(locks, || shadows.entry(address, len)));
         let compared = entry.is_some();
+        if let Some(wrote) = wrote {
+            super::written::left(len - wrote);
+        }
         let written = if let Some(entry) = entry {
             // SAFETY: a complete unlock of a held CPU input. The engine owns this write window.
-            unsafe { self.put_diffed(&s, from, &entry) }
+            unsafe { self.put_diffed(&s, from, &entry, wrote.unwrap_or(len)) }
         } else {
+            // (One that is compared keeps its way: of what was written only what changed goes to the card. Any other goes as far as it was written.)
+            let len = wrote.unwrap_or(len);
             self.invalidate(address + at, len);
             // SAFETY: the memory of the lock, or the part of it that was written.
             let written = unsafe { self.put(address + at, from + src as usize, len) };
@@ -3739,6 +3753,101 @@ mod tests {
                 assert_eq!(gpu.complaints(), Vec::<String>::new());
             }
         }
+    }
+
+    #[test]
+    fn a_buffer_is_compared_as_far_as_it_was_written_and_the_rest_later() {
+        let sum = std::is_x86_feature_detected!("aes") && std::is_x86_feature_detected!("avx");
+        for len in [40 * CHUNK, 40 * CHUNK + 20] {
+            let mut source = vec![0x57u8; len];
+            let (mut data, mut sums) = (source.clone(), Vec::new());
+            if sum {
+                // SAFETY: the processor has these instructions.
+                unsafe { sum_blocks(&source, &mut sums) };
+            }
+            let mut card = [source.clone(), source.clone()];
+            // One block in front, one in the block that is written in part, one far behind.
+            let wrote = 13 * CHUNK + 20;
+            for at in [3 * CHUNK, wrote - 1, 30 * CHUNK, len - 1] {
+                source[at] ^= 1;
+            }
+            for (wrote, reached) in [(0, 0), (wrote, 14 * CHUNK), (wrote, 14 * CHUNK), (len, len), (len + 999, len)] {
+                let mut sent = [0; 2];
+                let mut to = |which: usize, at: usize, span: &[u8]| {
+                    card[which][at..at + span.len()].copy_from_slice(span);
+                    sent[which] += span.len();
+                    Ok(())
+                };
+                let (from, kept, _) = as_far(wrote as u64, &source, &mut data, &mut []);
+                assert_eq!(from.len(), reached);
+                upload_dirty(from, kept, |at, span| to(0, at, span)).unwrap();
+                if sum {
+                    let (from, _, kept) = as_far(wrote as u64, &source, &mut [], &mut sums);
+                    // SAFETY: as above.
+                    unsafe { upload_sums(from, kept, |at, span| to(1, at, span)) }.unwrap();
+                }
+                for (card, sent) in card.iter().zip(sent).take(1 + usize::from(sum)) {
+                    assert_eq!(card[..reached], source[..reached]);
+                    assert!(sent < 12 * CHUNK, "{sent} bytes for two blocks");
+                    if reached < len {
+                        assert_ne!(card[30 * CHUNK], source[30 * CHUNK], "nobody looked there");
+                    }
+                }
+            }
+        }
+    }
+
+    /// A buffer the engine fills in part keeps its comparison: of what was written only what changed goes to the card, and what lies behind is not read.
+    #[test]
+    fn of_a_buffer_written_in_part_only_what_changed_is_copied() {
+        let Some(gpu) = checked_gpu() else { return };
+        let mut space = Space::new(&gpu.device).unwrap();
+        space.shadows = Some(Shadows::new(Limits::WIDE));
+        let space = Arc::new(space);
+        let mut buffers = Buffers::new(space.clone(), Box::new(|_| {}), Box::new(|_, _| {}));
+        buffers.diff_uav = false;
+        buffers.handed = true;
+        let from = memory(0x9_4c00_0000, 2 * GRANULE as usize);
+        let len = 40 * CHUNK;
+        let mut expected = vec![0x57u8; len];
+        put(from, [0x57u8; 40 * CHUNK]);
+        let obj = object(from, len as u32, 1, 0x10, 0x8d);
+        let object = obj.as_ptr() as usize;
+        // SAFETY: the test owns the object, its memory and all the locks below.
+        unsafe { buffers.created(object) };
+        // SAFETY: as above.
+        let wrote = |bytes: usize| unsafe { buffers.unlocked_as_far(lock(from, object, [0, 0], 2).as_ptr() as usize, Some(bytes as u64)) };
+        let (window, place) = space.place(from as u64).unwrap();
+        let read = || gpu.read_buffer(window, place, len as u64);
+        let bytes = || buffers.counts.bytes.load(Relaxed);
+        // (Twice the whole way, and then there is something to compare with.)
+        wrote(len);
+        wrote(len);
+        // A third of it is written, and one block of that is new. What changed far behind it, the engine did not write.
+        let third = 13 * CHUNK + 20;
+        expected[3 * CHUNK] = 1;
+        put(from + 3 * CHUNK, 1u8);
+        put(from + 30 * CHUNK, 9u8);
+        let before = bytes();
+        wrote(third);
+        let went = bytes() - before;
+        assert!((1..=4 * CHUNK as u64).contains(&went), "{went} bytes for one block");
+        assert_eq!(read(), expected);
+        // Nothing new, nothing written, and then the last block that was written in part.
+        let before = bytes();
+        wrote(third);
+        wrote(0);
+        assert_eq!(bytes(), before);
+        expected[third - 1] = 2;
+        put(from + third - 1, 2u8);
+        wrote(third);
+        assert_eq!(read(), expected);
+        // All of it again: the comparison lasted, and finds what lay behind.
+        expected[30 * CHUNK] = 9;
+        let before = bytes();
+        wrote(len);
+        assert!(bytes() - before <= 4 * CHUNK as u64);
+        assert_eq!(read(), expected);
     }
 
     #[test]

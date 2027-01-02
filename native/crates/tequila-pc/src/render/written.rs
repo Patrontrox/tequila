@@ -68,17 +68,14 @@ pub(super) unsafe fn bytes(base: usize, back: usize, rbx: usize) -> Option<u64> 
             InRbx => rbx as u32,
         }
     };
-    // (The engine reckons with 32 bits. More than the buffer has is [`part_of`]'s to leave.)
+    // (The engine reckons with 32 bits. Whoever asks leaves what is more than the buffer has.)
     Some(u64::from(many) * u64::from(*each))
 }
 
-/// Of a buffer of `len` bytes, the part worth going the shorter way for. Of one that is half full or more all is compared, as of any other: what
-/// did not change is not written then.
-pub(super) fn part_of(written: Option<u64>, len: u64) -> Option<u64> {
-    let part = written.filter(|&w| w <= len / 2)?;
+/// So many bytes at the end of a buffer were neither compared nor copied.
+pub(super) fn left(bytes: u64) {
     UNLOCKS.fetch_add(1, Relaxed);
-    LEFT.fetch_add(len - part, Relaxed);
-    Some(part)
+    LEFT.fetch_add(bytes, Relaxed);
 }
 
 pub(super) fn line() -> String {
@@ -99,10 +96,5 @@ mod tests {
         }
         // SAFETY: as above.
         assert_eq!(unsafe { bytes(base, 0x5000, 3) }, None);
-    }
-
-    #[test]
-    fn only_a_buffer_less_than_half_full_goes_the_shorter_way() {
-        assert_eq!([None, Some(0), Some(50), Some(51), Some(100), Some(u64::MAX)].map(|w| part_of(w, 100)), [None, Some(0), Some(50), None, None, None]);
     }
 }
