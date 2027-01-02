@@ -12,6 +12,7 @@
 // - Dirt that is nought for the draw or the instance is not worked out, nor are traits whose byte in the paint's record is nought.
 // - Words of a record that are read together come in one read. Handles of textures are read where they are used but for the first four:
 //   those together, or each texture waits for the one before.
+// - Reads behind a branch that only some of a quad's pixels take are told how their place changes: from Mandy (`6d6a5d0a7`, OreoFR, GPL-3.0-or-later).
 
 cbuffer Root : register(b0, space0) { uint4 root[5]; };
 cbuffer Frame128 : register(b128, space1) { float4 cb128[4096]; };
@@ -108,6 +109,26 @@ float3 bytes3(uint word)
 uint recordAt(uint offset, uint bias)
 {
     return min(offset, 0x7fffff80u) + bias;
+}
+
+// How a place changes across and down the quad, asked where all four pixels are. Behind a branch that only some of them take, a read
+// that is not told this takes the finest level on NVIDIA's cards.
+struct Slopes { float2 x, y; };
+
+Slopes slopesOf(float2 p)
+{
+    float2 first = QuadReadLaneAt(p, 0u);
+    Slopes s;
+    s.x = QuadReadLaneAt(p, 1u) - first;
+    s.y = QuadReadLaneAt(p, 2u) - first;
+    return s;
+}
+
+Slopes times(Slopes s, float k)
+{
+    s.x = k * s.x;
+    s.y = k * s.y;
+    return s;
 }
 
 Texture2D<float4> heapTexture(uint handle)
@@ -431,6 +452,7 @@ Output main(Input input)
     // The side of the object a pixel faces, and how squarely. The detail maps lie flat against it.
     bool detailed = (features & 8u) == 0u;
     float2 plane = 0.0f;
+    Slopes planes = (Slopes)0;
     float squarely = 0.0f;
     [branch] if (detailed) {
         float scale = abs(rsqrt(mad(input.facing.z, input.facing.z, mad(input.facing.x, input.facing.x, input.facing.y * input.facing.y))));
@@ -442,6 +464,7 @@ Output main(Input input)
         plane = float2(onX ? input.at.z : input.at.x, onX ? input.at.y : (onY ? input.at.z : input.at.y));
         float most = onX ? a2.x : (onY ? a2.y : a2.z);
         squarely = inverse * (most * most);
+        planes = slopesOf(plane);
     }
 #endif
 
@@ -536,9 +559,11 @@ Output main(Input input)
 
     float2 coatSlope = (abs(frame12.z) > 0.0f) ? slope : 0.0f;
     float2 wearUv = 0.0f;
+    Slopes wears = (Slopes)0;
     [branch] if (((kinds & 1u) != 0u) && ((features & 0x300u) != 0x300u)) {
         uint wearScale = Materials.Load(materialAt + 36u);
         wearUv = mad(byteScale, float2(float((wearScale >> 16u) & 255u), float(wearScale >> 24u)), (f16tof32(wearScale) * input.look.w) * input.uv0.zw);
+        wears = slopesOf(wearUv);
     }
     float3 painted = input.color0.xyz * byteScale;
 
@@ -553,7 +578,7 @@ Output main(Input input)
             uint2 m64 = Materials.Load2(materialAt + 64u);
             uint3 m80 = Materials.Load3(materialAt + 80u);
             Texture2D<float4> wearMap = heapTexture(Handles.Load(handleAt + 40u));
-            float3 t = wearMap.Sample(surfaces, wearUv).xyz;
+            float3 t = wearMap.SampleGrad(surfaces, wearUv, wears.x, wears.y).xyz;
             float3 gains = bytes3(m24.x);
             float3 offsets = bytes3(m24.y);
             float3 widths = bytes3(m24.z);
@@ -583,8 +608,8 @@ Output main(Input input)
                     float2 origin = QuadReadLaneAt(wearUv, 0u);
                     float2 reach = max(abs(QuadReadLaneAt(wearUv, 1u) - origin), abs(QuadReadLaneAt(wearUv, 2u) - origin));
                     float radius = sqrt(mad(reach.y, reach.y, reach.x * reach.x));
-                    float3 x = wearMap.Sample(surfaces, float2(radius + wearUv.x, wearUv.y)).xyz;
-                    float3 y = wearMap.Sample(surfaces, float2(wearUv.x, radius + wearUv.y)).xyz;
+                    float3 x = wearMap.SampleGrad(surfaces, float2(radius + wearUv.x, wearUv.y), wears.x, wears.y).xyz;
+                    float3 y = wearMap.SampleGrad(surfaces, float2(wearUv.x, radius + wearUv.y), wears.x, wears.y).xyz;
                     float inverse = 1.0f / (0.0001f + radius);
                     float leftX = saturate((sharpened(painted.y * mad(gains.y, x.y, offsets.y), powers.y) + sharpened(painted.x * mad(gains.x, x.x, offsets.x), powers.x))
                         + sharpened(painted.z * mad(gains.z, x.z, offsets.z), powers.z));
@@ -606,14 +631,20 @@ Output main(Input input)
     // A second paint through a mask.
     float through = scratch;
     float tinted = 0.0f;
+    float2 otherUv = 0.0f;
+    Slopes others = (Slopes)0;
+    [branch] if (((features & 0x100u) == 0u) && ((kinds & 1u) != 0u)) {
+        uint m20 = Materials.Load(materialAt + 20u);
+        otherUv = mad(byteScale, float2(float((m20 >> 16u) & 255u), float(m20 >> 24u)), (f16tof32(m20) * input.look.w) * input.uv0.zw);
+        others = slopesOf(otherUv);
+    }
     [branch] if (((features & 0x100u) == 0u) && ((kinds & 1u) != 0u) && (1.0f > gone)) {
         float amount = Instances.Load<float>(instanceAt + 548u);
         [branch] if (amount != 0.0f) {
-            uint4 m8 = Materials.Load4(materialAt + 8u);
-            uint m20 = m8.w;
+            uint3 m8 = Materials.Load3(materialAt + 8u);
             uint m72 = Materials.Load(materialAt + 72u);
-            float3 a = heapTexture(Handles.Load(handleAt + 84u)).Sample(surfaces, mad(byteScale, float2(float((m20 >> 16u) & 255u), float(m20 >> 24u)), (f16tof32(m20) * input.look.w) * input.uv0.zw)).xyz;
-            float3 b = heapTexture(Handles.Load(handleAt + 40u)).Sample(surfaces, wearUv).xyz;
+            float3 a = heapTexture(Handles.Load(handleAt + 84u)).SampleGrad(surfaces, otherUv, others.x, others.y).xyz;
+            float3 b = heapTexture(Handles.Load(handleAt + 40u)).SampleGrad(surfaces, wearUv, wears.x, wears.y).xyz;
             float3 t = ((kinds & 2u) != 0u) ? b : a;
             float3 gains = bytes3(m8.x);
             float3 offsets = bytes3(m8.y);
@@ -644,12 +675,13 @@ Output main(Input input)
             uint at = ((decalSet.z & 0xffffu) << 6u) + decalBias;
             uint4 head = Decals.Load4(at);
             float2 p = decalPoint(head, input, mirrored);
+            Slopes slopes = slopesOf(p);
             [branch] if (all(p < 1.0f) && all(0.0f < p)) {
                 uint2 maps = Decals.Load2(at + 36u);
                 uint over = (head.x >> 8u) & 255u;
                 bool has = maps.x != 0u;
                 [branch] if (has) {
-                    float4 t = decalTexture(maps.x).Sample(clamped, p);
+                    float4 t = decalTexture(maps.x).SampleGrad(clamped, p, slopes.x, slopes.y);
                     Ink ink = inkOf(t, at);
                     glow = ink.mixed ? ((left * t.w) * ink.glow) : ink.glow;
                     glowAmount = ink.mixed ? ((byteScale * left) * (t.w * ink.amount)) : ink.amount;
@@ -663,7 +695,7 @@ Output main(Input input)
                     keep = (over != 0u) ? 1.0f : rest;
                 }
                 [branch] if (maps.y != 0u) {
-                    float4 s = decalTexture(maps.y).Sample(wrapped, p);
+                    float4 s = decalTexture(maps.y).SampleGrad(wrapped, p, slopes.x, slopes.y);
                     float share = (has ? keep : s.w) * room;
                     rough = share * s.y;
                     occlusion = mad(share, s.z - occlusion, occlusion);
@@ -675,13 +707,14 @@ Output main(Input input)
             uint at = ((decalSet.x & 0xffffu) << 6u) + decalBias;
             uint4 head = Decals.Load4(at);
             float2 p = decalPoint(head, input, mirrored);
+            Slopes slopes = slopesOf(p);
             [branch] if (all(p < 1.0f) && all(0.0f < p)) {
                 uint2 maps = Decals.Load2(at + 36u);
                 uint over = (head.x >> 8u) & 255u;
                 bool has = maps.x != 0u;
                 float alpha = 0.0f;
                 [branch] if (has) {
-                    float4 t = decalTexture(maps.x).Sample(clamped, p);
+                    float4 t = decalTexture(maps.x).SampleGrad(clamped, p, slopes.x, slopes.y);
                     Ink ink = inkOf(t, at);
                     glow = (ink.mixed ? ((left * (keep * ink.glow)) * t.w) : ink.glow) + glow;
                     glowAmount = (ink.mixed ? ((keep * (byteScale * (left * ink.amount))) * t.w) : ink.amount) + glowAmount;
@@ -696,7 +729,7 @@ Output main(Input input)
                     keep = (over == 0u) ? (keep * rest) : keep;
                 }
                 [branch] if (maps.y != 0u) {
-                    float4 s = decalTexture(maps.y).Sample(wrapped, p);
+                    float4 s = decalTexture(maps.y).SampleGrad(wrapped, p, slopes.x, slopes.y);
                     float share = (has ? alpha : s.w) * room;
                     rough = mad(share, s.y, rough);
                     occlusion = mad(share, s.z - occlusion, occlusion);
@@ -1007,16 +1040,19 @@ Output main(Input input)
             float offCoat = Instances.Load<float>(instanceAt + 40u);
             float onCoat = Instances.Load<float>(instanceAt + 200u);
 #ifdef DETAIL_MAPS
-            float2 p = (Instances.Load<float>(instanceAt + 492u) * input.look.w) * plane;
+            float often = Instances.Load<float>(instanceAt + 492u) * input.look.w;
+            float2 p = often * plane;
+            Slopes slopes = times(planes, often);
             Texture2DArray<float4> reliefs = heapArray(Handles.Load(handleAt + 12u));
             float given = cb128[20u + bias].y;
-            float2 thick = reliefs.Sample(smooth, float3(p, round(trunc((given >= 0.0f) ? given : layer)))).xy;
+            float2 thick = reliefs.SampleGrad(smooth, float3(p, round(trunc((given >= 0.0f) ? given : layer))), slopes.x, slopes.y).xy;
             float2 s608 = Instances.Load<float2>(instanceAt + 608u);
             float thickness = Instances.Load<float>(instanceAt + 596u) * squarely;
 #else
             float2 p = 0.0f;
+            Slopes slopes = (Slopes)0;
 #endif
-            float t = heapArray(Handles.Load(handleAt + 16u)).Sample(smooth, float3(p, layer)).z;
+            float t = heapArray(Handles.Load(handleAt + 16u)).SampleGrad(smooth, float3(p, layer), slopes.x, slopes.y).z;
             float wet = saturate(times(input.color1.x - (s748.y - s748.z), 1.0f / s748.z));
             float a = ramp(d, s660.z, s660.w);
             float b = ramp(d, s660.x, s660.y);
@@ -1032,8 +1068,10 @@ Output main(Input input)
             slope = seen * slope;
 #ifdef DETAIL_MAPS
             [branch] if (0.0f < dirtA) {
-                float2 q = (Instances.Load<float>(instanceAt + 732u) * input.look.w) * plane;
-                float2 n = reliefs.Sample(smooth, float3(q, round(trunc((given >= 0.0f) ? given : float(Instances.Load(instanceAt + 720u)))))).xy;
+                float runs = Instances.Load<float>(instanceAt + 732u) * input.look.w;
+                float2 q = runs * plane;
+                Slopes run = times(planes, runs);
+                float2 n = reliefs.SampleGrad(smooth, float3(q, round(trunc((given >= 0.0f) ? given : float(Instances.Load(instanceAt + 720u))))), run.x, run.y).xy;
                 float3 s644 = Instances.Load<float3>(instanceAt + 644u);
                 running = ((s644.x * squarely) * mad(n, 2.0f, -1.0f)) * ramp(dirtA, s644.y, s644.z);
             }
@@ -1063,11 +1101,14 @@ Output main(Input input)
                     float given = cb128[20u + bias].y;
                     float layer = round(trunc((given >= 0.0f) ? given : float(Instances.Load(instanceAt + 716u))));
 #ifdef DETAIL_MAPS
-                    float2 p = (Instances.Load<float>(instanceAt + 492u) * input.look.w) * plane;
+                    float often = Instances.Load<float>(instanceAt + 492u) * input.look.w;
+                    float2 p = often * plane;
+                    Slopes slopes = times(planes, often);
 #else
                     float2 p = 0.0f;
+                    Slopes slopes = (Slopes)0;
 #endif
-                    float2 t = heapArray(Handles.Load(handleAt + 12u)).Sample(smooth, float3(p, layer)).xy;
+                    float2 t = heapArray(Handles.Load(handleAt + 12u)).SampleGrad(smooth, float3(p, layer), slopes.x, slopes.y).xy;
                     float bump = Instances.Load<float>(instanceAt + 596u);
                     float2 span = Instances.Load<float2>(instanceAt + 608u);
                     float grown = saturate(times(k - span.x, 1.0f / (span.y - span.x)));
@@ -1101,11 +1142,14 @@ Output main(Input input)
         lies = true;
         uint lies44 = Paints.Load(recordAt((materialBase + tangentOf) * 228u, paintBias) + 44u);
 #ifdef DETAIL_MAPS
-        float2 p = (Instances.Load<float>(instanceAt + 956u) * f16tof32(lies44)) * plane;
+        float often = Instances.Load<float>(instanceAt + 956u) * f16tof32(lies44);
+        float2 p = often * plane;
+        Slopes slopes = times(planes, often);
 #else
         float2 p = 0.0f;
+        Slopes slopes = (Slopes)0;
 #endif
-        lie = mad(heapArray(Handles.Load(handleAt + 60u)).Sample(smooth, float3(p, float(lies44 >> 24u))).xy, 2.0f, -1.0f);
+        lie = mad(heapArray(Handles.Load(handleAt + 60u)).SampleGrad(smooth, float3(p, float(lies44 >> 24u)), slopes.x, slopes.y).xy, 2.0f, -1.0f);
         type |= (0.0f < streak) ? 4u : 0u;
     }
 
@@ -1357,7 +1401,7 @@ Output main(Input input)
                 side = extraOrNone;
                 float2 t = roundedTangent(frame, tangent, 127.0f, 0.007874016f, mad(noise, 0.015748031f, -0.007874016f));
                 bool crossed = 0.0f > (t.y * t.x);
-                                packed.x = min(abs(t.x), abs(t.y));
+                packed.x = min(abs(t.x), abs(t.y));
                 packed.y = mad(0.5019608f, (crossed != (abs(t.x) < abs(t.y))) ? 1.0f : 0.0f, mad(0.24901961f, crossed ? -streak : streak, 0.24901961f));
                 [branch] if (sheeny) {
                     float bias = mad(noise, 0.019354839f, -0.009677419f);
